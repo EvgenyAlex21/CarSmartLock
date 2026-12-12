@@ -99,6 +99,7 @@ data class StarLineDeviceSettings(
     val remoteStartSettings: StarLineRemoteStartSettings? = null,
     val sensorSettings: StarLineSensorSettings? = null,
     val webastoSettings: Map<String, String> = emptyMap(),
+    val monitoringSettings: Map<String, String> = emptyMap(),
     val fetchedAtEpochSeconds: Long
 )
 
@@ -213,10 +214,14 @@ data class StarLineSmartComfortOption(
     val modifier: StarLineComfortModifier? = null
 )
 
+enum class StarLineSettingValueType { TEXT, NUMBER, BOOLEAN }
+
 data class StarLineSettingValue(
     val section: String,
     val key: String,
-    val value: String
+    val value: String,
+    /** Original JSON primitive category. Values without a typed writer remain read-only. */
+    val type: StarLineSettingValueType = StarLineSettingValueType.TEXT
 )
 
 data class StarLineObdMetric(

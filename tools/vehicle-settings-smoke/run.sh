@@ -9,7 +9,7 @@ ui = (root / "app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt").read_t
 main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
 api = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt").read_text()
 model = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineConnector.kt").read_text()
-doc = (root / "docs/VEHICLE_SETTINGS_0.9.2.md").read_text()
+doc = (root / "docs/VEHICLE_SETTINGS_0.9.3.md").read_text()
 checks = {
     "official StarLine settings roots are present": all(x in ui for x in (
         '"Основные параметры" to listOf(', '"Запуск двигателя" to listOf(',
@@ -23,6 +23,9 @@ checks = {
     "remote start and sensor writers remain typed": 'saveRemoteStartSettings' in api and 'saveSensorSettings' in api and 'onSaveSensors' in ui,
     "generic arbitrary JSON write remains absent": 'saveGenericSettings' not in api and 'authenticatedPostJson(settingsWritePath(deviceId, section)' not in api,
     "readback remains in typed writers": 'loadDeviceSettings(deviceId).remoteStartSettings' in api and 'loadDeviceSettings(deviceId).sensorSettings' in api,
+    "JSON primitive type is preserved": 'StarLineSettingValueType.NUMBER' in api and 'StarLineSettingValueType.BOOLEAN' in api and 'val type: StarLineSettingValueType' in model,
+    "unknown fields remain explicitly read-only": 'нет подтверждённого типизированного способа записи' in (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineSettingsPresentation.kt").read_text(),
+    "webasto and monitoring snapshots are separate": 'monitoringSettings = flattenSafeSettings' in api and 'webastoSettings = flattenSafeSettings' in api,
     "settings parser remains bounded and filters secrets": 'depth > 6' in api and 'result.size >= 200' in api and '"password", "passwd", "secret", "token", "pin"' in api,
     "release notes disclose XML SDK boundary": 'XmlSettingsInteractor' in doc and 'observeSettings(deviceId)' in doc and 'saveVariables(deviceId, variables)' in doc and 'read-only' in doc.lower(),
 }
@@ -30,5 +33,5 @@ for label, ok in checks.items():
     if not ok:
         raise SystemExit('FAILED: ' + label)
     print('OK: ' + label)
-print('NOVADRIVE_VEHICLE_SETTINGS_0_9_2_OK')
+print('NOVADRIVE_VEHICLE_SETTINGS_0_9_3_OK')
 PY

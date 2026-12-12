@@ -321,6 +321,7 @@ class StarLineHttpApiClient(
             remoteStartSettings = parseRemoteStartSettings(remoteStartObject),
             sensorSettings = parseSensorSettings(sensorObject),
             webastoSettings = flattenSafeSettings(webastoObject, "Webasto").associate { it.key to it.value },
+            monitoringSettings = flattenSafeSettings(data.optJSONObject("monitoring"), "Телематика").associate { it.key to it.value },
             fetchedAtEpochSeconds = Instant.now().epochSecond
         )
     }
@@ -1008,8 +1009,11 @@ class StarLineHttpApiClient(
                         visit(value.opt(index), "$path[$index]", depth + 1)
                     }
                 }
-                is String -> if (value.isNotBlank() && value.length <= 240) result += StarLineSettingValue(section, path, value)
-                is Number, is Boolean -> result += StarLineSettingValue(section, path, value.toString())
+                is String -> if (value.isNotBlank() && value.length <= 240) {
+                    result += StarLineSettingValue(section, path, value, StarLineSettingValueType.TEXT)
+                }
+                is Number -> result += StarLineSettingValue(section, path, value.toString(), StarLineSettingValueType.NUMBER)
+                is Boolean -> result += StarLineSettingValue(section, path, value.toString(), StarLineSettingValueType.BOOLEAN)
                 else -> Unit
             }
         }

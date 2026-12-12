@@ -60,6 +60,7 @@ import com.novadrive.data.source.starline.StarLineRemoteStartSettings
 import com.novadrive.data.source.starline.StarLineRemoteStartTimer
 import com.novadrive.data.source.starline.StarLineSensorSettings
 import com.novadrive.data.source.starline.StarLineSmartComfortOption
+import com.novadrive.data.source.starline.StarLineSettingsPresentation
 import java.time.LocalDate
 
 @Composable
@@ -754,6 +755,19 @@ fun DeviceSettingsOverviewScreen(
                 trailingIcon = { if (settingsSearchQuery.isNotBlank()) TextButton(onClick = { settingsSearchQuery = "" }) { Text("Очистить") } }
             )
         }
+        item {
+            val editableCount = deviceSettings?.values.orEmpty().count {
+                StarLineSettingsPresentation.present(it).editorState == "Есть типизированный редактор"
+            }
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("СОСТОЯНИЕ НАСТРОЕК", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Получено разделов: ${deviceSettings?.availableSections?.size ?: 0} · полей: ${deviceSettings?.values?.size ?: 0}", fontSize = 11.sp)
+                    Text("Есть отдельные проверенные редакторы: автозапуск, чувствительность датчиков и поддерживаемые CAN-опции ($editableCount полей в снимке API).", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Остальные значения показаны для просмотра. NovaDrive не отправляет универсальные изменения неизвестных полей.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
         item { Text("НАСТРОЙКИ STARLINE 2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         items(visibleOfficialMenuGroups, key = { it.first }) { (title, entries) ->
             val expanded = expandedSettingsGroup == title
@@ -792,7 +806,16 @@ fun DeviceSettingsOverviewScreen(
                                 OutlinedButton(onClick = onOpenSmartComfort, modifier = Modifier.fillMaxWidth()) { Text("Открыть управление комфортом по CAN") }
                             }
                             "Запуск двигателя" -> {
-                                Text("Редактор автозапуска расположен ниже. Меняются только параметры, которые A97 фактически вернул.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Автозапуск редактируется ниже только по полям, которые вернул выбранный блок. Параметры Webasto отображаются отдельно; запись доступна только после подтверждения формата конкретных полей.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val webastoFields = returnedValues.filter { it.section.contains("webasto", true) || it.section.contains("подогрев", true) }
+                                if (webastoFields.isNotEmpty()) {
+                                    ToolsDataCard("ПРЕДПУСКОВОЙ ПОДОГРЕВАТЕЛЬ · ДАННЫЕ API", webastoFields.take(20).map {
+                                        StarLineSettingsPresentation.present(it).title to StarLineSettingsPresentation.present(it).value
+                                    })
+                                    Text("Webasto: значения получены, но для A97 не подтверждён полный типизированный контракт изменения этих полей. Они доступны только для просмотра.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Text("Параметры Webasto не получены от API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 OutlinedButton(onClick = onOpenSmartComfort, modifier = Modifier.fillMaxWidth()) { Text("Открыть настройки умного климата") }
                             }
                             "Режимы автозапуска" -> Text("Редактор типизированных параметров расположен ниже. Меняются только поля, которые A97 фактически вернул.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -801,19 +824,43 @@ fun DeviceSettingsOverviewScreen(
                                     "GSM" to state?.gsmSignalLevel?.toString(), "GPS" to state?.gpsSignalLevel?.toString(),
                                     "Спутники" to state?.gpsSatellites?.toString(), "SIM/номер" to deviceSettings?.simPhoneNumber
                                 ))
+                                val monitoringFields = returnedValues.filter { it.section.contains("телемат", true) || it.section.contains("monitor", true) }
+                                if (monitoringFields.isNotEmpty()) {
+                                    ToolsDataCard("НАСТРОЙКИ МОНИТОРИНГА · ТОЛЬКО ЧТЕНИЕ", monitoringFields.take(20).map {
+                                        StarLineSettingsPresentation.present(it).title to StarLineSettingsPresentation.present(it).value
+                                    })
+                                } else if (deviceSettings?.monitoringSettings?.isNotEmpty() == true) {
+                                    ToolsDataCard("НАСТРОЙКИ МОНИТОРИНГА · ТОЛЬКО ЧТЕНИЕ", deviceSettings.monitoringSettings.entries.take(20).map {
+                                        StarLineSettingsPresentation.humanize(it.key) to it.value
+                                    })
+                                }
+                                Text("Сетевые, SIM, SMS и страховые параметры не изменяются без точной схемы полей и подтверждённого writer для этой модели.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedButton(onClick = onOpenSim, modifier = Modifier.fillMaxWidth()) { Text("Открыть SIM-карты и тарифы") }
                             }
                             "Настройка экстренного выключения режима охраны" -> Text("Параметры этой группы не доступны в подтверждённом публичном API-контракте NovaDrive. Их нельзя безопасно редактировать здесь.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            "Настройка датчиков" -> Text("Ниже находится редактор чувствительности. Отключение датчиков на время автозапуска/подогревателя и дополнительные параметры остаются read-only до подтверждения структуры и метода записи.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            "Настройка датчиков" -> {
+                                Text("Редактор ниже позволяет менять только три параметра чувствительности, которые поддерживаются типизированным запросом. Остальные параметры датчиков не изменяются без подтверждённой схемы.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                deviceSettings?.sensorSettings?.let { sensors ->
+                                    ToolsDataCard("ТЕКУЩАЯ ЧУВСТВИТЕЛЬНОСТЬ", listOf(
+                                        "Предупредительный удар" to sensors.shockLight?.toString(),
+                                        "Тревожный удар" to sensors.shockHeavy?.toString(),
+                                        "Наклон" to sensors.tiltSensitivity?.toString()
+                                    ))
+                                }
+                            }
                             "Настройка герконов" -> ToolsDataCard("ГЕРКОНЫ", listOf("Количество" to state?.reedSensorCount?.takeIf { it > 0 }?.toString()))
                         }
                         if (returnedValues.isNotEmpty()) {
                             Text("ПОЛЯ, ПЕРЕДАННЫЕ STARLINE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             returnedValues.take(60).forEach { setting ->
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                    Text(setting.key.replace('.', ' ').replace('_', ' '), modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(setting.value, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                val presentation = StarLineSettingsPresentation.present(setting)
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                        Text(presentation.title, modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(presentation.value, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    Text("${presentation.valueKind} · ${presentation.editorState}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         } else {
@@ -851,10 +898,14 @@ fun DeviceSettingsOverviewScreen(
                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(section.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         values.forEach { setting ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                Text(setting.key.replace('.', ' ').replace('_', ' '), modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.width(10.dp))
-                                Text(setting.value, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            val presentation = StarLineSettingsPresentation.present(setting)
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                    Text(presentation.title, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(presentation.value, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                Text("${presentation.valueKind} · ${presentation.editorState}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

@@ -10,8 +10,8 @@ UI="$ROOT/app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt"
 MAP="$ROOT/app/src/main/java/com/novadrive/ui/StarLineTrackMapView.kt"
 WORKER="$ROOT/app/src/main/java/com/novadrive/data/local/VehicleFeatureBackgroundMonitor.kt"
 
- grep -Fq 'versionCode = 32' "$BUILD"
- grep -Fq 'versionName = "0.9.1"' "$BUILD"
+ grep -Fq 'versionCode = 34' "$BUILD"
+ grep -Fq 'versionName = "0.9.3"' "$BUILD"
 
 # Decompiled official StarLine track model is normalized without invented units.
 for key in '"t"' '"y"' '"x"' '"s"' '"i"' '"type"' '"waiting_time"'; do
