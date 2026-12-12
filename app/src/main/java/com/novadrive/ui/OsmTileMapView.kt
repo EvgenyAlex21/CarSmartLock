@@ -8,6 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -41,12 +47,18 @@ data class OsmMapPoint(val latitude: Double, val longitude: Double)
 fun OsmTileMapView(
     points: List<OsmMapPoint>,
     selectedIndex: Int = 0,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectedPoint: OsmMapPoint? = null,
+    recenterPoint: OsmMapPoint? = null
 ) {
-    val validPoints = points.filter {
-        it.latitude.isFinite() && it.longitude.isFinite() &&
-            it.latitude in -85.05112878..85.05112878 && it.longitude in -180.0..180.0
+    val validPoints = remember(points) {
+        points.filter {
+            it.latitude.isFinite() && it.longitude.isFinite() &&
+                it.latitude in -85.05112878..85.05112878 && it.longitude in -180.0..180.0
+        }
     }
+    val geoPoints = remember(validPoints) { validPoints.map { GeoPoint(it.latitude, it.longitude) } }
+    val routeSignature = remember(validPoints) { validPoints.joinToString(";") { "${it.latitude},${it.longitude}" } }
     val safeIndex = selectedIndex.coerceIn(0, (validPoints.size - 1).coerceAtLeast(0))
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -121,22 +133,11 @@ fun OsmTileMapView(
                     }
                 },
                 update = { map ->
-                    val geoPoints = validPoints.map { GeoPoint(it.latitude, it.longitude) }
-                    val selection = geoPoints[safeIndex]
-                    val signature = validPoints.joinToString(";") { "${it.latitude},${it.longitude}" }
+                    val selection = selectedPoint?.takeIf {
+                        it.latitude.isFinite() && it.longitude.isFinite() &&
+                            it.latitude in -85.05112878..85.05112878 && it.longitude in -180.0..180.0
+                    }?.let { GeoPoint(it.latitude, it.longitude) } ?: geoPoints[safeIndex]
                     val oldSignature = map.tag as? String
-                    map.overlays.clear()
-
-                    if (geoPoints.size > 1) {
-                        val route = Polyline(map).apply {
-                            setPoints(geoPoints)
-                            outlinePaint.color = AndroidColor.rgb(8, 151, 129)
-                            outlinePaint.strokeWidth = 7f
-                            outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
-                            outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
-                        }
-                        map.overlays.add(route)
-                    }
 
                     fun addMarker(point: GeoPoint, title: String) {
                         val marker = Marker(map).apply {
@@ -147,15 +148,19 @@ fun OsmTileMapView(
                         map.overlays.add(marker)
                     }
 
-                    if (geoPoints.size > 1) {
-                        addMarker(geoPoints.first(), "Начало маршрута")
-                        if (geoPoints.size > 2) addMarker(geoPoints.last(), "Конец маршрута")
-                    }
-                    addMarker(selection, if (geoPoints.size == 1) "Автомобиль" else "Выбранная точка")
-
-                    if (oldSignature != signature) {
-                        map.tag = signature
+                    if (oldSignature != routeSignature) {
+                        map.overlays.clear()
                         if (geoPoints.size > 1) {
+                            val route = Polyline(map).apply {
+                                setPoints(geoPoints)
+                                outlinePaint.color = AndroidColor.rgb(8, 151, 129)
+                                outlinePaint.strokeWidth = 7f
+                                outlinePaint.strokeCap = android.graphics.Paint.Cap.ROUND
+                                outlinePaint.strokeJoin = android.graphics.Paint.Join.ROUND
+                            }
+                            map.overlays.add(route)
+                            addMarker(geoPoints.first(), "Начало маршрута")
+                            if (geoPoints.size > 2) addMarker(geoPoints.last(), "Конец маршрута")
                             val north = geoPoints.maxOf { it.latitude }
                             val south = geoPoints.minOf { it.latitude }
                             val east = geoPoints.maxOf { it.longitude }
@@ -167,6 +172,18 @@ fun OsmTileMapView(
                             map.controller.setZoom(15.5)
                             map.controller.setCenter(selection)
                         }
+                        map.tag = routeSignature
+                    }
+
+                    if (geoPoints.size == 1) {
+                        if (oldSignature == routeSignature && map.overlays.none { it is Marker && it.title == "Автомобиль" }) {
+                            addMarker(selection, "Автомобиль")
+                        } else if (oldSignature != routeSignature) {
+                            addMarker(selection, "Автомобиль")
+                        }
+                    } else {
+                        map.overlays.removeAll { it is Marker && it.title == "Выбранная точка" }
+                        addMarker(selection, "Выбранная точка")
                     }
                     // Do not recenter on every Compose recomposition: that would make
                     // manual pan/zoom feel broken while the GPS coordinate is unchanged.
@@ -178,6 +195,26 @@ fun OsmTileMapView(
                     if (mapView === map) mapView = null
                 }
             )
+            if (recenterPoint != null && recenterPoint.latitude.isFinite() && recenterPoint.longitude.isFinite() &&
+                recenterPoint.latitude in -85.05112878..85.05112878 && recenterPoint.longitude in -180.0..180.0
+            ) {
+                Surface(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 5.dp
+                ) {
+                    IconButton(onClick = {
+                        mapView?.let { map ->
+                            map.controller.setZoom(15.5)
+                            map.controller.setCenter(GeoPoint(recenterPoint.latitude, recenterPoint.longitude))
+                            map.invalidate()
+                        }
+                    }) {
+                        Icon(Icons.Filled.MyLocation, contentDescription = "Вернуться к автомобилю", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
             Text(
                 "© OpenStreetMap contributors",
                 modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),

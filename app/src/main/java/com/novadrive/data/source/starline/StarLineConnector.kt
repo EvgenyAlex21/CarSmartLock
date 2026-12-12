@@ -42,11 +42,6 @@ interface StarLineOpenApiClient {
     suspend fun loadVehicleInfo(deviceId: String): StarLineVehicleInfo? = null
     /** Saves supported non-secret vehicle fields and returns a read-back snapshot. */
     suspend fun saveVehicleInfo(deviceId: String, info: StarLineVehicleInfo): StarLineVehicleInfo? = null
-    /** SIM tariff catalogue. */
-    suspend fun loadSimTariffs(deviceId: String): StarLineSimTariffCatalog? = null
-    /** Activates a tariff only after a separate user confirmation in UI. Never automatically retried. */
-    suspend fun connectSimTariff(deviceId: String, slot: Int, phoneNumber: String, tariffOptionId: String): StarLineTariffConnectResult =
-        throw UnsupportedOperationException("Подключение тарифов не поддерживается этим клиентом.")
     /** OBD metrics and DTC list. Called only after an explicit user action. */
     suspend fun loadObdReport(deviceId: String, forceRefresh: Boolean = false): StarLineObdReport? = null
     /** GPS track for one explicitly selected day; no background polling. */
@@ -137,40 +132,6 @@ data class StarLinePushConfig(
     val geofences: Boolean? = null,
     val reed: Boolean? = null
 )
-
-data class StarLineTariffOption(
-    val id: String?,
-    val code: String?,
-    val name: String?,
-    val description: String?,
-    val price: Int?,
-    val startsAtEpochSeconds: Long?,
-    val endsAtEpochSeconds: Long?
-)
-
-data class StarLineSimTariffSlot(
-    val slot: Int,
-    val tariffs: List<StarLineTariffOption>,
-    val connectionMethods: List<String> = emptyList()
-)
-
-data class StarLineSimTariffCatalog(
-    val active: List<StarLineTariffOption>,
-    val supportedSlots: List<StarLineSimTariffSlot>,
-    val fetchedAtEpochSeconds: Long
-)
-
-enum class StarLineTariffConnectionState { NONE, PENDING, SUCCESS, ERROR, UNKNOWN }
-
-data class StarLineTariffConnectResult(
-    val state: StarLineTariffConnectionState,
-    val slot: Int?,
-    val tariffOptionId: String?,
-    val requestId: String?,
-    val statusAtEpochSeconds: Long?,
-    val message: String?
-)
-
 
 data class StarLineRemoteStartTimer(
     val active: Boolean,

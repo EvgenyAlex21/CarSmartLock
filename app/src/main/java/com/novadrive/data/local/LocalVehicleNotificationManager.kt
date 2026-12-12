@@ -39,7 +39,7 @@ object LocalVehicleNotificationManager {
             NotificationManagerCompat.from(context).notify(
                 notificationId,
                 NotificationCompat.Builder(context, channelId)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setSmallIcon(com.novadrive.R.drawable.ic_notification_novadrive)
                     .setContentTitle(title)
                     .setContentText(message)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(message))

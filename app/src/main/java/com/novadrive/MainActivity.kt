@@ -19,6 +19,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -108,6 +109,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -145,8 +147,6 @@ import com.novadrive.data.local.VehicleFeatureBackgroundMonitor
 import com.novadrive.data.source.starline.StarLineDeviceSettings
 import com.novadrive.data.source.starline.StarLineVehicleInfo
 import com.novadrive.data.source.starline.StarLinePushConfig
-import com.novadrive.data.source.starline.StarLineSimTariffCatalog
-import com.novadrive.data.source.starline.StarLineTariffConnectionState
 import com.novadrive.data.source.starline.StarLineObdReport
 import com.novadrive.data.source.starline.StarLineTrack
 import com.novadrive.data.history.StarLineHistoryDiff
@@ -159,8 +159,11 @@ import com.novadrive.ui.TenetT7Visualization
 import com.novadrive.ui.formatSimBalance
 import com.novadrive.ui.theme.NovaDriveTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -242,12 +245,6 @@ private fun NovaDriveApp() {
     var starLinePushLoading by remember { mutableStateOf(false) }
     var starLinePushSaving by remember { mutableStateOf(false) }
     var starLinePushError by remember { mutableStateOf<String?>(null) }
-    var starLineSimTariffs by remember { mutableStateOf<StarLineSimTariffCatalog?>(null) }
-    var starLineSimTariffsDeviceId by remember { mutableStateOf<String?>(null) }
-    var starLineSimTariffsLoading by remember { mutableStateOf(false) }
-    var starLineSimTariffsError by remember { mutableStateOf<String?>(null) }
-    var starLineTariffConnectBusy by remember { mutableStateOf(false) }
-    var starLineTariffConnectMessage by remember { mutableStateOf<String?>(null) }
     var vehicleProfileSaving by remember { mutableStateOf(false) }
     var vehicleProfileSaveMessage by remember { mutableStateOf<String?>(null) }
     var starLineObdReport by remember { mutableStateOf<StarLineObdReport?>(null) }
@@ -990,9 +987,31 @@ private fun NovaDriveApp() {
         }
     }
 
-    BackHandler(enabled = selectedTab == RootTab.CONTROL && profileToolRoute == ProfileToolRoute.SMART_COMFORT) {
-        profileToolRoute = null
-        profileToolParentRoute = null
+    var lastBackPressedAtMs by rememberSaveable { mutableStateOf(0L) }
+    val hostActivity = LocalContext.current as? ComponentActivity
+    BackHandler(enabled = true) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        when {
+            profileToolRoute != null -> {
+                if (profileToolParentRoute != null) {
+                    profileToolRoute = profileToolParentRoute
+                    profileToolParentRoute = null
+                } else {
+                    profileToolRoute = null
+                    profileToolParentRoute = null
+                }
+                lastBackPressedAtMs = 0L
+            }
+            selectedTab != RootTab.CAR -> {
+                selectedTab = RootTab.CAR
+                lastBackPressedAtMs = 0L
+            }
+            now - lastBackPressedAtMs <= 2_000L -> hostActivity?.finish()
+            else -> {
+                lastBackPressedAtMs = now
+                Toast.makeText(appContext, "Нажмите «Назад» ещё раз, чтобы выйти", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     LaunchedEffect(profileToolRoute, selectedTab) {
@@ -1014,11 +1033,19 @@ private fun NovaDriveApp() {
 
     LaunchedEffect(profileToolRoute, starLineDevice?.id, lifecycleOwner) {
         val id = starLineDevice?.id ?: return@LaunchedEffect
-        if (profileToolRoute != ProfileToolRoute.SMART_COMFORT) return@LaunchedEffect
+        if (profileToolRoute != ProfileToolRoute.SMART_COMFORT && profileToolRoute != ProfileToolRoute.DEVICE_SETTINGS) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                if (!starLineSettingsLoading && !starLineSettingsSaving) refreshStarLineDeviceProfile(id)
-                delay(180_000L)
+                val fetchedAt = starLineDeviceSettings?.fetchedAtEpochSeconds ?: 0L
+                val isFreshForThisDevice = starLineSettingsDeviceId == id &&
+                    fetchedAt > 0L && System.currentTimeMillis() / 1000L - fetchedAt < 600L
+                if (!isFreshForThisDevice && !starLineSettingsLoading && !starLineSettingsSaving) {
+                    refreshStarLineDeviceProfile(id)
+                }
+                // The device settings endpoint is refreshed on demand and then every
+                // ten minutes while its screen is visible, keeping well below the
+                // daily Open API request quota.
+                delay(600_000L)
             }
         }
     }
@@ -1031,60 +1058,6 @@ private fun NovaDriveApp() {
         if (selectedTab == RootTab.SECURITY && starLineSettingsDeviceId != id &&
             !starLineSettingsLoading && !starLineSettingsSaving) {
             refreshStarLineDeviceProfile(id)
-        }
-    }
-
-    fun refreshStarLineSimTariffs(deviceId: String) {
-        if (deviceId.isBlank() || starLineSimTariffsLoading) return
-        scope.launch {
-            starLineSimTariffsLoading = true
-            starLineSimTariffsError = null
-            starLineSimTariffsDeviceId = deviceId
-            try {
-                starLineSimTariffs = starLineApi.loadSimTariffs(deviceId)
-                starLineSimTariffsDeviceId = deviceId
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                starLineSimTariffs = null
-                starLineSimTariffsError = failure.message ?: "Каталог SIM-тарифов недоступен."
-                snackbarHostState.showSnackbar(starLineSimTariffsError.orEmpty())
-            } finally {
-                starLineSimTariffsLoading = false
-            }
-        }
-    }
-
-    fun connectStarLineTariff(deviceId: String, slot: Int, phoneNumber: String, tariffOptionId: String) {
-        if (deviceId.isBlank() || starLineTariffConnectBusy || starLineDevice?.id != deviceId || starLineDevice?.isShared == true) return
-        scope.launch {
-            starLineTariffConnectBusy = true
-            starLineTariffConnectMessage = null
-            try {
-                val result = starLineApi.connectSimTariff(deviceId, slot, phoneNumber, tariffOptionId)
-                starLineTariffConnectMessage = when (result.state) {
-                    StarLineTariffConnectionState.SUCCESS -> "StarLine подтвердил подключение тарифа для SIM${result.slot ?: slot}. Обнови каталог и баланс для проверки актуального состояния."
-                    StarLineTariffConnectionState.PENDING -> "Заявка на подключение тарифа принята и ожидает обработки${result.requestId?.let { " (№ $it)" } ?: ""}. NovaDrive не отправляет повторный запрос."
-                    StarLineTariffConnectionState.NONE -> "StarLine вернул статус NONE для заявки. Проверь состояние SIM и статус у оператора; повторная отправка не выполнялась."
-                    StarLineTariffConnectionState.ERROR -> "Ошибка: StarLine отклонил подключение тарифа. ${result.message.orEmpty()}"
-                    StarLineTariffConnectionState.UNKNOWN -> "StarLine вернул неизвестный статус. Повторный запрос запрещён до проверки состояния SIM."
-                }
-                if (result.state == StarLineTariffConnectionState.SUCCESS || result.state == StarLineTariffConnectionState.PENDING) {
-                    try {
-                        starLineSimTariffs = starLineApi.loadSimTariffs(deviceId)
-                        starLineSimTariffsDeviceId = deviceId
-                    } catch (_: Exception) {
-                        // The activation request is already in flight/successful;
-                        // a catalogue refresh failure must never resubmit it.
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                starLineTariffConnectMessage = "Ошибка подключения тарифа: ${failure.message ?: "результат запроса не подтверждён"}. Не отправляй запрос повторно, пока не проверишь статус SIM у оператора."
-            } finally {
-                starLineTariffConnectBusy = false
-            }
         }
     }
 
@@ -1115,15 +1088,23 @@ private fun NovaDriveApp() {
             starLineTrackLoading = true
             starLineTrackError = null
             try {
-                starLineTrack = starLineApi.loadTrack(deviceId, begin, end)
+                // The complete request + JSON normalization is kept away from the
+                // Compose main dispatcher. The API client also has its own OkHttp
+                // deadline; this outer bound protects the screen from a stuck suspend.
+                val loadedTrack = withTimeoutOrNull(23_000L) {
+                    withContext(Dispatchers.IO) {
+                        starLineApi.loadTrack(deviceId, begin, end)
+                    }
+                } ?: throw java.io.InterruptedIOException("Истекло общее время ожидания GPS-трека.")
+                starLineTrack = loadedTrack
                 starLineTrackDeviceId = deviceId
-                if (starLineTrack?.points.orEmpty().isEmpty()) {
+                if (loadedTrack.points.isEmpty()) {
                     starLineTrackError = "StarLine вернул ответ без распознанных GPS-точек за этот день."
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: java.io.InterruptedIOException) {
-                starLineTrackError = "StarLine не ответил за 18 секунд. Проверь связь и повтори загрузку позже."
+                starLineTrackError = "StarLine не ответил за отведённое время. Проверь связь и повтори загрузку позже."
             } catch (failure: Exception) {
                 starLineTrackError = failure.message ?: "Не удалось загрузить маршрут StarLine."
             } finally {
@@ -1391,7 +1372,8 @@ private fun NovaDriveApp() {
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (selectedTab) {
+            androidx.compose.animation.Crossfade(targetState = selectedTab, label = "nova_tab_transition") { activeTab ->
+                when (activeTab) {
                 RootTab.CAR -> HomeScreen(
                     onConnections = { selectedTab = RootTab.PROFILE },
                     refreshing = starLineRefreshing,
@@ -1593,7 +1575,6 @@ private fun NovaDriveApp() {
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
                         error = starLineSettingsError,
-                        onRefresh = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
                         onSaveRemoteStart = { config -> starLineDevice?.id?.let { saveStarLineRemoteStartSettings(it, config) } },
                         onSaveSensors = { config -> starLineDevice?.id?.let { saveStarLineSensorSettings(it, config) } },
                         onOpenSim = { profileToolRoute = ProfileToolRoute.SIM },
@@ -1631,13 +1612,6 @@ private fun NovaDriveApp() {
                             ?: starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id }?.simPhoneNumber,
                         simSlots = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id }?.vehicleInfo?.simSlots.orEmpty(),
                         balance = starLineState?.simBalance,
-                        tariffCatalog = starLineSimTariffs.takeIf { starLineSimTariffsDeviceId == starLineDevice?.id },
-                        tariffsLoading = starLineSimTariffsLoading,
-                        tariffConnectBusy = starLineTariffConnectBusy,
-                        tariffConnectMessage = starLineTariffConnectMessage,
-                        tariffError = starLineSimTariffsError.takeIf { starLineSimTariffsDeviceId == starLineDevice?.id },
-                        onLoadTariffs = { starLineDevice?.id?.let(::refreshStarLineSimTariffs) },
-                        onConnectTariff = { slot, phone, tariffId -> starLineDevice?.id?.let { connectStarLineTariff(it, slot, phone, tariffId) } },
                         onRequestBalance = { slot -> pendingSecurityCommand = if (slot == 2) StarLineCommand.GET_SIM_BALANCE_2 else StarLineCommand.GET_SIM_BALANCE },
                         loading = securityCommandBusy,
                         simSaving = vehicleProfileSaving,
@@ -1657,6 +1631,7 @@ private fun NovaDriveApp() {
                         vehicleProfile = localVehicleProfile,
                         onOpenTools = { route -> profileToolParentRoute = null; profileToolRoute = route }
                     )
+                }
                 }
             }
         }
@@ -1822,13 +1797,11 @@ private fun AppTopBar(onNotifications: () -> Unit, onSettings: () -> Unit) {
             .padding(start = 20.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        }
+        Image(
+            painter = painterResource(com.novadrive.R.drawable.novadrive_brand_mark),
+            contentDescription = "NovaDrive · TENET × StarLine",
+            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+        )
         Spacer(Modifier.width(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Text("NOVA DRIVE", fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = 1.8.sp)
@@ -1873,6 +1846,11 @@ private fun HomeScreen(
                 engineRunningConfirmed = engineRunningConfirmed,
                 engineRuntimeEndsAtEpochSeconds = engineRuntimeEndsAtEpochSeconds
             )
+        }
+        if (resolveEngineRunningState(starLineState, engineRunningConfirmed) == true && engineRuntimeEndsAtEpochSeconds != null) {
+            item {
+                EngineRuntimeCard(deadlineEpochSeconds = engineRuntimeEndsAtEpochSeconds!!)
+            }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1990,6 +1968,48 @@ private fun HomeScreen(
 }
 
 @Composable
+private fun EngineRuntimeCard(deadlineEpochSeconds: Long) {
+    var remaining by remember(deadlineEpochSeconds) {
+        mutableStateOf((deadlineEpochSeconds - java.time.Instant.now().epochSecond).coerceAtLeast(0L))
+    }
+    LaunchedEffect(deadlineEpochSeconds) {
+        while (true) {
+            remaining = (deadlineEpochSeconds - java.time.Instant.now().epochSecond).coerceAtLeast(0L)
+            if (remaining <= 0L) break
+            kotlinx.coroutines.delay(1_000L)
+        }
+    }
+    val totalMinutes = remaining / 60L
+    val hours = totalMinutes / 60L
+    val minutes = totalMinutes % 60L
+    val seconds = remaining % 60L
+    Card(
+        modifier = Modifier.fillMaxWidth().animateContentSize(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF12352F))
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF1D6655)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Timer, null, tint = Color(0xFF8BF0D0), modifier = Modifier.size(23.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("ДВИГАТЕЛЬ РАБОТАЕТ", color = Color(0xFF9BEBD3), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(if (remaining > 0) "До автоматической остановки" else "Время работы по таймеру истекло", color = Color(0xFFCEE8E0), fontSize = 11.sp)
+            }
+            Text(
+                if (hours > 0) "%02d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds),
+                color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.5.sp
+            )
+        }
+    }
+}
+
+@Composable
 private fun VehicleHeroCard(
     onConnections: () -> Unit,
     starLineConnected: Boolean,
@@ -1998,7 +2018,7 @@ private fun VehicleHeroCard(
     engineRuntimeEndsAtEpochSeconds: Long?
 ) {
     Box(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+        modifier = Modifier.fillMaxWidth().animateContentSize().clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF1E3545), Color(0xFF14232F), Color(0xFF101923))))
             .padding(horizontal = 18.dp, vertical = 17.dp)
     ) {

@@ -51,13 +51,18 @@ grep -Fq 'deviceId !in sharedDeviceIds' "$CLIENT"
 grep -Fq 'supported_features' "$CLIENT"
 grep -Fq 'private fun settingsWritePath' "$CLIENT"
 grep -Fq 'if (xmlSettings) "" else "/v3"' "$CLIENT"
-grep -Fq '"/json/v1/device/${pathSegment(deviceId)}/tariffs/connect"' "$CLIENT"
-grep -Fq '.put("phone_number", normalizedPhone)' "$CLIENT"
-grep -Fq '.put("discount_code", tariffOptionId)' "$CLIENT"
-grep -Fq 'val currentCatalog = loadSimTariffs(deviceId)' "$CLIENT"
-grep -Fq 'onConnectTariff' "$ADVANCED"
-grep -Fq 'Подтвердить подключение' "$ADVANCED"
-
+# Unsupported tariff API methods are deliberately removed. Do not retry an action
+# that the StarLine server reports as unknown; route users to the official guide.
+if grep -Fq '/tariffs' "$CLIENT"; then
+  echo 'Unexpected undocumented StarLine tariff endpoint in API client' >&2
+  exit 1
+fi
+grep -Fq 'Открыть справочник тарифов' "$ADVANCED"
+grep -Fq 'starline.ru/tariffs/' "$ADVANCED"
+if grep -Eq 'loadSimTariffs|connectSimTariff|onConnectTariff' "$CONNECTOR" "$CLIENT" "$ADVANCED" "$ACTIVITY"; then
+  echo 'Deprecated tariff API operation is still wired into the app' >&2
+  exit 1
+fi
 
 # Profile/settings screens are wired to these operations and show read-only state for shared devices.
 grep -Fq 'onSaveRemoteStart = { config -> starLineDevice?.id?.let { saveStarLineRemoteStartSettings(it, config) } }' "$ACTIVITY"
@@ -65,9 +70,7 @@ grep -Fq 'onSaveSensors = { config -> starLineDevice?.id?.let { saveStarLineSens
 grep -Fq 'onSaveStarLine = { config -> starLineDevice?.id?.let { saveStarLinePushConfig(it, config) } }' "$ACTIVITY"
 grep -Fq 'readOnly = starLineDevice?.isShared == true' "$ACTIVITY"
 grep -Fq 'enabled = !saving && !readOnly && remoteStartDirty' "$SETTINGS_UI"
-grep -Fq 'tariffError: String? = null' "$ADVANCED"
 grep -Fq 'TRACK_REQUEST_TIMEOUT_SECONDS = 18L' "$CLIENT"
 grep -Fq 'timeoutSeconds = TRACK_REQUEST_TIMEOUT_SECONDS' "$CLIENT"
-grep -Fq 'StarLine не смог загрузить каталог тарифов' "$CLIENT"
 
-echo 'STARLINE_READ_WRITE_SETTINGS_AND_READBACK_SMOKE_OK'
+echo 'STARLINE_READ_WRITE_SETTINGS_AND_READBACK_NO_UNDOCUMENTED_TARIFF_API_SMOKE_OK'

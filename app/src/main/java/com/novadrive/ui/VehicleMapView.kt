@@ -33,6 +33,7 @@ fun VehicleMapView(
     OsmTileMapView(
         points = listOf(OsmMapPoint(latitude, longitude)),
         selectedIndex = 0,
+        recenterPoint = OsmMapPoint(latitude, longitude),
         modifier = modifier.fillMaxWidth().height(210.dp).clip(RoundedCornerShape(18.dp))
     )
 }

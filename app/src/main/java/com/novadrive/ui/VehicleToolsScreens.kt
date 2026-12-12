@@ -170,35 +170,39 @@ fun RemindersScreen(
             }
         } else {
             items(visibleReminders, key = { it.id }) { reminder ->
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(reminder.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(reminder.metric.titleForUi() + " · " + reminder.targetLabel(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(reminder.title, modifier = Modifier.fillMaxWidth(), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(reminder.metric.titleForUi().uppercase(), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                                Text(reminder.targetLabel(), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                             }
-                            when {
-                                reminder.archived -> Text("АРХИВ", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                reminder.id in dueIds -> Text("СРОК", color = MaterialTheme.colorScheme.error, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                reminder.notified -> Text("ВЫПОЛНЕНО", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                reminder.earlyNotified -> Text("ПРЕДУПРЕЖДЕНО", color = MaterialTheme.colorScheme.tertiary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                else -> Text("АКТИВНО", color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            val (statusText, statusColor) = when {
+                                reminder.archived -> "АРХИВ" to MaterialTheme.colorScheme.onSurfaceVariant
+                                reminder.id in dueIds -> "СРОК" to MaterialTheme.colorScheme.error
+                                reminder.notified -> "ВЫПОЛНЕНО" to MaterialTheme.colorScheme.primary
+                                reminder.earlyNotified -> "РАННЕЕ УВЕДОМЛЕНИЕ" to MaterialTheme.colorScheme.tertiary
+                                else -> "АКТИВНО" to MaterialTheme.colorScheme.primary
                             }
+                            Text(statusText, fontSize = 9.sp, lineHeight = 12.sp, color = statusColor, fontWeight = FontWeight.Bold)
                         }
-                        if (reminder.comment.isNotBlank()) Text(reminder.comment, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (reminder.comment.isNotBlank()) {
+                            Text(reminder.comment, modifier = Modifier.fillMaxWidth(), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if (reminder.earlyThreshold.toDoubleOrNull()?.let { it > 0 } == true) {
                             val suffix = when (reminder.metric) {
                                 ReminderMetric.DATE -> "дн. заранее"
                                 ReminderMetric.MILEAGE -> "км заранее"
-                                ReminderMetric.MOTOR_HOURS -> "моточасов заранее"
+                                ReminderMetric.MOTOR_HOURS -> "ч заранее"
                             }
-                            Text("Раннее предупреждение: ${reminder.earlyThreshold} $suffix", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Предупредить за ${reminder.earlyThreshold} $suffix", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { openEditor(reminder) }) { Text("Изменить") }
-                            TextButton(onClick = { onArchive(reminder.id, !reminder.archived) }) { Text(if (reminder.archived) "Восстановить" else "В архив") }
-                            Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { onDelete(reminder.id) }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { openEditor(reminder) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Изменить", fontSize = 10.sp) }
+                            TextButton(onClick = { onArchive(reminder.id, !reminder.archived) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text(if (reminder.archived) "Вернуть" else "В архив", fontSize = 10.sp) }
+                            TextButton(onClick = { onDelete(reminder.id) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Удалить", fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -225,20 +229,36 @@ fun RemindersScreen(
                     Text("Настрой событие и способ, которым NovaDrive напомнит о нём.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(title, { title = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Название") }, singleLine = true)
                     OutlinedTextField(comment, { comment = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Комментарий") }, minLines = 2)
-                    Text("УВЕДОМИТЬ ПО", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("НАПОМИНАТЬ ПО", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         ReminderMetric.entries.forEach { option ->
-                            TextButton(onClick = {
-                                metric = option
-                                target = when (option) {
-                                    ReminderMetric.DATE -> LocalDate.now().plusMonths(1).format(dateFormatter)
-                                    ReminderMetric.MILEAGE -> currentMileageKm?.let { (it + 1000).toLong().toString() } ?: ""
-                                    ReminderMetric.MOTOR_HOURS -> currentMotorHours?.let { (it + 50).toInt().toString() } ?: ""
-                                }
-                                earlyThreshold = ""
-                                validation = null
-                            }, modifier = Modifier.weight(1f)) {
-                                Text(if (metric == option) "● ${option.shortTitle()}" else option.shortTitle(), fontSize = 10.sp, color = if (metric == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            val selected = metric == option
+                            val buttonLabel = when (option) {
+                                ReminderMetric.DATE -> "Дата"
+                                ReminderMetric.MILEAGE -> "Пробег"
+                                ReminderMetric.MOTOR_HOURS -> "Моточасы"
+                            }
+                            if (selected) {
+                                Button(
+                                    onClick = { }, modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 11.dp)
+                                ) { Text(buttonLabel, fontSize = 10.sp, maxLines = 1) }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {
+                                        metric = option
+                                        target = when (option) {
+                                            ReminderMetric.DATE -> LocalDate.now().plusMonths(1).format(dateFormatter)
+                                            ReminderMetric.MILEAGE -> currentMileageKm?.let { (it + 1000).toLong().toString() } ?: ""
+                                            ReminderMetric.MOTOR_HOURS -> currentMotorHours?.let { (it + 50).toInt().toString() } ?: ""
+                                        }
+                                        earlyThreshold = ""
+                                        validation = null
+                                    }, modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 3.dp, vertical = 11.dp)
+                                ) { Text(buttonLabel, fontSize = 10.sp, maxLines = 1) }
                             }
                         }
                     }
@@ -353,7 +373,6 @@ fun VehicleProfileEditorScreen(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(vehicleName.ifBlank { "Мой автомобиль" }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text(if (hasSelectedDevice) "Профиль StarLine подключён" else "StarLine не подключён", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(if (vin.isNotBlank()) "VIN заполнен" else "VIN пока не получен", fontSize = 10.sp, color = if (vin.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -414,14 +433,6 @@ fun VehicleProfileEditorScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("ОТКУДА БЕРУТСЯ ДАННЫЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("После подключения NovaDrive автоматически использует VIN и госномер, только если StarLine передал их в ответе профиля устройства. Если VIN не пришёл, его можно указать вручную. Бесплатного публичного API РСА/НСИС для обратного поиска госномера по VIN нет; проверка ОСАГО не является поиском регистрационных данных.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        item {
             if (!error.isNullOrBlank()) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
             if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true) || saveMessage.contains("проверен", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
             Button(
@@ -458,12 +469,28 @@ fun GeofencesScreen(
     onDelete: (String) -> Unit
 ) {
     var editorOpen by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
     var radius by rememberSaveable { mutableStateOf("250") }
+    var centerLatitude by rememberSaveable { mutableStateOf("") }
+    var centerLongitude by rememberSaveable { mutableStateOf("") }
     var notifyEntry by rememberSaveable { mutableStateOf(true) }
     var notifyExit by rememberSaveable { mutableStateOf(true) }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
     val hasLocation = currentLatitude != null && currentLongitude != null
+    val editingZone = geofences.firstOrNull { it.id == editingId }
+
+    fun openEditor(zone: VehicleGeofence?) {
+        editingId = zone?.id
+        name = zone?.name.orEmpty()
+        radius = (zone?.radiusMeters ?: 250).toString()
+        centerLatitude = (zone?.latitude ?: currentLatitude)?.toString().orEmpty()
+        centerLongitude = (zone?.longitude ?: currentLongitude)?.toString().orEmpty()
+        notifyEntry = zone?.notifyOnEntry ?: true
+        notifyExit = zone?.notifyOnExit ?: true
+        validation = null
+        editorOpen = true
+    }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Геозоны", "До трёх зон вокруг сохранённых точек", onBack) }
@@ -482,7 +509,7 @@ fun GeofencesScreen(
         }
         item {
             Button(
-                onClick = { name = ""; radius = "250"; notifyEntry = true; notifyExit = true; validation = null; editorOpen = true },
+                onClick = { openEditor(null) },
                 enabled = geofences.size < 3 && hasLocation,
                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
             ) {
@@ -491,16 +518,23 @@ fun GeofencesScreen(
                 Text(if (geofences.size >= 3) "Достигнут лимит 3 геозоны" else "Создать геозону по текущей позиции")
             }
         }
-        if (geofences.isEmpty()) item { ToolsEmptyState("Геозоны не созданы", "Создай зону вокруг текущего местоположения автомобиля. NovaDrive определит вход и выход при получении новых GPS-данных.") }
+        if (geofences.isEmpty()) item {
+            ToolsEmptyState("Геозоны не созданы", "Создай зону вокруг текущего местоположения автомобиля. NovaDrive определит вход и выход при получении новых GPS-данных.")
+        }
         items(geofences, key = { it.id }) { zone ->
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(zone.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Text("Радиус ${zone.radiusMeters} м", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { onDelete(zone.id) }) { Icon(Icons.Outlined.DeleteOutline, "Удалить геозону", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        TextButton(onClick = { openEditor(zone) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                            Text("Изменить", fontSize = 11.sp)
+                        }
+                        IconButton(onClick = { onDelete(zone.id) }) {
+                            Icon(Icons.Outlined.DeleteOutline, "Удалить геозону", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                     Text("Центр: ${"%.5f".format(zone.latitude)}, ${"%.5f".format(zone.longitude)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Вход: ${if (zone.notifyOnEntry) "уведомлять" else "выкл."} · Выход: ${if (zone.notifyOnExit) "уведомлять" else "выкл."}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -508,17 +542,21 @@ fun GeofencesScreen(
                 }
             }
         }
-        item { Text("Это локальные геозоны NovaDrive, не синхронизированные с облаком StarLine. Проверка выполняется при новых GPS-снимках и периодической фоновой задаче WorkManager примерно раз в 30 минут при доступной сети. Android может отложить такую задачу; мгновенное отслеживание в реальном времени не гарантируется.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Text("Это локальные геозоны NovaDrive, не синхронизированные с облаком StarLine. Проверка выполняется при новых GPS-снимках и периодической фоновой задаче WorkManager примерно раз в 30 минут при доступной сети. Android может отложить такую задачу; мгновенное отслеживание в реальном времени не гарантируется.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 
     if (editorOpen) {
         AlertDialog(
             onDismissRequest = { editorOpen = false },
-            title = { Text("Новая геозона") },
+            title = { Text(if (editingZone == null) "Новая геозона" else "Редактировать геозону") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it; validation = null }, label = { Text("Название") }, singleLine = true)
-                    OutlinedTextField(value = radius, onValueChange = { radius = it; validation = null }, label = { Text("Радиус, м (50–5000)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                    OutlinedTextField(value = name, onValueChange = { name = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Название") }, singleLine = true)
+                    OutlinedTextField(value = centerLatitude, onValueChange = { centerLatitude = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Широта центра") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                    OutlinedTextField(value = centerLongitude, onValueChange = { centerLongitude = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Долгота центра") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
+                    OutlinedTextField(value = radius, onValueChange = { radius = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Радиус, м (50–5000)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Уведомлять при входе", modifier = Modifier.weight(1f), fontSize = 12.sp)
                         Switch(checked = notifyEntry, onCheckedChange = { notifyEntry = it })
@@ -533,16 +571,26 @@ fun GeofencesScreen(
             confirmButton = {
                 Button(onClick = {
                     val metres = radius.toIntOrNull()
+                    val lat = centerLatitude.trim().replace(',', '.').toDoubleOrNull()
+                    val lon = centerLongitude.trim().replace(',', '.').toDoubleOrNull()
                     when {
                         name.isBlank() -> validation = "Укажи название геозоны."
+                        lat == null || lat !in -90.0..90.0 -> validation = "Широта должна быть от −90 до 90."
+                        lon == null || lon !in -180.0..180.0 -> validation = "Долгота должна быть от −180 до 180."
                         metres == null || metres !in 50..5000 -> validation = "Радиус должен быть от 50 до 5000 метров."
-                        currentLatitude == null || currentLongitude == null -> validation = "Нет текущих координат StarLine."
                         else -> {
-                            onAdd(VehicleGeofence(name = name.trim(), latitude = currentLatitude, longitude = currentLongitude, radiusMeters = metres, notifyOnEntry = notifyEntry, notifyOnExit = notifyExit))
+                            val updated = editingZone?.copy(
+                                name = name.trim(), latitude = lat, longitude = lon,
+                                radiusMeters = metres, notifyOnEntry = notifyEntry, notifyOnExit = notifyExit
+                            ) ?: VehicleGeofence(
+                                name = name.trim(), latitude = lat, longitude = lon,
+                                radiusMeters = metres, notifyOnEntry = notifyEntry, notifyOnExit = notifyExit
+                            )
+                            onAdd(updated)
                             editorOpen = false
                         }
                     }
-                }) { Text("Создать") }
+                }) { Text(if (editingZone == null) "Создать" else "Сохранить") }
             },
             dismissButton = { TextButton(onClick = { editorOpen = false }) { Text("Отмена") } }
         )
@@ -846,7 +894,6 @@ fun DeviceSettingsOverviewScreen(
     saving: Boolean,
     readOnly: Boolean = false,
     error: String?,
-    onRefresh: () -> Unit,
     onSaveRemoteStart: (StarLineRemoteStartSettings) -> Unit,
     onSaveSensors: (StarLineSensorSettings) -> Unit,
     onOpenSim: () -> Unit,
@@ -883,9 +930,18 @@ fun DeviceSettingsOverviewScreen(
         ),
         "Настройка герконов" to listOf("Настройки герконовых датчиков")
     )
-    var settingsSearchQuery by rememberSaveable(deviceSettings?.fetchedAtEpochSeconds) { mutableStateOf("") }
+    // Keep the text field stable while automatic device snapshots refresh.
+    var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
     var expandedSettingsGroup by rememberSaveable { mutableStateOf("Основные параметры") }
     val normalizedSearch = settingsSearchQuery.trim().lowercase()
+    val matchingApiSettings = remember(deviceSettings?.values, normalizedSearch) {
+        if (normalizedSearch.isBlank()) emptyList()
+        else deviceSettings?.values.orEmpty().filter { setting ->
+            setting.section.contains(normalizedSearch, ignoreCase = true) ||
+                setting.key.contains(normalizedSearch, ignoreCase = true) ||
+                setting.value.contains(normalizedSearch, ignoreCase = true)
+        }.take(40)
+    }
     val visibleOfficialMenuGroups = officialMenuGroups.mapNotNull { (title, entries) ->
         val titleMatches = normalizedSearch.isNotEmpty() && title.lowercase().contains(normalizedSearch)
         val filtered = entries.filter { entry ->
@@ -977,11 +1033,8 @@ fun DeviceSettingsOverviewScreen(
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Настройки автомобиля", "Группы параметров StarLine A97", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Настройки доступны только для просмотра.") }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (deviceSettings == null) "Сведения устройства не загружены" else "Данные от ${formatTimestamp(deviceSettings.fetchedAtEpochSeconds)}", modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = onRefresh, enabled = !loading) { Text(if (loading) "Загрузка…" else "Обновить") }
-            }
+        if (loading) item {
+            Text("Автоматически обновляем параметры устройства…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!error.isNullOrBlank()) item { Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
         item {
@@ -993,6 +1046,38 @@ fun DeviceSettingsOverviewScreen(
                 singleLine = true,
                 trailingIcon = { if (settingsSearchQuery.isNotBlank()) TextButton(onClick = { settingsSearchQuery = "" }) { Text("Очистить") } }
             )
+            if (normalizedSearch.isNotBlank()) {
+                val matchingApiFields = deviceSettings?.values.orEmpty().count { setting ->
+                    setting.section.contains(normalizedSearch, ignoreCase = true) ||
+                        setting.key.contains(normalizedSearch, ignoreCase = true) ||
+                        setting.value.contains(normalizedSearch, ignoreCase = true)
+                }
+                Text(
+                    "Найдено разделов: ${visibleOfficialMenuGroups.size} · полей API: $matchingApiFields",
+                    modifier = Modifier.padding(start = 4.dp, top = 5.dp),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        if (normalizedSearch.isNotBlank()) item {
+            if (matchingApiSettings.isNotEmpty()) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("НАЙДЕННЫЕ ПОЛЯ STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        matchingApiSettings.forEach { setting ->
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(StarLineSettingsPresentation.present(setting).title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${setting.section} · ${setting.key}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(StarLineSettingsPresentation.present(setting).value, fontSize = 10.sp)
+                            }
+                            if (setting != matchingApiSettings.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                    }
+                }
+            } else {
+                Text("Совпадений по полученным параметрам StarLine нет.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         item {
             val sectionCount = deviceSettings?.availableSections?.size ?: 0
@@ -1036,7 +1121,7 @@ fun DeviceSettingsOverviewScreen(
         }
         item { Text("НАСТРОЙКИ STARLINE 2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         items(visibleOfficialMenuGroups, key = { it.first }) { (title, entries) ->
-            val expanded = expandedSettingsGroup == title
+            val expanded = normalizedSearch.isNotBlank() || expandedSettingsGroup == title
             val returnedValues = settingsForGroup(title)
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -481,129 +481,6 @@ class StarLineHttpApiClient(
         verified
     }
 
-    override suspend fun loadSimTariffs(deviceId: String): StarLineSimTariffCatalog = withContext(Dispatchers.IO) {
-        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
-        ensureSession()
-        val root = authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/tariffs")
-        ensureApiSuccess(root)
-        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
-        val tariffsRoot = data.optJSONObject("tariffs") ?: data
-        fun parseTariff(item: JSONObject): StarLineTariffOption = StarLineTariffOption(
-            id = firstString(item, "id"),
-            code = firstString(item, "code"),
-            name = firstString(item, "name"),
-            description = firstString(item, "description"),
-            price = firstInt(item, "price"),
-            startsAtEpochSeconds = firstLong(item, "start", "startDate"),
-            endsAtEpochSeconds = firstLong(item, "end", "endDate")
-        )
-        fun parseTariffs(array: JSONArray?): List<StarLineTariffOption> = buildList {
-            for (index in 0 until (array?.length() ?: 0)) {
-                val item = array?.optJSONObject(index) ?: continue
-                add(parseTariff(item))
-            }
-        }
-        // The official 3.9.2692 SDK models both `active` and `supported`
-        // as per-slot arrays. Each entry contains slot + options + source.
-        val activeRoot = tariffsRoot.optJSONArray("active")
-        val active = buildList {
-            for (index in 0 until (activeRoot?.length() ?: 0)) {
-                val slotObject = activeRoot?.optJSONObject(index) ?: continue
-                val activeArray = slotObject.optJSONArray("options")
-                    ?: slotObject.optJSONArray("tariffs")
-                if (activeArray != null) addAll(parseTariffs(activeArray))
-                else {
-                    val activeObject = slotObject.optJSONObject("active")
-                        ?: slotObject.optJSONObject("tariff")
-                    if (activeObject != null) add(parseTariff(activeObject))
-                }
-            }
-        }
-        val supportedRoot = tariffsRoot.optJSONArray("supported")
-        val supported = buildList {
-            for (index in 0 until (supportedRoot?.length() ?: 0)) {
-                val slotObject = supportedRoot?.optJSONObject(index) ?: continue
-                val slot = firstInt(slotObject, "slot") ?: continue
-                val methods = (slotObject.optJSONArray("source") ?: slotObject.optJSONArray("connection_methods"))
-                    ?.let { arr -> (0 until arr.length()).mapNotNull { index -> arr.optString(index).takeIf { it.isNotBlank() } } }
-                    .orEmpty()
-                add(StarLineSimTariffSlot(slot, parseTariffs(slotObject.optJSONArray("options") ?: slotObject.optJSONArray("tariffs")), methods))
-            }
-        }
-        StarLineSimTariffCatalog(active, supported, Instant.now().epochSecond)
-    }
-
-    override suspend fun connectSimTariff(
-        deviceId: String,
-        slot: Int,
-        phoneNumber: String,
-        tariffOptionId: String
-    ): StarLineTariffConnectResult = withContext(Dispatchers.IO) {
-        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
-        require(slot in 1..2) { "Номер SIM-слота должен быть 1 или 2." }
-        val normalizedPhone = phoneNumber.trim()
-        require(normalizedPhone.isNotBlank() && normalizedPhone.length <= 32) {
-            "Для выбранного слота укажи действующий номер SIM-карты."
-        }
-        require(tariffOptionId.isNotBlank()) { "Не выбран тариф из актуального каталога StarLine." }
-        ensureDeviceWritable(deviceId)
-        ensureSession()
-
-        // Re-read the current catalogue immediately before the state-changing
-        // request. Never accept a stale/injected tariff identifier from UI.
-        val currentCatalog = loadSimTariffs(deviceId)
-        val currentSlot = currentCatalog.supportedSlots.firstOrNull { it.slot == slot }
-            ?: throw StarLineApiException("StarLine не подтвердил наличие SIM$slot для подключения тарифа.")
-        val selected = currentSlot.tariffs.firstOrNull { it.id == tariffOptionId }
-            ?: throw StarLineApiException("Выбранный тариф больше не доступен для SIM$slot. Обнови список предложений.")
-        require(selected.price != null && selected.price >= 0) {
-            "StarLine не передал цену выбранного тарифа. Подключение заблокировано до получения полной стоимости."
-        }
-
-        // The official app's ConnectTariffRequest is {slot, phone_number,
-        // discount_code}; its discount_code is SupportedTariff.id (optionId).
-        val request = JSONObject()
-            .put("slot", slot)
-            .put("phone_number", normalizedPhone)
-            .put("discount_code", tariffOptionId)
-        val response = authenticatedPostJson(
-            "/json/v1/device/${pathSegment(deviceId)}/tariffs/connect",
-            request
-        )
-        ensureApiSuccess(response)
-        val result = response.optJSONObject("result")
-        val error = response.optJSONObject("error")
-        val payload = result ?: error
-            ?: throw StarLineApiException("StarLine принял запрос тарифа без результата. Не повторяй запрос; обнови состояние SIM и проверь статус у оператора.")
-        val statusRaw = firstString(payload, "status")
-        val state = when (statusRaw?.uppercase()) {
-            "NONE" -> StarLineTariffConnectionState.NONE
-            "PENDING" -> StarLineTariffConnectionState.PENDING
-            "SUCCESS" -> StarLineTariffConnectionState.SUCCESS
-            "ERROR" -> StarLineTariffConnectionState.ERROR
-            else -> StarLineTariffConnectionState.UNKNOWN
-        }
-        val message = firstString(payload, "message", "description", "error_description", "codestring")
-            ?: firstString(response, "codestring")
-        val parsed = StarLineTariffConnectResult(
-            state = if (error != null && result == null && state == StarLineTariffConnectionState.UNKNOWN) StarLineTariffConnectionState.ERROR else state,
-            slot = firstInt(payload, "slot") ?: slot,
-            tariffOptionId = firstString(payload, "discount_code", "tariff_id") ?: tariffOptionId,
-            requestId = firstString(payload, "request_id"),
-            statusAtEpochSeconds = firstLong(payload, "status_ts"),
-            message = message
-        )
-        if (parsed.state == StarLineTariffConnectionState.UNKNOWN) {
-            throw StarLineApiException(
-                "StarLine вернул неизвестный статус подключения тарифа${parsed.requestId?.let { " (заявка $it)" } ?: ""}. Не отправляй запрос повторно; сначала проверь состояние SIM."
-            )
-        }
-        if (parsed.state == StarLineTariffConnectionState.ERROR) {
-            throw StarLineApiException(parsed.message ?: "StarLine отклонил подключение тарифа.")
-        }
-        parsed
-    }
-
     override suspend fun loadObdReport(deviceId: String, forceRefresh: Boolean): StarLineObdReport = withContext(Dispatchers.IO) {
         require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
         val now = Instant.now().epochSecond
@@ -2293,12 +2170,7 @@ class StarLineHttpApiClient(
                 val detail = runCatching { JSONObject(body) }.getOrNull()?.let { json ->
                     firstString(json, "codestring", "message", "error_description", "error", "reason")
                 }?.take(240)
-                val endpoint = request.url.encodedPath
-                val message = if (endpoint.contains("/tariffs")) {
-                    "StarLine не смог загрузить каталог тарифов (HTTP ${response.code})${detail?.let { ": $it" }.orEmpty()}. Это ответ сервера; NovaDrive не будет подменять его вымышленным каталогом."
-                } else {
-                    "StarLine вернул HTTP ${response.code}${detail?.let { ": $it" }.orEmpty()}."
-                }
+                val message = "StarLine вернул HTTP ${response.code}${detail?.let { ": $it" }.orEmpty()}."
                 throw StarLineApiException(message)
             }
             parseJson(body)

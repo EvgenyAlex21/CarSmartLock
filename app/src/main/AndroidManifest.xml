@@ -5,7 +5,8 @@
     <application
         android:allowBackup="false"
         android:label="NovaDrive"
-        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/novadrive_brand_mark"
+        android:icon="@drawable/novadrive_brand_mark"
         android:supportsRtl="true"
         android:theme="@style/Theme.NovaDrive"
         android:usesCleartextTraffic="false">

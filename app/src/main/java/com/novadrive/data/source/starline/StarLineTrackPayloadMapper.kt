@@ -2,58 +2,77 @@ package com.novadrive.data.source.starline
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.ArrayDeque
 
 /**
  * Maps the compact track schema used by StarLine 2's decompiled DataNode and
- * StopNode models. Unknown fields and units are deliberately preserved only
- * when typed; no speed unit or STOP duration unit is inferred.
+ * StopNode models. Traversal is iterative so a malformed/deep response cannot
+ * overflow the main process stack. A hard node cap also bounds parsing work.
  */
 internal object StarLineTrackPayloadMapper {
+    private const val MAX_VISITED_NODES = 120_000
+    private const val MAX_TRACK_POINTS = 30_000
+
     fun map(root: JSONObject): List<StarLineTrackPoint> {
-        val points = mutableListOf<StarLineTrackPoint>()
-        collect(root, points)
+        val points = ArrayList<StarLineTrackPoint>()
+        val pending = ArrayDeque<Any>()
+        pending.addLast(root)
+        var visitedNodes = 0
+
+        while (pending.isNotEmpty() && visitedNodes < MAX_VISITED_NODES && points.size < MAX_TRACK_POINTS) {
+            when (val value = pending.removeLast()) {
+                is JSONObject -> {
+                    visitedNodes++
+                    // StarLine's compact track node keys: y=latitude, x=longitude,
+                    // t=Unix timestamp (seconds), s=speed and i=speed classifier/index.
+                    val latitude = firstDouble(value, "y", "latitude", "lat")
+                    val longitude = firstDouble(value, "x", "longitude", "lng", "lon")
+                    if (latitude != null && longitude != null &&
+                        latitude in -90.0..90.0 && longitude in -180.0..180.0
+                    ) {
+                        val speedKmh = firstDouble(value, "speed_kmh", "speedKmh")
+                        points += StarLineTrackPoint(
+                            latitude = latitude,
+                            longitude = longitude,
+                            timestampEpochSeconds = firstLong(value, "t", "timestamp", "ts", "time"),
+                            directionDegrees = firstDouble(value, "direction", "dir", "heading"),
+                            speedValue = speedKmh ?: firstDouble(value, "s", "speed"),
+                            speedUnit = when {
+                                speedKmh != null -> "км/ч"
+                                else -> firstString(value, "speed_unit", "speedUnit", "unit")
+                            },
+                            speedIndex = firstInt(value, "i", "speedIndex"),
+                            nodeType = firstString(value, "type")?.uppercase(),
+                            waitingTimeRaw = firstInt(value, "waiting_time", "waitingTime")
+                        )
+                    }
+
+                    // Add children in reverse to preserve depth-first array order.
+                    val children = ArrayList<Any>()
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        when (val child = value.opt(keys.next())) {
+                            is JSONObject, is JSONArray -> children += child
+                        }
+                    }
+                    for (index in children.lastIndex downTo 0) pending.addLast(children[index])
+                }
+                is JSONArray -> {
+                    visitedNodes++
+                    for (index in value.length() - 1 downTo 0) {
+                        when (val child = value.opt(index)) {
+                            is JSONObject, is JSONArray -> pending.addLast(child)
+                        }
+                    }
+                }
+            }
+        }
+
         val unique = points.distinctBy { Triple(it.latitude, it.longitude, it.timestampEpochSeconds) }
         return if (unique.size > 1 && unique.all { it.timestampEpochSeconds != null }) {
             unique.sortedBy { it.timestampEpochSeconds }
         } else {
             unique
-        }
-    }
-
-    private fun collect(value: Any?, output: MutableList<StarLineTrackPoint>) {
-        when (value) {
-            is JSONObject -> {
-                // The StarLine library's track node keys are y=latitude, x=longitude,
-                // t=Unix timestamp (seconds), s=speed and i=speed classifier/index.
-                val latitude = firstDouble(value, "y", "latitude", "lat")
-                val longitude = firstDouble(value, "x", "longitude", "lng", "lon")
-                if (latitude != null && longitude != null &&
-                    latitude in -90.0..90.0 && longitude in -180.0..180.0
-                ) {
-                    val speedKmh = firstDouble(value, "speed_kmh", "speedKmh")
-                    output += StarLineTrackPoint(
-                        latitude = latitude,
-                        longitude = longitude,
-                        timestampEpochSeconds = firstLong(value, "t", "timestamp", "ts", "time"),
-                        directionDegrees = firstDouble(value, "direction", "dir", "heading"),
-                        speedValue = speedKmh ?: firstDouble(value, "s", "speed"),
-                        speedUnit = when {
-                            speedKmh != null -> "км/ч"
-                            else -> firstString(value, "speed_unit", "speedUnit", "unit")
-                        },
-                        speedIndex = firstInt(value, "i", "speedIndex"),
-                        nodeType = firstString(value, "type")?.uppercase(),
-                        waitingTimeRaw = firstInt(value, "waiting_time", "waitingTime")
-                    )
-                }
-                val keys = value.keys()
-                while (keys.hasNext()) {
-                    when (val child = value.opt(keys.next())) {
-                        is JSONObject, is JSONArray -> collect(child, output)
-                    }
-                }
-            }
-            is JSONArray -> for (index in 0 until value.length()) collect(value.opt(index), output)
         }
     }
 

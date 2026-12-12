@@ -31,6 +31,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,8 +71,6 @@ import android.net.Uri
 import com.novadrive.data.source.starline.StarLineObdReport
 import com.novadrive.data.source.starline.StarLineSimBalance
 import com.novadrive.data.source.starline.StarLineSimSlot
-import com.novadrive.data.source.starline.StarLineSimTariffCatalog
-import com.novadrive.data.source.starline.StarLineTariffOption
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineTrack
 import com.novadrive.data.source.starline.StarLineTrackPoint
@@ -163,12 +162,6 @@ fun StarLineObdScreen(
             if (!report.paramsError.isNullOrBlank()) item { AdvancedMessage("Параметры OBD: ${report.paramsError}", isError = true) }
             if (!report.errorsError.isNullOrBlank()) item { AdvancedMessage("Список DTC: ${report.errorsError}", isError = true) }
         }
-        item {
-            AdvancedMessage(
-                "Как обновляются DTC: по разъяснению техподдержки StarLine, блок опрашивает коды ошибок во время поездки, когда движение определяется по GPS/ГЛОНАСС. Кнопка «Запросить» обходит локальный кэш NovaDrive и перечитывает серверный снимок, но не запускает диагностику ЭБУ немедленно. Полученные ошибки могут оставаться в списке до следующего ответа ЭБУ без ошибок. Чтобы беречь лимит API, ручные запросы ограничены интервалом 90 секунд. NovaDrive не очищает коды и не запускает сервисные диагностические процедуры.",
-                isError = false
-            )
-        }
     }
 }
 
@@ -193,8 +186,10 @@ fun StarLineTrackReplayScreen(
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(track?.fetchedAtEpochSeconds, track?.points?.size) { selectedPointIndex = 0 }
-    val points = track?.points.orEmpty()
-    val stopPoints = points.filter { it.nodeType == "STOP" }
+    val points = remember(track) { track?.points.orEmpty() }
+    val stopPoints = remember(points) { points.filter { it.nodeType == "STOP" } }
+    val speedSamples = remember(points) { points.mapNotNull { it.speedValue } }
+    val maxSpeed = remember(speedSamples) { speedSamples.maxOrNull() }
     val safeIndex = selectedPointIndex.coerceIn(0, (points.size - 1).coerceAtLeast(0))
     val selected = points.getOrNull(safeIndex)
 
@@ -233,7 +228,13 @@ fun StarLineTrackReplayScreen(
                         enabled = !loading,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
-                    ) { Text(if (loading) "Загружаем маршрут…" else "Загрузить маршрут за день") }
+                    ) {
+                        if (loading) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (loading) "Получаем GPS-трек…" else "Загрузить маршрут за день")
+                    }
                     Text("Запрашивается максимум 24 часа за один вызов API. Загрузка выполняется только по нажатию; запрос имеет ограничение по времени, чтобы экран не зависал при недоступности сервера.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -241,8 +242,6 @@ fun StarLineTrackReplayScreen(
         if (!error.isNullOrBlank()) item { AdvancedMessage(error, isError = true) }
         if (track != null) {
             item {
-                val speedSamples = points.mapNotNull { it.speedValue }
-                val maxSpeed = speedSamples.maxOrNull()
                 AdvancedDataCard("ОТЧЁТ ПО ТРЕКУ", listOf(
                     "GPS-точек" to track.points.size.toString(),
                     "Остановок StarLine" to stopPoints.size.toString(),
@@ -261,7 +260,7 @@ fun StarLineTrackReplayScreen(
                     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("ОСТАНОВКИ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            stopPoints.forEachIndexed { index, stop ->
+                            stopPoints.take(100).forEachIndexed { index, stop ->
                                 Text(
                                     buildString {
                                         append("${index + 1}. ")
@@ -272,6 +271,7 @@ fun StarLineTrackReplayScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            if (stopPoints.size > 100) Text("Показаны первые 100 из ${stopPoints.size} остановок.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("waiting_time показан как исходное значение StarLine; единица не выводится без подтверждения.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -350,13 +350,6 @@ fun SimManagementOverviewScreen(
     phoneNumber: String?,
     simSlots: List<StarLineSimSlot>,
     balance: StarLineSimBalance?,
-    tariffCatalog: StarLineSimTariffCatalog?,
-    tariffsLoading: Boolean,
-    tariffConnectBusy: Boolean,
-    tariffConnectMessage: String?,
-    tariffError: String? = null,
-    onLoadTariffs: () -> Unit,
-    onConnectTariff: (Int, String, String) -> Unit,
     onRequestBalance: (Int) -> Unit,
     loading: Boolean,
     simSaving: Boolean,
@@ -369,12 +362,9 @@ fun SimManagementOverviewScreen(
     var editedPhoneNumber by remember(phoneNumber) { mutableStateOf(phoneNumber.orEmpty()) }
     var confirmSaveSlots by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    var pendingTariffSlot by remember { mutableIntStateOf(0) }
-    var pendingTariffPhone by remember { mutableStateOf("") }
-    var pendingTariff by remember { mutableStateOf<StarLineTariffOption?>(null) }
     val simNumbersChanged = editedSlots != simSlots || editedPhoneNumber.trim() != phoneNumber.orEmpty().trim()
     val sim1Available = simSlots.any { it.slot == 1 } || !phoneNumber.isNullOrBlank()
-    val sim2Available = simSlots.any { it.slot == 2 } || tariffCatalog?.supportedSlots?.any { it.slot == 2 } == true || balance?.slot == 2
+    val sim2Available = simSlots.any { it.slot == 2 } || balance?.slot == 2
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { AdvancedHeader("SIM-карты и связь", deviceName ?: "StarLine", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Информация SIM доступна для чтения; редактирование номеров и запросы командой отключены.") }
@@ -440,113 +430,24 @@ fun SimManagementOverviewScreen(
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                OutlinedButton(onClick = onLoadTariffs, enabled = !tariffsLoading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Text(if (tariffsLoading) "Загружаем тарифы…" else "Обновить тарифы и предложения")
-                }
-                if (!tariffError.isNullOrBlank()) AdvancedMessage(tariffError, isError = true)
-                OutlinedButton(
-                    onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://starline.ru/tariffs/")))
-                    },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
-                ) { Text("Открыть официальный справочник тарифов") }
-            }
-        }
-        tariffCatalog?.let { catalog ->
-            item { Text("АКТИВНЫЕ ТАРИФЫ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-            if (catalog.active.isEmpty()) item { AdvancedEmpty("Активные тарифы не переданы", "StarLine не вернул текущие тарифы или они не подключены.") }
-            items(catalog.active) { tariff ->
-                AdvancedDataCard(tariff.name ?: "Активный тариф", listOf(
-                    "Описание" to tariff.description,
-                    "Стоимость" to tariff.price?.let { "$it" },
-                    "Действует с" to tariff.startsAtEpochSeconds?.let(::formatAdvancedTime),
-                    "Действует до" to tariff.endsAtEpochSeconds?.let(::formatAdvancedTime)
-                ))
-            }
-            item { Text("ДОСТУПНЫЕ ПРЕДЛОЖЕНИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-            catalog.supportedSlots.forEach { slot ->
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("SIM${slot.slot}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        if (slot.connectionMethods.isNotEmpty()) {
-                            Text("Способы подключения: ${slot.connectionMethods.joinToString()}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                if (slot.tariffs.isEmpty()) item { AdvancedEmpty("Нет предложений", "Для этого слота предложения не получены.") }
-                items(slot.tariffs) { tariff ->
-                    val number = editedSlots.firstOrNull { it.slot == slot.slot }?.phoneNumber.orEmpty().trim()
-                    val canConnect = !readOnly && !tariffConnectBusy && !simSaving &&
-                        !tariff.id.isNullOrBlank() && tariff.price != null && tariff.price >= 0 && number.isNotBlank()
-                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text(tariff.name ?: "Тариф", fontWeight = FontWeight.SemiBold)
-                            tariff.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                            Text("Стоимость по данным StarLine: ${tariff.price?.toString() ?: "не передана"}", fontSize = 12.sp)
-                            Text("ID предложения: ${tariff.id ?: "не передан"}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (number.isBlank()) {
-                                Text("Для подключения нужен номер SIM${slot.slot}, сохранённый в sim_info.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
-                            }
-                            if (tariff.price == null) {
-                                Text("StarLine не передал цену. Подключение заблокировано, пока стоимость не будет известна.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
-                            }
-                            Button(
-                                onClick = {
-                                    pendingTariffSlot = slot.slot
-                                    pendingTariffPhone = number
-                                    pendingTariff = tariff
-                                },
-                                enabled = canConnect,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            ) { Text(if (tariffConnectBusy) "Запрос выполняется…" else "Подключить тариф") }
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("СПРАВОЧНИК ТАРИФОВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Каталог тарифов недоступен через используемый метод StarLine Open API: сервер отвечает, что действие tariffs не найдено. Чтобы не показывать фиктивные предложения и не отправлять повторные ошибочные запросы, актуальные условия открываются в официальном справочнике StarLine.",
+                        fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://starline.ru/tariffs/"))) },
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text("Открыть справочник тарифов", textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }
             }
-            tariffConnectMessage?.let { message ->
-                item { AdvancedMessage(message, isError = message.startsWith("Ошибка", true) || message.contains("отклонил", true)) }
-            }
-            item { Text("Подключение отправляется в StarLine API только после отдельного подтверждения. Запрос может изменить условия обслуживания или привести к списанию средств у оператора. Цена отображается в исходной единице API: валюта не предполагается автоматически.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        item {
-            if (!sim2Available) AdvancedMessage("Второй слот SIM2 не подтверждён ответом устройства. Запрос баланса SIM2 отключён, чтобы не отправлять запрос для отсутствующей SIM.", isError = false)
-        }
-        item {
-            AdvancedMessage(
-                "Основной номер сохраняется в поле tel, номера SIM1/SIM2 — в sim_info. Баланс запрашивается отдельно командой getbalance с номером подтверждённого слота. Подключение тарифа доступно только после подтверждения выбранного предложения; переключение активного SIM-слота пока не реализовано.",
-                isError = false
-            )
-        }
-    }
-    pendingTariff?.let { selected ->
-        AlertDialog(
-            onDismissRequest = { pendingTariff = null },
-            title = { Text("Подключить тариф SIM$pendingTariffSlot?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(selected.name ?: "Тариф StarLine")
-                    Text("Номер SIM: $pendingTariffPhone")
-                    Text("Стоимость по данным StarLine: ${selected.price ?: "неизвестна"}")
-                    Text("Подключение может повлечь изменение условий обслуживания или списание средств. Подтверди подключение только после проверки тарифа у оператора.")
-                    Text("После отправки NovaDrive не повторяет запрос автоматически, даже если сеть оборвётся.", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val tariffId = selected.id
-                        if (!tariffId.isNullOrBlank() && pendingTariffSlot in 1..2 && pendingTariffPhone.isNotBlank()) {
-                            onConnectTariff(pendingTariffSlot, pendingTariffPhone, tariffId)
-                        }
-                        pendingTariff = null
-                    },
-                    enabled = !tariffConnectBusy
-                ) { Text("Подтвердить подключение") }
-            },
-            dismissButton = { TextButton(onClick = { pendingTariff = null }) { Text("Отмена") } }
-        )
     }
     if (confirmSaveSlots) {
         AlertDialog(
@@ -559,20 +460,27 @@ fun SimManagementOverviewScreen(
     }
 }
 
-private fun StarLineTariffOption.codeSafeLabel(): String = id ?: "не передан"
-
 @Composable
 private fun TrackPolyline(points: List<StarLineTrackPoint>, selectedIndex: Int, modifier: Modifier = Modifier) {
     val strokeColor = MaterialTheme.colorScheme.primary
     val markerColor = MaterialTheme.colorScheme.tertiary
     val startColor = MaterialTheme.colorScheme.secondary
     val selectedColor = MaterialTheme.colorScheme.error
+    val drawingPoints = remember(points) {
+        val maximum = 1_500
+        if (points.size <= maximum) points
+        else {
+            val stride = kotlin.math.ceil((points.size - 1).toDouble() / (maximum - 1)).toInt().coerceAtLeast(1)
+            points.filterIndexed { index, _ -> index == 0 || index == points.lastIndex || index % stride == 0 }
+        }
+    }
+    val selectedPoint = points.getOrNull(selectedIndex)
     Canvas(modifier = modifier) {
-        if (points.isEmpty()) return@Canvas
-        val minLat = points.minOf { it.latitude }
-        val maxLat = points.maxOf { it.latitude }
-        val minLon = points.minOf { it.longitude }
-        val maxLon = points.maxOf { it.longitude }
+        if (drawingPoints.isEmpty()) return@Canvas
+        val minLat = drawingPoints.minOf { it.latitude }
+        val maxLat = drawingPoints.maxOf { it.latitude }
+        val minLon = drawingPoints.minOf { it.longitude }
+        val maxLon = drawingPoints.maxOf { it.longitude }
         val latSpan = (maxLat - minLat).coerceAtLeast(0.000001)
         val lonSpan = (maxLon - minLon).coerceAtLeast(0.000001)
         val inset = 18f
@@ -584,14 +492,14 @@ private fun TrackPolyline(points: List<StarLineTrackPoint>, selectedIndex: Int, 
             return Offset(x, y)
         }
         val path = Path()
-        points.forEachIndexed { index, point ->
+        drawingPoints.forEachIndexed { index, point ->
             val offset = toOffset(point)
             if (index == 0) path.moveTo(offset.x, offset.y) else path.lineTo(offset.x, offset.y)
         }
         drawPath(path, strokeColor, style = Stroke(width = 5f))
-        drawCircle(startColor, radius = 8f, center = toOffset(points.first()))
-        drawCircle(markerColor, radius = 9f, center = toOffset(points.last()))
-        points.getOrNull(selectedIndex)?.let { drawCircle(selectedColor, radius = 11f, center = toOffset(it)) }
+        drawCircle(startColor, radius = 8f, center = toOffset(drawingPoints.first()))
+        drawCircle(markerColor, radius = 9f, center = toOffset(drawingPoints.last()))
+        selectedPoint?.let { drawCircle(selectedColor, radius = 11f, center = toOffset(it)) }
     }
 }
 
