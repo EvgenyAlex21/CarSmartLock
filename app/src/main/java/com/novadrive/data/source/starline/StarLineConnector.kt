@@ -32,7 +32,11 @@ data class StarLineDevice(
     val isOnline: Boolean? = null,
     val model: String? = null,
     val firmwareVersion: String? = null,
-    val serialNumber: String? = null
+    val serialNumber: String? = null,
+    /** Device-list capability aliases, when provided by StarLine user_info. */
+    val supportedFunctions: List<String> = emptyList(),
+    /** Device-list control types, when provided by StarLine user_info. */
+    val supportedControlTypes: List<String> = emptyList()
 )
 
 data class StarLineControl(val key: String, val title: String)

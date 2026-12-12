@@ -97,6 +97,8 @@ import com.novadrive.data.source.starline.StarLineDevice
 import com.novadrive.data.source.starline.StarLineHttpApiClient
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineCommand
+import com.novadrive.data.source.starline.StarLineControl
+import com.novadrive.data.source.starline.StarLineObservedActionCatalog
 import com.novadrive.data.history.StarLineHistoryDiff
 import com.novadrive.data.history.VehicleHistoryEvent
 import com.novadrive.data.history.VehicleHistoryStore
@@ -106,6 +108,7 @@ import com.novadrive.ui.VehicleMapView
 import com.novadrive.ui.TenetT7Visualization
 import com.novadrive.ui.formatSimBalance
 import com.novadrive.ui.theme.NovaDriveTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -147,6 +150,9 @@ private fun NovaDriveApp() {
     var starLineState by remember { mutableStateOf<StarLineState?>(null) }
     var starLineRefreshing by remember { mutableStateOf(false) }
     var starLineError by remember { mutableStateOf<String?>(null) }
+    var starLineControls by remember { mutableStateOf<List<StarLineControl>>(emptyList()) }
+    var starLineControlsLoading by remember { mutableStateOf(false) }
+    var starLineControlsError by remember { mutableStateOf<String?>(null) }
     var pendingSecurityCommand by remember { mutableStateOf<StarLineCommand?>(null) }
     var securityCommandBusy by remember { mutableStateOf(false) }
     var securityCommandMessage by remember { mutableStateOf<String?>(null) }
@@ -156,6 +162,25 @@ private fun NovaDriveApp() {
     var historyEvents by remember(historyStore) { mutableStateOf(historyStore.readAll()) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    fun refreshStarLineControlLibrary(deviceId: String) {
+        if (deviceId.isBlank()) return
+        scope.launch {
+            starLineControlsLoading = true
+            starLineControls = emptyList()
+            starLineControlsError = null
+            try {
+                starLineControls = starLineApi.loadControls(deviceId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                starLineControls = emptyList()
+                starLineControlsError = failure.message ?: "Не удалось получить каталог команд StarLine."
+            } finally {
+                starLineControlsLoading = false
+            }
+        }
+    }
 
     LaunchedEffect(starLineApi) {
         try {
@@ -171,6 +196,7 @@ private fun NovaDriveApp() {
                     starLineState = state
                     starLineApi.saveSelectedDeviceId(selected.id)
                     starLineError = null
+                    refreshStarLineControlLibrary(selected.id)
                 }
             }
         } catch (failure: Exception) {
@@ -189,6 +215,8 @@ private fun NovaDriveApp() {
                 if (selected == null) {
                     starLineDevice = null
                     starLineState = null
+                    starLineControls = emptyList()
+                    starLineControlsError = null
                     starLineError = "В аккаунте StarLine не найдено доступное устройство."
                 } else {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
@@ -197,6 +225,7 @@ private fun NovaDriveApp() {
                     starLineDevice = selected
                     starLineState = state
                     starLineApi.saveSelectedDeviceId(selected.id)
+                    refreshStarLineControlLibrary(selected.id)
                 }
             } catch (failure: Exception) {
                 starLineError = failure.message ?: "Не удалось обновить StarLine."
@@ -307,7 +336,11 @@ private fun NovaDriveApp() {
                     onRefresh = { refreshStarLine() },
                     refreshing = starLineRefreshing,
                     commandBusy = securityCommandBusy,
-                    commandMessage = securityCommandMessage
+                    commandMessage = securityCommandMessage,
+                    controls = starLineControls,
+                    controlsLoading = starLineControlsLoading,
+                    controlsError = starLineControlsError,
+                    onLoadControls = { starLineDevice?.id?.let(::refreshStarLineControlLibrary) }
                 )
                 RootTab.HISTORY -> HistoryScreen(events = historyEvents, onClear = { historyStore.clear(); historyEvents = emptyList() })
                 RootTab.PROFILE -> ProfileScreen(
@@ -339,6 +372,7 @@ private fun NovaDriveApp() {
                 starLineDevice = device
                 starLineState = state
                 starLineError = null
+                refreshStarLineControlLibrary(device.id)
             },
             onDisconnected = {
                 historyEvents = historyStore.append(
@@ -352,6 +386,8 @@ private fun NovaDriveApp() {
                 )
                 starLineDevice = null
                 starLineState = null
+                starLineControls = emptyList()
+                starLineControlsError = null
                 starLineError = null
             }
         )
@@ -365,7 +401,7 @@ private fun NovaDriveApp() {
             title = { Text(if (isArm) "Поставить автомобиль на охрану?" else "Снять автомобиль с охраны?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (isArm) "NovaDrive отправит команду arm=1 в StarLine A97." else "NovaDrive отправит команду arm=0 в StarLine A97.")
+                    Text(if (isArm) "NovaDrive отправит действие постановки на охрану, объявленное каталогом команд твоего A97." else "NovaDrive отправит действие снятия с охраны, объявленное каталогом команд твоего A97.")
                     Text(
                         "После ответа API приложение повторно запросит состояние блока. Успех будет показан только после подтверждения нового состояния. При потере ответа команда автоматически повторно не отправляется.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1000,8 +1036,23 @@ private fun SecurityScreen(
     onRefresh: () -> Unit,
     refreshing: Boolean,
     commandBusy: Boolean,
-    commandMessage: String?
+    commandMessage: String?,
+    controls: List<StarLineControl>,
+    controlsLoading: Boolean,
+    controlsError: String?,
+    onLoadControls: () -> Unit
 ) {
+    var showFullCommandCatalog by rememberSaveable(device?.id) { mutableStateOf(false) }
+    var showObservedActionCatalog by rememberSaveable(device?.id) { mutableStateOf(false) }
+    // Only device controls may enable commands. data.functions is a separate
+    // API-capability list and must never be treated as the StarLine 2 command catalog.
+    val advertisedCommandKeys = buildSet {
+        addAll(device?.supportedControlTypes.orEmpty())
+        controls.forEach { add(it.key) }
+    }
+    val armCommandAvailable = "arm_start" in advertisedCommandKeys || "arm" in advertisedCommandKeys
+    val disarmCommandAvailable = "arm_stop" in advertisedCommandKeys || "arm" in advertisedCommandKeys
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
@@ -1123,7 +1174,7 @@ private fun SecurityScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = onArm,
-                                enabled = !commandBusy && state.isArmed == false,
+                                enabled = !commandBusy && !controlsLoading && state.isArmed == false && armCommandAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp)
                             ) {
@@ -1133,7 +1184,7 @@ private fun SecurityScreen(
                             }
                             OutlinedButton(
                                 onClick = onDisarm,
-                                enabled = !commandBusy && state.isArmed == true,
+                                enabled = !commandBusy && !controlsLoading && state.isArmed == true && disarmCommandAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp)
                             ) {
@@ -1141,6 +1192,19 @@ private fun SecurityScreen(
                                 Spacer(Modifier.width(5.dp))
                                 Text("Снять", fontSize = 11.sp)
                             }
+                        }
+                        if (controlsLoading) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Проверяем каталог команд A97…", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        } else if (!armCommandAvailable || !disarmCommandAvailable) {
+                            Text(
+                                "ARM/DISARM пока недоступны: нужен список controls конкретного A97. data.functions — не каталог кнопок, поэтому NovaDrive не использует его для разрешения команд.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                         if (commandBusy) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1159,6 +1223,129 @@ private fun SecurityScreen(
                 }
             }
         }
+        if (device != null) {
+            item {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("КАТАЛОГ КОМАНД A97", fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp)
+                                Text("Список команд устройства + названия из ctrls_library", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            }
+                            OutlinedButton(
+                                onClick = onLoadControls,
+                                enabled = !controlsLoading && !commandBusy,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                if (controlsLoading) {
+                                    androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(13.dp))
+                                }
+                                Spacer(Modifier.width(5.dp))
+                                Text("Обновить", fontSize = 10.sp)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            MetricCard("Команды A97", controls.size.toString(), "device.info.controls", Icons.Outlined.Tune, Modifier.weight(1f))
+                            MetricCard("Функции API", (state?.supportedFunctions?.size ?: 0).toString(), "data.functions", Icons.Outlined.Settings, Modifier.weight(1f))
+                        }
+                        Text(
+                            "Это разные списки: controls устройства / ctrls_library показывают действия приложения StarLine, а data.functions — функциональные идентификаторы API. Их количество не обязано совпадать.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
+                        Text(
+                            "В присланных трёх снимках StarLine 2: ${StarLineObservedActionCatalog.SCREENSHOT_ACTION_COUNT} уникальных действий. Ниже — сопоставление со списком, реально полученным от A97.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
+                        controlsError?.let {
+                            Text("Каталог не загружен: $it", color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                        }
+                        if (controls.isNotEmpty()) {
+                            TextButton(onClick = { showFullCommandCatalog = !showFullCommandCatalog }, contentPadding = PaddingValues(0.dp)) {
+                                Text(if (showFullCommandCatalog) "Скрыть список команд" else "Показать все ${controls.size} команд")
+                            }
+                            if (showFullCommandCatalog) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                controls.forEach { control ->
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(control.title, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            Text(control.key, fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (!controlsLoading && controlsError == null) {
+                            Text("Каталог ещё не загружен. Нажми «Обновить», чтобы получить реальные команды этого устройства.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        }
+                        if (state?.supportedFunctions?.isNotEmpty() == true) {
+                            Text("ID функций API", fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
+                            Text(state.supportedFunctions.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        val returnedControlKeys = buildSet {
+                            addAll(device.supportedControlTypes)
+                            controls.forEach { add(it.key) }
+                        }
+                        val matchedScreenshotActions = StarLineObservedActionCatalog.actions.count { action ->
+                            action.apiAlias != null && action.apiAlias in returnedControlKeys
+                        }
+                        Text("СВЕРКА СО СПИСКОМ STARLINE 2", fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.8.sp)
+                        Text(
+                            "$matchedScreenshotActions из ${StarLineObservedActionCatalog.SCREENSHOT_ACTION_COUNT} действий имеют alias в текущем каталоге A97.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp
+                        )
+                        TextButton(onClick = { showObservedActionCatalog = !showObservedActionCatalog }, contentPadding = PaddingValues(0.dp)) {
+                            Text(if (showObservedActionCatalog) "Скрыть сверку 24 действий" else "Показать сверку 24 действий")
+                        }
+                        if (showObservedActionCatalog) {
+                            StarLineObservedActionCatalog.actions.forEach { action ->
+                                val present = action.apiAlias?.let { it in returnedControlKeys } == true
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(action.title, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            action.apiAlias ?: "API alias не установлен",
+                                            fontSize = 9.sp,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                        action.note?.let {
+                                            Text(it, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                    Text(
+                                        when {
+                                            present -> "В API"
+                                            action.apiAlias == null -> "Проверить"
+                                            controlsLoading -> "Загрузка"
+                                            else -> "Нет в A97"
+                                        },
+                                        fontSize = 9.sp,
+                                        color = if (present) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                "Справочник не отправляет команды. Запуск, тревога, подогревы и прочие действия будут подключаться отдельно после проверки параметров и безопасности.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (device == null) {
             item {
                 SectionHeader("ЧТО ПОЯВИТСЯ ПОСЛЕ ПОДКЛЮЧЕНИЯ")
@@ -1167,11 +1354,6 @@ private fun SecurityScreen(
                 FeatureRow(Icons.Outlined.WarningAmber, "Тревоги", "История срабатываний и причины")
                 FeatureRow(Icons.Outlined.Thermostat, "Датчики", "Температура, удар и наклон — если поддерживаются")
                 FeatureRow(Icons.Outlined.Route, "Местоположение", "GPS и история маршрутов при наличии GPS-модуля")
-            }
-        } else if (state?.supportedFunctions?.isNotEmpty() == true) {
-            item {
-                SectionHeader("ВОЗМОЖНОСТИ УСТРОЙСТВА", "${state?.supportedFunctions?.size ?: 0} идентификаторов функций получено из ответа A97")
-                Text("Это перечень возможностей, а не подтверждение безопасного исполнения каждой команды.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
             }
         }
     }
@@ -1306,7 +1488,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.6.1 · команды охраны, карта и визуализация TENET T7")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.6.5 · 24 действия StarLine 2 и исправление ARM/DISARM")
                 }
             }
         }

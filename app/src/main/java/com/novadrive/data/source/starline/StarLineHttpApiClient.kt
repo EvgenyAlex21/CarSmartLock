@@ -31,11 +31,16 @@ import java.util.concurrent.TimeUnit
  * persisted. App credentials and returned tokens are encrypted by Android
  * Keystore through [AndroidSecretVault].
  *
- * ARM/DISARM use the v1 set_param endpoint and arm attribute documented by
- * public Open API examples and mapped by StarLine's own controls-library
- * resources. Every request is preflighted against fresh A97 state and its
- * advertised functions, then verified with fresh reads. No automatic POST
- * retries are performed because a lost response may follow a successful send.
+ * ARM/DISARM are gated only by the selected device's controls catalogue
+ * (device.info.controls / controls[].type / device-scoped ctrls_library),
+ * never by data.functions. The current public StarLine client pattern uses
+ * type=arm, arm=1 for ARM when arm_start is advertised, and
+ * type=arm_stop, arm_stop=1 for DISARM when arm_stop is advertised. A generic
+ * arm=0 fallback is used only when that is the only declared control. This
+ * wire contract still requires a live test on the user's A97. Every request
+ * is preflighted against fresh vehicle state and verified with fresh reads.
+ * No automatic POST retries are performed because a lost response may follow
+ * a successful send.
  */
 class StarLineHttpApiClient(
     private val vault: AndroidSecretVault,
@@ -142,7 +147,9 @@ class StarLineHttpApiClient(
                 isOnline = firstBoolean(item, "online", "is_online", "connected"),
                 model = firstString(item, "typename", "model", "type", "device_type"),
                 firmwareVersion = firstString(item, "firmware_version", "fw_version"),
-                serialNumber = null
+                serialNumber = null,
+                supportedFunctions = readStringArray(item.optJSONArray("functions")),
+                supportedControlTypes = readControlTypes(item.optJSONArray("controls"))
             )
         }.distinctBy { it.id }
     }
@@ -150,23 +157,147 @@ class StarLineHttpApiClient(
     override suspend fun loadControls(deviceId: String): List<StarLineControl> = withContext(Dispatchers.IO) {
         require(deviceId.isNotBlank()) { "Не выбран StarLine." }
         ensureSession()
-        // Read-only capability discovery. The path is documented in a public
-        // OpenAPI specification mirror and must be cross-checked with the
-        // developer portal before relying on it for command enablement.
-        val root = authenticatedGet("/json/device/${pathSegment(deviceId)}/ctrls_library")
-        ensureApiSuccess(root)
-        val controls = root.optJSONObject("controls")
-            ?: root.optJSONObject("data")?.optJSONObject("controls")
-            ?: throw StarLineApiException("StarLine не вернул библиотеку кнопок управления.")
-        val keys = controls.keys()
-        buildList {
+
+        // Build the device command catalogue from all device-scoped control sources:
+        // device.info.controls, controls[].type from user/device data, and the
+        // response of ctrls_library requested for this device ID. The latter also
+        // provides localized titles. data.functions is deliberately NOT used:
+        // it is a separate API-capability list, not the StarLine 2 action catalogue.
+        val infoRoot = runCatching {
+            authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/info")
+        }.getOrNull()
+        val deviceControlKeys = extractDeviceControlKeys(infoRoot)
+
+        val libraryRoot = runCatching {
+            authenticatedGet("/json/device/${pathSegment(deviceId)}/ctrls_library")
+        }.getOrNull()
+        val libraryTitles = extractControlTitles(libraryRoot)
+
+        // The user/device summary may also carry controls[].type. It is an
+        // independent per-device source and can fill gaps if the info endpoint
+        // is not available on a particular firmware/API response.
+        val summaryControlKeys = runCatching {
+            loadDevices().firstOrNull { it.id == deviceId }?.supportedControlTypes.orEmpty()
+        }.getOrDefault(emptyList())
+
+        // Merge all device-scoped sources. A partial controls[] list must not hide
+        // additional actions returned by the controls library for the same device.
+        val resolvedKeys = (deviceControlKeys + summaryControlKeys + libraryTitles.keys).distinct()
+        if (resolvedKeys.isEmpty()) {
+            throw StarLineApiException(
+                "StarLine не вернул список controls конкретного устройства. data.functions не используется как замена списку команд."
+            )
+        }
+
+        resolvedKeys.map { key ->
+            StarLineControl(
+                key = key,
+                title = libraryTitles[key] ?: knownControlTitle(key) ?: key
+            )
+        }.distinctBy { it.key }.sortedBy { it.title.lowercase() }
+    }
+
+    private fun extractDeviceControlKeys(root: JSONObject?): List<String> {
+        if (root == null) return emptyList()
+        val device = root.optJSONObject("device")
+        val data = root.optJSONObject("data")
+        val candidates = listOfNotNull(
+            device?.optJSONObject("info")?.opt("controls"),
+            root.optJSONObject("info")?.opt("controls"),
+            root.opt("controls"),
+            data?.optJSONObject("device")?.optJSONObject("info")?.opt("controls"),
+            data?.optJSONObject("info")?.opt("controls"),
+            data?.opt("controls")
+        )
+        return candidates.firstNotNullOfOrNull { raw -> extractControlKeys(raw).takeIf { it.isNotEmpty() } }
+            .orEmpty()
+    }
+
+    private fun extractControlKeys(raw: Any?): List<String> = when (raw) {
+        is JSONArray -> readControlTypes(raw).filterNot { it.lowercase() in CONTROL_LIBRARY_METADATA_KEYS }
+        is JSONObject -> raw.keys().asSequence().filter { key ->
+            key.isNotBlank() && key.lowercase() !in CONTROL_LIBRARY_METADATA_KEYS &&
+                (raw.optJSONObject(key) != null || raw.opt(key) is String || knownControlTitle(key) != null)
+        }.distinct().toList()
+        else -> emptyList()
+    }
+
+    private fun extractControlTitles(root: JSONObject?): Map<String, String> {
+        if (root == null) return emptyMap()
+        val data = root.optJSONObject("data")
+        val deviceInfo = root.optJSONObject("device")?.optJSONObject("info")
+            ?: data?.optJSONObject("device")?.optJSONObject("info")
+        val rawControls = root.opt("controls")
+            ?: data?.opt("controls")
+            ?: deviceInfo?.opt("controls")
+            ?: root.optJSONObject("info")?.opt("controls")
+
+        if (rawControls is JSONObject) {
+            val result = linkedMapOf<String, String>()
+            val keys = rawControls.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
-                val item = controls.optJSONObject(key)
-                val title = item?.optString("title")?.takeIf { it.isNotBlank() && it != "null" } ?: key
-                add(StarLineControl(key = key, title = title))
+                if (key.lowercase() in CONTROL_LIBRARY_METADATA_KEYS) continue
+                val rawItem = rawControls.opt(key)
+                val title = when (rawItem) {
+                    is JSONObject -> firstString(rawItem, "title", "localized_title", "name")
+                    is String -> rawItem.takeIf { it.isNotBlank() }
+                    else -> null
+                } ?: knownControlTitle(key) ?: continue
+                result[key] = title
             }
-        }.sortedBy { it.key }
+            return result
+        }
+        if (rawControls is JSONArray) {
+            return (0 until rawControls.length()).mapNotNull { index ->
+                when (val item = rawControls.opt(index)) {
+                    is String -> item.takeIf { it.isNotBlank() }?.let { key ->
+                        key to (knownControlTitle(key) ?: key)
+                    }
+                    is JSONObject -> {
+                        val key = firstString(item, "type", "key", "value") ?: return@mapNotNull null
+                        key to (firstString(item, "title", "localized_title", "name") ?: knownControlTitle(key) ?: key)
+                    }
+                    else -> null
+                }
+            }.toMap()
+        }
+
+        val commands = root.optJSONObject("library")?.optJSONArray("commands")
+            ?: data?.optJSONObject("library")?.optJSONArray("commands")
+        if (commands != null) {
+            return (0 until commands.length()).mapNotNull { index ->
+                val item = commands.optJSONObject(index) ?: return@mapNotNull null
+                val key = firstString(item, "key", "type") ?: return@mapNotNull null
+                key to (firstString(item, "title", "localized_title", "name") ?: knownControlTitle(key) ?: key)
+            }.toMap()
+        }
+        return emptyMap()
+    }
+
+    private fun knownControlTitle(key: String): String? = when (key) {
+        "arm" -> "Управление режимом охраны"
+        "arm_start" -> "Постановка на охрану"
+        "arm_stop" -> "Снятие с охраны"
+        "arm_start_quiet" -> "Постановка на охрану бесшумно"
+        "arm_stop_quiet" -> "Снятие с охраны бесшумно"
+        "arm_quiet" -> "Управление охраной бесшумно"
+        "ign" -> "Управление двигателем"
+        "ign_start" -> "Запуск двигателя"
+        "ign_stop" -> "Выключение двигателя"
+        "poke" -> "Сигнал"
+        "call" -> "Звонок на устройство"
+        "panic" -> "Включить режим тревоги на 15 секунд"
+        "hijack" -> "Управление режимом Антиограбление"
+        "valet" -> "Управление сервисным режимом"
+        "hfree" -> "Управление режимом Свободные руки"
+        "disarm_trunk" -> "Снятие багажника с охраны"
+        "getbalance" -> "Запросить баланс SIM-карты"
+        "update_position" -> "Запрос координат"
+        "motohours_reset" -> "Сброс счётчика моточасов"
+        "climate_on" -> "Включить климатическую систему"
+        "climate_off" -> "Выключить климатическую систему"
+        else -> null
     }
 
     override suspend fun loadState(deviceId: String, forceFresh: Boolean): StarLineState = withContext(Dispatchers.IO) {
@@ -277,22 +408,42 @@ class StarLineHttpApiClient(
                     )
                 }
 
-                val advertised = before.supportedFunctions.toSet()
                 val requiredAlias = if (targetArmed) "arm_start" else "arm_stop"
-                if (requiredAlias !in advertised && "arm" !in advertised) {
+                // loadControls() combines device.info.controls, controls[].type and
+                // the controls library requested for this device. It does not consult
+                // data.functions, which is a separate API-capability list.
+                var controlsLibraryError: String? = null
+                val libraryControls = try {
+                    loadControls(deviceId)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    controlsLibraryError = error.message ?: error::class.java.simpleName
+                    emptyList()
+                }
+                val advertised = libraryControls.map { it.key }.toSet()
+                val wireCommand = StarLineCommandProtocol.resolveArmCommand(targetArmed, advertised)
+                if (wireCommand == null) {
+                    val detail = if (controlsLibraryError != null) {
+                        "Не удалось получить отдельный каталог ctrls_library: $controlsLibraryError."
+                    } else {
+                        "Список controls конкретного A97 и ctrls_library не содержат $requiredAlias или общий ключ arm."
+                    }
                     return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "A97 не объявил функцию $requiredAlias в ответе устройства. Команда не отправлена.",
+                        message = "$detail Команда не отправлена. Сначала обнови каталог доступных команд в настройках StarLine.",
                         observedState = before
                     )
                 }
 
-                // StarLine's controls library maps arm_start/arm_stop to the
-                // underlying `arm` attribute with target values 1/0. The v1
-                // set_param payload below follows public Open API examples.
+                // The control alias is the allow-list, not necessarily the wire type.
+                // Current independent StarLine client pattern: ARM uses type=arm,
+                // arm=1 after arm_start is advertised; DISARM uses type=arm_stop,
+                // arm_stop=1 after arm_stop is advertised. Generic arm=0 is a
+                // fallback only when the device exposes only the generic control.
                 val payload = JSONObject()
-                    .put("type", "arm")
-                    .put("arm", if (targetArmed) 1 else 0)
+                    .put("type", wireCommand.type)
+                    .put(wireCommand.valueField, wireCommand.value)
 
                 lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
                 vault.put(pendingArmTargetKey(deviceId), targetArmed.toString())
@@ -604,6 +755,29 @@ class StarLineHttpApiClient(
         return lines.joinToString("\n").take(18_000)
     }
 
+    private fun readStringArray(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val value = array.opt(index)
+            when (value) {
+                is String -> value.takeIf { it.isNotBlank() }
+                is JSONObject -> firstString(value, "value", "type", "key")
+                else -> null
+            }
+        }.distinct()
+    }
+
+    private fun readControlTypes(array: JSONArray?): List<String> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            when (val item = array.opt(index)) {
+                is String -> item.takeIf { it.isNotBlank() }
+                is JSONObject -> firstString(item, "type", "key", "value")
+                else -> null
+            }
+        }.distinct()
+    }
+
     private fun findDeviceCollection(root: JSONObject): List<JSONObject> {
         val directData = root.opt("data")
         if (directData is JSONArray) {
@@ -715,6 +889,7 @@ class StarLineHttpApiClient(
         private const val COMMAND_PENDING_TIMEOUT_MS = 120_000L
         private const val KEY_PENDING_ARM_TARGET_PREFIX = "starline.pending_arm_target."
         private const val KEY_PENDING_ARM_AT_PREFIX = "starline.pending_arm_at."
+        private val CONTROL_LIBRARY_METADATA_KEYS = setOf("url", "code", "codestring", "message", "device_id", "deviceid")
         private const val SESSION_RENEWAL_MARGIN_SECONDS = 120L
         private const val JSON_MEDIA_TYPE_TEXT = "application/json; charset=utf-8"
         private val JSON_MEDIA_TYPE = JSON_MEDIA_TYPE_TEXT.toMediaType()
