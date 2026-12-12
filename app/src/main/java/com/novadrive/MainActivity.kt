@@ -912,7 +912,7 @@ private fun SecurityScreen(onConnect: () -> Unit, device: StarLineDevice?, state
                         else buildString {
                             append("Устройство найдено · данные получены через Open API")
                             device.statusCode?.let { append(" · код состояния API: $it") }
-                            state?.updatedAtEpochSeconds?.let { append(" · обновлено ${formatTimestamp(it)}") }
+                            state?.updatedAtEpochSeconds?.let { append(" · обновлено ${formatUiTimestamp(it)}") }
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
@@ -935,7 +935,14 @@ private fun SecurityScreen(onConnect: () -> Unit, device: StarLineDevice?, state
                         FeatureRow(Icons.Outlined.Air, "Температура салона", state?.cabinTemperatureCelsius?.let { "%.1f °C".format(it) } ?: "Нет данных")
                         FeatureRow(Icons.Outlined.BatteryChargingFull, "Аккумулятор", state?.batteryVoltage?.let { "%.2f В".format(it) } ?: "Нет данных")
                         FeatureRow(Icons.Outlined.SignalCellularAlt, "GSM", state?.gsmSignalLevel?.let { "Уровень ${it}" } ?: "Нет данных")
-                        FeatureRow(Icons.Outlined.SatelliteAlt, "GPS", state?.let { s -> listOfNotNull(s.gpsSatellites?.let { "$it спутников" }, s.gpsSignalLevel?.let { "уровень $it" }).joinToString(" · ").ifBlank { "Нет данных" } })
+                        FeatureRow(
+                            Icons.Outlined.SatelliteAlt,
+                            "GPS",
+                            listOfNotNull(
+                                state?.gpsSatellites?.let { "$it спутников" },
+                                state?.gpsSignalLevel?.let { "уровень $it" }
+                            ).joinToString(" · ").ifBlank { "Нет данных" }
+                        )
                         FeatureRow(Icons.Outlined.Speed, "Пробег", state?.mileageKm?.let { "%.0f км".format(it) } ?: "Нет данных")
                         FeatureRow(Icons.Outlined.LocalGasStation, "Топливо", state?.fuelPercent?.let { "%.0f%%".format(it) } ?: "Нет данных")
                         FeatureRow(Icons.Outlined.Route, "Запас хода", state?.rangeKm?.let { "%.0f км".format(it) } ?: "Нет данных")
@@ -1134,7 +1141,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.5.0 · журнал событий и карта StarLine")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.5.1 · журнал событий и карта StarLine")
                 }
             }
         }
