@@ -174,7 +174,27 @@ class TenetAccountApiClient(
             .header("Accept", "application/json")
             .header("Authorization", "Bearer $accessToken")
             .build()
-        val body = executeBody(request, "Не удалось получить список автомобилей TENET")
+        val body = try {
+            executeBody(request, "Не удалось получить список автомобилей TENET")
+        } catch (failure: TenetAccountApiException) {
+            if (failure.httpStatus != 503) throw failure
+
+            // Use one additional, read-only public endpoint to distinguish a Cars-service
+            // outage from a token/account-context problem. Never retain ClientInfo content.
+            val clientInfoProbe = probeClientInfo(accessToken)
+            val carsProbe = TenetEndpointProbe(
+                statusCode = failure.httpStatus,
+                requestId = failure.requestId,
+                retryAfter = failure.retryAfter
+            )
+            throw TenetAccountApiException(
+                TenetGarageDiagnosticFormatter.format(carsProbe, clientInfoProbe).take(620),
+                failure,
+                httpStatus = failure.httpStatus,
+                requestId = failure.requestId,
+                retryAfter = failure.retryAfter
+            )
+        }
         val array = when {
             body.trimStart().startsWith("[") -> JSONArray(body)
             body.trimStart().startsWith("{") -> {
@@ -206,6 +226,58 @@ class TenetAccountApiClient(
         }
     }
 
+    /**
+     * Probes the public profile-read endpoint with the same account token.
+     * The response body (which may contain personal data) is deliberately discarded.
+     */
+    private fun probeClientInfo(accessToken: String): TenetEndpointProbe {
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host(GATEWAY_HOST)
+            .addPathSegments("garage/v1/ClientInfo")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .header("Accept", "application/json")
+            .header("Cache-Control", "no-store")
+            .header("Pragma", "no-cache")
+            .header("Authorization", "Bearer $accessToken")
+            .build()
+
+        return try {
+            // Keep the diagnostic bounded; a failed health probe must not look like a
+            // permanently spinning retry in the UI.
+            val diagnosticHttp = http.newBuilder()
+                .callTimeout(8, TimeUnit.SECONDS)
+                .build()
+            diagnosticHttp.newCall(request).execute().use { response ->
+                TenetEndpointProbe(
+                    statusCode = response.code,
+                    requestId = safeRequestId(response.header("X-Request-ID")
+                        ?: response.header("Request-ID")
+                        ?: response.header("X-Correlation-ID")
+                        ?: response.header("Trace-ID")),
+                    retryAfter = safeRetryAfter(response.header("Retry-After"))
+                )
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: IOException) {
+            TenetEndpointProbe(statusCode = null, networkFailure = true)
+        } catch (_: Exception) {
+            TenetEndpointProbe(statusCode = null, networkFailure = true)
+        }
+    }
+
+    private fun safeRequestId(value: String?): String? = value
+        ?.trim()
+        ?.takeIf { it.length in 1..96 && SAFE_REQUEST_ID.matches(it) }
+
+    private fun safeRetryAfter(value: String?): String? = value
+        ?.trim()
+        ?.takeIf { it.length in 1..64 && it.all { char -> char.isLetterOrDigit() || char in ", :._+-" } }
+
     private fun executeJson(request: Request, fallback: String): JSONObject {
         val body = executeBody(request, fallback)
         return try {
@@ -229,7 +301,15 @@ class TenetAccountApiClient(
                         in 300..399 -> "TENET вернул перенаправление. Оно остановлено, чтобы не передавать учётные данные другому адресу."
                         else -> "$fallback (HTTP ${response.code})."
                     }
-                    throw TenetAccountApiException(message.take(220))
+                    throw TenetAccountApiException(
+                        message.take(220),
+                        httpStatus = response.code,
+                        requestId = safeRequestId(response.header("X-Request-ID")
+                            ?: response.header("Request-ID")
+                            ?: response.header("X-Correlation-ID")
+                            ?: response.header("Trace-ID")),
+                        retryAfter = safeRetryAfter(response.header("Retry-After"))
+                    )
                 }
                 if (body.isBlank()) throw TenetAccountApiException("$fallback: пустой ответ.")
                 return body
@@ -257,6 +337,7 @@ class TenetAccountApiClient(
         private const val KEY_USER_ID = "tenet_account_user_id"
         private const val KEY_LOGIN_AT_EPOCH_SECONDS = "tenet_account_login_at"
         private const val KEY_LAST_VIN = "tenet_account_last_vin"
+        private val SAFE_REQUEST_ID = Regex("[A-Za-z0-9._:-]{1,96}")
     }
 }
 
@@ -285,4 +366,10 @@ data class TenetGarageCar(
         "TenetGarageCar(carId=$carId, vin=[REDACTED], description=$description, isOwner=$isOwner, productionYear=$productionYear)"
 }
 
-class TenetAccountApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+class TenetAccountApiException(
+    message: String,
+    cause: Throwable? = null,
+    val httpStatus: Int? = null,
+    val requestId: String? = null,
+    val retryAfter: String? = null
+) : Exception(message, cause)

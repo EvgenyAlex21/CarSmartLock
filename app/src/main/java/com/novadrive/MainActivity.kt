@@ -1779,7 +1779,7 @@ private fun ProfileScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.8.1 · TENET garage retry и IOV readiness")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.8.2 · диагностика TENET Gateway 503")
                 }
             }
         }

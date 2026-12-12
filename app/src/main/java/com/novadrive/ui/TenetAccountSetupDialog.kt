@@ -45,7 +45,7 @@ fun TenetAccountSetupDialog(
     var password by remember { mutableStateOf("") }
     var vin by remember { mutableStateOf("") }
     val statusIsWarning = statusMessage?.let { message ->
-        listOf("недоступ", "ошиб", "не найден", "не удалось", "не прошла").any { marker ->
+        listOf("недоступ", "ошиб", "не найден", "не удалось", "не прошла", "503", "сбой").any { marker ->
             message.contains(marker, ignoreCase = true)
         }
     } == true
@@ -114,8 +114,13 @@ fun TenetAccountSetupDialog(
                         enabled = !isBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Повторить проверку гаража без повторного входа")
+                        Text("Повторить проверку гаража и диагностику")
                     }
+                    Text(
+                        "При HTTP 503 приложение дополнительно проверит доступность ClientInfo тем же токеном. Содержимое профиля не читается и не сохраняется; повторного входа нет.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 Text(
                     "Пароль не сохраняется. Токены аккаунта и VIN для повторной проверки хранятся зашифрованно через Android Keystore. VIN используется только для сверки с автомобилями в гараже.",
