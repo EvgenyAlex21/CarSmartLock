@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-OUT="$ROOT/build/check/0.7.1"
+OUT="$ROOT/build/check/0.7.2"
 mkdir -p "$OUT"
 kotlinc \
   "$ROOT/app/src/main/java/com/novadrive/data/model/VehicleModels.kt" \
