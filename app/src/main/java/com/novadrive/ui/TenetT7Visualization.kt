@@ -14,12 +14,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +35,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import java.time.Instant
 import com.novadrive.R
 
 /** User-provided TENET T7 image with a live animated security-canopy indicator. */
@@ -45,6 +51,8 @@ fun TenetT7Visualization(
     anyDoorOpen: Boolean? = null,
     armed: Boolean? = null,
     alarmTriggered: Boolean? = null,
+    engineRunning: Boolean = false,
+    engineRuntimeEndsAtEpochSeconds: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val bodyFlags = listOf(driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen, hoodOpen, trunkOpen)
@@ -64,22 +72,36 @@ fun TenetT7Visualization(
     val alarm = alarmTriggered == true
     val haloColor = when {
         alarm -> Color(0xFFFF626E)
+        engineRunning -> Color(0xFF62C9FF)
         bodyOpen -> Color(0xFFFFC56B)
         armed == true -> Color(0xFF72E6C2)
         else -> Color(0xFF8495A2)
+    }
+    var remainingSeconds by remember(engineRuntimeEndsAtEpochSeconds) {
+        mutableStateOf(((engineRuntimeEndsAtEpochSeconds ?: 0L) - Instant.now().epochSecond).coerceAtLeast(0L))
+    }
+    LaunchedEffect(engineRuntimeEndsAtEpochSeconds) {
+        val deadline = engineRuntimeEndsAtEpochSeconds ?: return@LaunchedEffect
+        while (true) {
+            val remaining = (deadline - Instant.now().epochSecond).coerceAtLeast(0L)
+            remainingSeconds = remaining
+            if (remaining == 0L) break
+            delay(1_000L)
+        }
     }
     val transition = rememberInfiniteTransition(label = "vehicle_security_canopy")
     val pulse by transition.animateFloat(
         initialValue = 0.26f,
         targetValue = if (alarm) 0.95f else 0.72f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (alarm) 520 else 1550, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = when { alarm -> 520; engineRunning -> 900; else -> 1550 }, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "security_canopy_pulse"
     )
     val statusText = when {
         alarm -> "ТРЕВОГА"
+        engineRunning -> "ДВИГАТЕЛЬ РАБОТАЕТ"
         bodyOpen -> if (openElements.size == 1) "ОТКРЫТО: ${openElements.first()}" else "КУЗОВ ОТКРЫТ"
         armed == true -> "ОХРАНА ВКЛЮЧЕНА"
         armed == false && allClosed -> "КУЗОВ ЗАКРЫТ · ОХРАНА СНЯТА"
@@ -89,6 +111,7 @@ fun TenetT7Visualization(
     val description = buildString {
         append("TENET T7")
         append(". ").append(statusText)
+        if (engineRunning) append(". Двигатель работает")
         if (openElements.isNotEmpty()) append(". Открыто: ").append(openElements.joinToString())
     }
 
@@ -129,18 +152,33 @@ fun TenetT7Visualization(
             modifier = Modifier.align(Alignment.BottomCenter),
             color = Color(0xE817252D),
             contentColor = Color.White,
-            shape = CircleShape,
+            shape = RoundedCornerShape(12.dp),
             shadowElevation = 2.dp
         ) {
-            Text(
-                statusText,
+            androidx.compose.foundation.layout.Column(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                color = if (alarm) Color(0xFFFFA8AF) else haloColor,
-                fontSize = 7.sp,
-                lineHeight = 9.sp,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-            )
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    statusText,
+                    color = if (alarm) Color(0xFFFFA8AF) else haloColor,
+                    fontSize = 7.sp,
+                    lineHeight = 9.sp,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                if (engineRunning && remainingSeconds > 0L) {
+                    val minutes = remainingSeconds / 60L
+                    val seconds = remainingSeconds % 60L
+                    Text(
+                        "ОСТАЛОСЬ %02d:%02d".format(minutes, seconds),
+                        color = Color(0xFFBFEAFF),
+                        fontSize = 6.sp,
+                        lineHeight = 8.sp
+                    )
+                }
+            }
         }
     }
 }

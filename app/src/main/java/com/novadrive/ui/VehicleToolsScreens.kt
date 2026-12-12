@@ -618,7 +618,6 @@ fun DeviceSettingsOverviewScreen(
     onRefresh: () -> Unit,
     onSaveRemoteStart: (StarLineRemoteStartSettings) -> Unit,
     onSaveSensors: (StarLineSensorSettings) -> Unit,
-    onOpenSmartComfort: () -> Unit,
     onOpenSim: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -812,7 +811,6 @@ fun DeviceSettingsOverviewScreen(
                                     "Видеорегистратор" to state?.dvrActive?.let { if (it) "Включён" else "Выключен" },
                                     "Напряжение АКБ" to state?.batteryVoltage?.let { "${String.format(java.util.Locale.US, "%.1f", it)} В" }
                                 ))
-                                OutlinedButton(onClick = onOpenSmartComfort, modifier = Modifier.fillMaxWidth()) { Text("Открыть управление комфортом по CAN") }
                             }
                             "Запуск двигателя" -> {
                                 Text("Автозапуск редактируется ниже только по полям, которые вернул выбранный блок. Параметры Webasto отображаются отдельно; запись доступна только после подтверждения формата конкретных полей.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -825,7 +823,6 @@ fun DeviceSettingsOverviewScreen(
                                 } else {
                                     Text("Параметры Webasto не получены от API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                OutlinedButton(onClick = onOpenSmartComfort, modifier = Modifier.fillMaxWidth()) { Text("Открыть настройки умного климата") }
                             }
                             "Режимы автозапуска" -> Text("Редактор типизированных параметров расположен ниже. Меняются только поля, которые A97 фактически вернул.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             "Телематика" -> {
