@@ -371,13 +371,6 @@ private fun NovaDriveApp() {
         }
     }
 
-    LaunchedEffect(profileToolRoute, starLineDevice?.id) {
-        val id = starLineDevice?.id
-        if (profileToolRoute == ProfileToolRoute.STARLINE_PUSH && !id.isNullOrBlank() && starLinePushDeviceId != id) {
-            refreshStarLinePushConfig(id)
-        }
-    }
-
     LaunchedEffect(starLineApi) {
         try {
             if (starLineApi.restoreSession()) {
@@ -626,6 +619,13 @@ private fun NovaDriveApp() {
             } finally {
                 starLinePushSaving = false
             }
+        }
+    }
+
+    LaunchedEffect(profileToolRoute, starLineDevice?.id) {
+        val id = starLineDevice?.id
+        if (profileToolRoute == ProfileToolRoute.STARLINE_PUSH && !id.isNullOrBlank() && starLinePushDeviceId != id) {
+            refreshStarLinePushConfig(id)
         }
     }
 
@@ -2905,7 +2905,7 @@ private fun ProfileScreen(
                             controlKeys.contains("ign_start") -> "Доступен запуск ign_start; отдельная команда остановки не объявлена."
                             else -> "Управление двигателем не объявлено в каталоге выбранного A97."
                         },
-                        StarLineCommandProtocol.supportsEngineStart(controlKeys) && StarLineCommandProtocol.supportsEngineStop(controlKeys)
+                        StarLineCommandProtocol.supportsEngineStart(controlKeys.toSet()) && StarLineCommandProtocol.supportsEngineStop(controlKeys.toSet())
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ReadOnlyFeatureRow("Режимы автозапуска", if ("Автозапуск" in starLineSettings?.availableSections.orEmpty()) "Раздел автозапуска обнаружен. Поля, которые вернул A97 и для которых реализована проверка диапазона, можно изменить и подтвердить повторным чтением." else if (remoteStartOptions.isNotEmpty()) remoteStartOptions.joinToString(" · ") else "Данные автозапуска пока не получены.", "Автозапуск" in starLineSettings?.availableSections.orEmpty() || remoteStartOptions.isNotEmpty())
@@ -2930,7 +2930,7 @@ private fun ProfileScreen(
                         Icon(Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Напоминания по дате, пробегу и моточасам")
                     }
                     OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.GEOFENCES) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Place, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Геозоны · до 3 точек")
+                        Icon(Icons.Outlined.Route, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Геозоны · до 3 точек")
                     }
                     OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.NOTIFICATIONS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Локальные уведомления NovaDrive")
@@ -2983,7 +2983,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("NovaDrive", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Версия 0.9.4 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Версия 0.9.5 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }

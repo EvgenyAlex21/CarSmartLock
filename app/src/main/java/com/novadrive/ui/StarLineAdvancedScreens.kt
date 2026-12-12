@@ -53,10 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.novadrive.data.source.starline.StarLineObdReport
@@ -177,8 +179,11 @@ fun StarLineTrackReplayScreen(
     var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPointIndex by rememberSaveable { mutableIntStateOf(0) }
+    var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
     LaunchedEffect(track?.fetchedAtEpochSeconds, track?.points?.size) { selectedPointIndex = 0 }
     val points = track?.points.orEmpty()
+    val stopPoints = points.filter { it.nodeType == "STOP" }
     val safeIndex = selectedPointIndex.coerceIn(0, (points.size - 1).coerceAtLeast(0))
     val selected = points.getOrNull(safeIndex)
 
@@ -223,7 +228,6 @@ fun StarLineTrackReplayScreen(
             item {
                 val speedSamples = points.mapNotNull { it.speedValue }
                 val maxSpeed = speedSamples.maxOrNull()
-                val stopPoints = points.filter { it.nodeType == "STOP" }
                 AdvancedDataCard("ОТЧЁТ ПО ТРЕКУ", listOf(
                     "GPS-точек" to track.points.size.toString(),
                     "Остановок StarLine" to stopPoints.size.toString(),
@@ -265,6 +269,27 @@ fun StarLineTrackReplayScreen(
                             Text("МАРШРУТ НА КАРТЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             StarLineTrackMapView(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth())
                             Text("Офлайн-схема GPS-трека", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedButton(
+                                onClick = {
+                                    fun csv(value: String): String = "\"${value.replace("\"", "\"\"")}\""
+                                    val rows = buildString {
+                                        appendLine("latitude,longitude,timestamp_iso,direction_deg,speed_raw,speed_unit,node_type,waiting_time_raw")
+                                        points.forEach { point ->
+                                            append(listOf(
+                                                point.latitude.toString(), point.longitude.toString(),
+                                                point.timestampEpochSeconds?.let { Instant.ofEpochSecond(it).toString() }.orEmpty(),
+                                                point.directionDegrees?.toString().orEmpty(), point.speedValue?.toString().orEmpty(),
+                                                point.speedUnit.orEmpty(), point.nodeType.orEmpty(), point.waitingTimeRaw?.toString().orEmpty()
+                                            ).joinToString(",") { csv(it) })
+                                            append('\n')
+                                        }
+                                    }
+                                    clipboard.setText(AnnotatedString(rows))
+                                    exportMessage = "CSV с ${points.size} GPS-точками скопирован. Неизвестные единицы сохранены как исходные значения."
+                                },
+                                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+                            ) { Text("Скопировать GPS-трек в CSV") }
+                            exportMessage?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary) }
                             TrackPolyline(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth().height(170.dp))
                             Text("Положение ${safeIndex + 1} из ${points.size}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             Slider(
@@ -400,7 +425,14 @@ fun SimManagementOverviewScreen(
             }
             item { Text("ДОСТУПНЫЕ ПРЕДЛОЖЕНИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
             catalog.supportedSlots.forEach { slot ->
-                item { Text("SIM${slot.slot}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("SIM${slot.slot}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        if (slot.connectionMethods.isNotEmpty()) {
+                            Text("Способы подключения: ${slot.connectionMethods.joinToString()}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (slot.tariffs.isEmpty()) item { AdvancedEmpty("Нет предложений", "Для этого слота предложения не получены.") }
                 items(slot.tariffs) { tariff ->
                     val number = editedSlots.firstOrNull { it.slot == slot.slot }?.phoneNumber.orEmpty().trim()
