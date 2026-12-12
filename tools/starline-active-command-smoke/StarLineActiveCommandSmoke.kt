@@ -1,0 +1,57 @@
+import com.novadrive.data.source.starline.*
+
+fun main() {
+    val available = mapOf(
+        StarLineCommand.HORN_AND_LIGHTS to "poke",
+        StarLineCommand.UPDATE_POSITION to "update_position",
+        StarLineCommand.SERVICE_MODE_ENABLE to "valet",
+        StarLineCommand.SERVICE_MODE_DISABLE to "valet",
+        StarLineCommand.HANDS_FREE_ENABLE to "hfree",
+        StarLineCommand.HANDS_FREE_DISABLE to "hfree",
+        StarLineCommand.DISARM_TRUNK to "disarm_trunk",
+        StarLineCommand.PANIC to "panic",
+        StarLineCommand.GET_SIM_BALANCE to "getbalance"
+    )
+    check(available.all { (command, alias) ->
+        StarLineCommandProtocol.requiredAlias(command) == alias &&
+            StarLineCommandProtocol.resolveActionCommand(command, setOf(alias))?.type == alias &&
+            StarLineCommandProtocol.resolveActionCommand(command, emptySet()) == null
+    })
+    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.ARM_QUIET) == "arm_start_quiet или arm_quiet")
+    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.DISARM_QUIET) == "arm_stop_quiet или arm_quiet")
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.ARM_QUIET, setOf("arm_start_quiet"))?.let { it.type == "arm_start_quiet" && it.value == 1 } == true)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.DISARM_QUIET, setOf("arm_stop_quiet"))?.let { it.type == "arm_stop_quiet" && it.value == 1 } == true)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.ARM_QUIET, setOf("arm_quiet"))?.let { it.type == "arm_quiet" && it.value == 1 } == true)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.DISARM_QUIET, setOf("arm_quiet"))?.let { it.type == "arm_quiet" && it.value == 0 } == true)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.ARM_QUIET, emptySet()) == null)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.DISARM_QUIET, emptySet()) == null)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.SERVICE_MODE_ENABLE, setOf("valet"))?.value == 1)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.SERVICE_MODE_DISABLE, setOf("valet"))?.value == 0)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_ENABLE, setOf("hfree"))?.value == 1)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_DISABLE, setOf("hfree"))?.value == 0)
+
+    val safe = StarLineState(
+        isOnline = true,
+        isMoving = false,
+        anyDoorOpen = false,
+        hoodOpen = false,
+        trunkOpen = false,
+        engineRunning = false,
+        remoteStartActive = false,
+        isArmed = false
+    )
+    check(StarLineCommandSafety.startBlockReason(safe) == null)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(isOnline = null)) == null)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = null)) != null)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(hoodOpen = true)) != null)
+    check(StarLineCommandSafety.armQuietBlockReason(safe) == null)
+    check(StarLineCommandSafety.armQuietBlockReason(safe.copy(isMoving = null)) != null)
+    check(StarLineCommandSafety.disarmQuietBlockReason(safe.copy(isArmed = true)) == null)
+    check(StarLineCommandSafety.disarmQuietBlockReason(safe.copy(isArmed = false)) != null)
+
+    val remoteStarted = safe.copy(engineRunning = true, remoteStartActive = true, isArmed = true)
+    check(StarLineCommandSafety.stopBlockReason(remoteStarted) == null)
+    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true)) != null)
+    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
+    println("STARLINE_ACTIVE_COMMAND_PROTOCOL_AND_SAFETY_OK")
+}

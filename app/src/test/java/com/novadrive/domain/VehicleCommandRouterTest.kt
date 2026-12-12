@@ -31,11 +31,12 @@ class VehicleCommandRouterTest {
     }
 
     @Test
-    fun engineDefaultsToTenetAndDoesNotFallback() {
+    fun engineCommandsUseStarLineUntilTenetIovIsOfficiallyConnected() {
         val router = VehicleCommandRouter(
             StubConnector(VehicleSource.TENET, false),
             StubConnector(VehicleSource.STARLINE, true)
         )
-        assertEquals(VehicleSource.TENET, router.preferredSource(VehicleCommand.START_ENGINE))
+        assertEquals(VehicleSource.STARLINE, router.preferredSource(VehicleCommand.START_ENGINE))
+        assertEquals(VehicleSource.STARLINE, router.preferredSource(VehicleCommand.STOP_ENGINE))
     }
 }

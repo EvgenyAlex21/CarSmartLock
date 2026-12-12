@@ -13,7 +13,7 @@ import com.novadrive.data.source.VehicleConnector
 class VehicleCommandRouter(
     private val tenet: VehicleConnector,
     private val starLine: VehicleConnector,
-    private val engineCommandSource: VehicleSource = VehicleSource.TENET
+    private val engineCommandSource: VehicleSource = VehicleSource.STARLINE
 ) {
     fun preferredSource(command: VehicleCommand): VehicleSource = when (command) {
         VehicleCommand.ARM_SECURITY,

@@ -93,6 +93,7 @@ import com.novadrive.data.source.starline.StarLineDevice
 import com.novadrive.data.source.starline.StarLineHttpApiClient
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineCommand
+import com.novadrive.data.source.starline.StarLineCommandSafety
 import com.novadrive.data.source.starline.StarLineControl
 import com.novadrive.data.history.StarLineHistoryDiff
 import com.novadrive.data.history.VehicleHistoryEvent
@@ -219,7 +220,7 @@ private fun NovaDriveApp() {
         }
     }
 
-    fun executeSecurityCommand(command: StarLineCommand) {
+    fun executeStarLineCommand(command: StarLineCommand) {
         if (securityCommandBusy) return
         val device = starLineDevice ?: return
         // Flip the busy flag synchronously, before launching the coroutine, so a
@@ -235,20 +236,54 @@ private fun NovaDriveApp() {
                     starLineState = updated
                 }
                 securityCommandMessage = result.message
-                if (result.confirmed) {
+                if (result.accepted) {
                     historyEvents = historyStore.append(
                         listOf(VehicleHistoryEvent(
                             id = "starline-command-${command.name}-${System.currentTimeMillis()}",
                             occurredAtEpochSeconds = Instant.now().epochSecond,
                             source = "StarLine · NovaDrive",
-                            title = if (command == StarLineCommand.ARM) "Охрана включена" else "Охрана выключена",
-                            detail = "Изменение подтверждено повторным чтением состояния A97."
+                            title = when {
+                                result.confirmed -> when (command) {
+                                    StarLineCommand.ARM -> "Охрана включена"
+                                    StarLineCommand.DISARM -> "Охрана выключена"
+                                    StarLineCommand.ARM_QUIET -> "Охрана включена тихо"
+                                    StarLineCommand.DISARM_QUIET -> "Охрана выключена тихо"
+                                    StarLineCommand.START_ENGINE -> "Двигатель запущен"
+                                    StarLineCommand.STOP_ENGINE -> "Дистанционный запуск остановлен"
+                                    StarLineCommand.UPDATE_POSITION -> "Координаты обновлены"
+                                    StarLineCommand.SERVICE_MODE_ENABLE -> "Сервисный режим включён"
+                                    StarLineCommand.SERVICE_MODE_DISABLE -> "Сервисный режим выключен"
+                                    StarLineCommand.HANDS_FREE_ENABLE -> "Свободные руки включены"
+                                    StarLineCommand.HANDS_FREE_DISABLE -> "Свободные руки выключены"
+                                    else -> "Команда подтверждена"
+                                }
+                                else -> when (command) {
+                                    StarLineCommand.ARM -> "Запрос постановки отправлен"
+                                    StarLineCommand.DISARM -> "Запрос снятия отправлен"
+                                    StarLineCommand.ARM_QUIET -> "Запрос тихой постановки отправлен"
+                                    StarLineCommand.DISARM_QUIET -> "Запрос тихого снятия отправлен"
+                                    StarLineCommand.START_ENGINE -> "Запрос запуска двигателя отправлен"
+                                    StarLineCommand.STOP_ENGINE -> "Запрос остановки двигателя отправлен"
+                                    StarLineCommand.HORN_AND_LIGHTS -> "Запрос звукового сигнала отправлен"
+                                    StarLineCommand.UPDATE_POSITION -> "Запрос координат отправлен"
+                                    StarLineCommand.SERVICE_MODE_ENABLE -> "Запрос включения сервисного режима отправлен"
+                                    StarLineCommand.SERVICE_MODE_DISABLE -> "Запрос выключения сервисного режима отправлен"
+                                    StarLineCommand.HANDS_FREE_ENABLE -> "Запрос включения «Свободных рук» отправлен"
+                                    StarLineCommand.HANDS_FREE_DISABLE -> "Запрос выключения «Свободных рук» отправлен"
+                                    StarLineCommand.DISARM_TRUNK -> "Запрос снятия охраны багажника отправлен"
+                                    StarLineCommand.PANIC -> "Тревожная команда отправлена"
+                                    StarLineCommand.GET_SIM_BALANCE -> "Запрос баланса SIM отправлен"
+                                }
+                            },
+                            detail = if (result.confirmed) {
+                                "Изменение подтверждено повторным чтением состояния A97."
+                            } else {
+                                "Запрос принят StarLine; физическое выполнение пока не подтверждено данными A97."
+                            }
                         ))
                     )
-                    snackbarHostState.showSnackbar(toFriendlyCommandMessage(result.message ?: "Команда подтверждена состоянием A97."))
-                } else {
-                    snackbarHostState.showSnackbar(toFriendlyCommandMessage(result.message ?: "Результат команды пока не подтверждён."))
                 }
+                snackbarHostState.showSnackbar(toFriendlyCommandMessage(result.message ?: "Результат команды пока не подтверждён."))
             } catch (failure: Exception) {
                 val message = failure.message ?: "Ошибка при отправке команды StarLine."
                 securityCommandMessage = message
@@ -315,8 +350,7 @@ private fun NovaDriveApp() {
                     commandMessage = securityCommandMessage,
                     refreshing = starLineRefreshing,
                     onRefresh = { refreshStarLine() },
-                    onArm = { pendingSecurityCommand = StarLineCommand.ARM },
-                    onDisarm = { pendingSecurityCommand = StarLineCommand.DISARM }
+                    onCommand = { pendingSecurityCommand = it }
                 )
                 RootTab.SECURITY -> SecurityScreen(
                     onConnect = { starLineSetupVisible = true },
@@ -376,20 +410,53 @@ private fun NovaDriveApp() {
     }
 
     pendingSecurityCommand?.let { requested ->
-        val isArm = requested == StarLineCommand.ARM
+        val title = when (requested) {
+            StarLineCommand.ARM -> "Поставить автомобиль на охрану?"
+            StarLineCommand.DISARM -> "Снять автомобиль с охраны?"
+            StarLineCommand.ARM_QUIET -> "Поставить на охрану тихо?"
+            StarLineCommand.DISARM_QUIET -> "Снять с охраны тихо?"
+            StarLineCommand.START_ENGINE -> "Запустить двигатель дистанционно?"
+            StarLineCommand.STOP_ENGINE -> "Остановить дистанционный запуск?"
+            StarLineCommand.HORN_AND_LIGHTS -> "Подать звуковой сигнал?"
+            StarLineCommand.UPDATE_POSITION -> "Запросить координаты автомобиля?"
+            StarLineCommand.SERVICE_MODE_ENABLE -> "Включить сервисный режим?"
+            StarLineCommand.SERVICE_MODE_DISABLE -> "Выключить сервисный режим?"
+            StarLineCommand.HANDS_FREE_ENABLE -> "Включить режим «Свободные руки»?"
+            StarLineCommand.HANDS_FREE_DISABLE -> "Выключить режим «Свободные руки»?"
+            StarLineCommand.DISARM_TRUNK -> "Снять багажник с охраны?"
+            StarLineCommand.PANIC -> "Включить тревожный сигнал на 15 секунд?"
+            StarLineCommand.GET_SIM_BALANCE -> "Запросить баланс SIM-карты?"
+        }
+        val description = when (requested) {
+            StarLineCommand.ARM -> "Автомобиль будет поставлен на охрану."
+            StarLineCommand.DISARM -> "Охрана автомобиля будет выключена."
+            StarLineCommand.ARM_QUIET -> "Автомобиль будет поставлен на охрану без звукового подтверждения."
+            StarLineCommand.DISARM_QUIET -> "Автомобиль будет снят с охраны без звукового подтверждения."
+            StarLineCommand.START_ENGINE -> "NovaDrive отправит команду удалённого запуска двигателя через StarLine A97. Запускай двигатель только на открытом воздухе или в хорошо проветриваемом месте — не в закрытом гараже."
+            StarLineCommand.STOP_ENGINE -> "NovaDrive отправит команду остановки только активного дистанционного запуска. Команда блокируется, если автомобиль движется."
+            StarLineCommand.HORN_AND_LIGHTS -> "A97 подаст звуковой сигнал. Фактическое звучание не подтверждается телеметрией."
+            StarLineCommand.UPDATE_POSITION -> "Попросить A97 обновить координаты. Новая точка появится после ответа GPS-модуля."
+            StarLineCommand.SERVICE_MODE_ENABLE -> "Включить сервисный режим охранного комплекса."
+            StarLineCommand.SERVICE_MODE_DISABLE -> "Выключить сервисный режим охранного комплекса."
+            StarLineCommand.HANDS_FREE_ENABLE -> "Включить режим автоматического управления охраной по близости метки."
+            StarLineCommand.HANDS_FREE_DISABLE -> "Выключить режим «Свободные руки»."
+            StarLineCommand.DISARM_TRUNK -> "Снять багажник с охраны. Остальная охрана автомобиля остаётся включённой, если так настроен комплекс."
+            StarLineCommand.PANIC -> "Включить тревожную команду A97 на 15 секунд. Используй только при необходимости: сирена может привлечь внимание окружающих."
+            StarLineCommand.GET_SIM_BALANCE -> "Запросить баланс первой SIM-карты охранного комплекса."
+        }
         AlertDialog(
             onDismissRequest = { if (!securityCommandBusy) pendingSecurityCommand = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(if (isArm) "Поставить автомобиль на охрану?" else "Снять автомобиль с охраны?") },
+            title = { Text(title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (isArm) "Автомобиль будет поставлен на охрану." else "Охрана автомобиля будет выключена.")
+                    Text(description)
                     Text(
-                        "После отправки NovaDrive проверит новое состояние автомобиля. При потере ответа команда не будет отправлена повторно автоматически.",
+                        "Перед отправкой NovaDrive заново читает состояние A97. После запроса приложение ждёт подтверждения от автомобиля и не отправляет команду повторно автоматически.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (isArm && (starLineState?.isMoving == true || starLineState?.anyDoorOpen == true || starLineState?.hoodOpen == true || starLineState?.trunkOpen == true)) {
+                    if (requested == StarLineCommand.ARM && (starLineState?.isMoving == true || starLineState?.anyDoorOpen == true || starLineState?.hoodOpen == true || starLineState?.trunkOpen == true)) {
                         Text(
                             "Внимание: StarLine сообщает о движении или открытом элементе кузова. Перед постановкой на охрану проверь автомобиль.",
                             color = MaterialTheme.colorScheme.error,
@@ -402,7 +469,7 @@ private fun NovaDriveApp() {
                 Button(
                     onClick = {
                         pendingSecurityCommand = null
-                        executeSecurityCommand(requested)
+                        executeStarLineCommand(requested)
                     },
                     enabled = !securityCommandBusy
                 ) { Text("Отправить команду") }
@@ -869,17 +936,23 @@ private fun StarLineControlScreen(
     commandMessage: String?,
     refreshing: Boolean,
     onRefresh: () -> Unit,
-    onArm: () -> Unit,
-    onDisarm: () -> Unit
+    onCommand: (StarLineCommand) -> Unit
 ) {
-    var showDeviceFeatures by rememberSaveable(device?.id) { mutableStateOf(false) }
-    val context = LocalContext.current
     val advertisedKeys = buildSet {
         addAll(device?.supportedControlTypes.orEmpty())
         controls.forEach { add(it.key) }
     }
-    val armAvailable = "arm_start" in advertisedKeys || "arm" in advertisedKeys
-    val disarmAvailable = "arm_stop" in advertisedKeys || "arm" in advertisedKeys
+    fun has(alias: String) = alias in advertisedKeys
+    val armAvailable = has("arm_start") || has("arm")
+    val disarmAvailable = has("arm_stop") || has("arm")
+    val quietArmAvailable = has("arm_start_quiet") || has("arm_quiet")
+    val quietDisarmAvailable = has("arm_stop_quiet") || has("arm_quiet")
+    val startAvailable = has("ign_start")
+    val stopAvailable = has("ign_stop")
+    val startBlockReason = state?.let(StarLineCommandSafety::startBlockReason)
+        ?: "Сначала обнови состояние автомобиля."
+    val stopBlockReason = state?.let(StarLineCommandSafety::stopBlockReason)
+        ?: "Сначала обнови состояние автомобиля."
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -889,7 +962,7 @@ private fun StarLineControlScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    SectionHeader("УПРАВЛЕНИЕ АВТОМОБИЛЕМ", "Команды и состояние StarLine A97")
+                    SectionHeader("УПРАВЛЕНИЕ АВТОМОБИЛЕМ", "Команды твоего StarLine A97")
                 }
                 OutlinedButton(
                     onClick = onRefresh,
@@ -913,7 +986,7 @@ private fun StarLineControlScreen(
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
                         Text("Подключи StarLine A97", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("После подключения здесь появятся команды охраны, состояние двигателя и доступные функции модуля.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
+                        Text("После подключения появятся только команды, которые объявлены именно твоим блоком.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text("Подключить StarLine")
                         }
@@ -930,32 +1003,23 @@ private fun StarLineControlScreen(
                             }
                             Spacer(Modifier.width(11.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(device.name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text("ОХРАНА STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                                 Text(
                                     when (state?.isArmed) {
-                                        true -> "Охрана включена"
+                                        true -> "Автомобиль под охраной"
                                         false -> "Охрана выключена"
                                         null -> "Состояние охраны не получено"
                                     },
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
                                 )
                             }
-                            Text(
-                                when (state?.isOnline) {
-                                    true -> "На связи"
-                                    false -> "Нет связи"
-                                    null -> ""
-                                },
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 10.sp
-                            )
+                            Text(if (state?.isOnline == false) "Нет связи" else "Данные получены", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Text("УПРАВЛЕНИЕ ОХРАНОЙ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
-                                onClick = onArm,
+                                onClick = { onCommand(StarLineCommand.ARM) },
                                 enabled = !commandBusy && !controlsLoading && state?.isArmed == false && armAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp),
@@ -966,7 +1030,7 @@ private fun StarLineControlScreen(
                                 Text("Поставить", fontSize = 11.sp)
                             }
                             OutlinedButton(
-                                onClick = onDisarm,
+                                onClick = { onCommand(StarLineCommand.DISARM) },
                                 enabled = !commandBusy && !controlsLoading && state?.isArmed == true && disarmAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp),
@@ -977,127 +1041,193 @@ private fun StarLineControlScreen(
                                 Text("Снять", fontSize = 11.sp)
                             }
                         }
-                        if (controlsLoading || commandBusy) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
+                        if (quietArmAvailable || quietDisarmAvailable) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (quietArmAvailable) {
+                                    OutlinedButton(
+                                        onClick = { onCommand(StarLineCommand.ARM_QUIET) },
+                                        enabled = !commandBusy && !controlsLoading && state != null && StarLineCommandSafety.armQuietBlockReason(state) == null,
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(vertical = 10.dp)
+                                    ) { Text("Поставить тихо", fontSize = 10.sp) }
+                                }
+                                if (quietDisarmAvailable) {
+                                    OutlinedButton(
+                                        onClick = { onCommand(StarLineCommand.DISARM_QUIET) },
+                                        enabled = !commandBusy && !controlsLoading && state != null && StarLineCommandSafety.disarmQuietBlockReason(state) == null,
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(vertical = 10.dp)
+                                    ) { Text("Снять тихо", fontSize = 10.sp) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.PowerSettingsNew, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(9.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("ДВИГАТЕЛЬ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                                 Text(
-                                    if (commandBusy) "Ожидаем подтверждение от автомобиля…" else "Проверяем доступные функции…",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    when {
+                                        state?.remoteStartActive == true -> "Дистанционный запуск активен"
+                                        state?.engineRunning == true -> "Двигатель работает"
+                                        state?.engineRunning == false -> "Двигатель не работает"
+                                        else -> "Состояние двигателя неизвестно"
+                                    }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp
                                 )
                             }
                         }
-                        if (!controlsLoading && (!armAvailable || !disarmAvailable)) {
-                            Text(
-                                "Команды охраны доступны не для всех конфигураций A97. Проверь подключение и список функций устройства.",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 16.sp
-                            )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { onCommand(StarLineCommand.START_ENGINE) },
+                                enabled = !commandBusy && !controlsLoading && state != null && startAvailable && startBlockReason == null,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Запустить", fontSize = 11.sp)
+                            }
+                            OutlinedButton(
+                                onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
+                                enabled = !commandBusy && !controlsLoading && state != null && stopAvailable && stopBlockReason == null,
+                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Остановить", fontSize = 11.sp)
+                            }
                         }
-                        commandMessage?.let { message ->
-                            Text(
-                                toFriendlyCommandMessage(message),
-                                fontSize = 11.sp,
-                                color = if (message.contains("подтвержд", true) || message.contains("уже включена", true) || message.contains("уже выключена", true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 16.sp
-                            )
-                        }
+                        if (!startAvailable) Text("Дистанционный запуск не объявлен этим A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else if (startBlockReason != null) Text(startBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                        if (!stopAvailable) Text("Остановка дистанционного запуска не объявлена этим A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else if (stopBlockReason != null) Text(stopBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                     }
                 }
             }
-            item {
-                SectionHeader("СОСТОЯНИЕ АВТОМОБИЛЯ")
-                Spacer(Modifier.height(3.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatusCard(
-                        title = "Двигатель",
-                        value = state?.engineRunning?.let { if (it) "Работает" else "Не работает" } ?: "Нет данных",
-                        icon = Icons.Outlined.PowerSettingsNew,
-                        accent = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatusCard(
-                        title = "Двери",
-                        value = state?.anyDoorOpen?.let { if (it) "Открыты" else "Закрыты" } ?: "Нет данных",
-                        icon = Icons.Outlined.Lock,
-                        accent = if (state?.anyDoorOpen == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatusCard(
-                        title = "Капот",
-                        value = state?.hoodOpen?.let { if (it) "Открыт" else "Закрыт" } ?: "Нет данных",
-                        icon = Icons.Outlined.DirectionsCar,
-                        accent = if (state?.hoodOpen == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatusCard(
-                        title = "Багажник",
-                        value = state?.trunkOpen?.let { if (it) "Открыт" else "Закрыт" } ?: "Нет данных",
-                        icon = Icons.Outlined.DirectionsCar,
-                        accent = if (state?.trunkOpen == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            if (controls.isNotEmpty()) {
+            if (has("poke") || has("update_position") || has("getbalance") || has("panic") || has("disarm_trunk")) {
                 item {
-                    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("ФУНКЦИИ МОДУЛЯ", fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.9.sp)
-                            Text("Список возможностей, предоставленных твоим A97", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                "Сейчас NovaDrive отправляет только команды постановки и снятия с охраны. Остальные функции показаны справочно.",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 14.sp
-                            )
-                            TextButton(onClick = { showDeviceFeatures = !showDeviceFeatures }, contentPadding = PaddingValues(0.dp)) {
-                                Text(if (showDeviceFeatures) "Скрыть функции" else "Показать функции")
-                            }
-                            if (showDeviceFeatures) {
-                                controls.forEach { control ->
-                                    FeatureRow(Icons.Outlined.Tune, control.title, "Функция обнаружена у устройства")
+                    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("БЫСТРЫЕ ДЕЙСТВИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                            if (has("poke") || has("update_position")) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (has("poke")) ActionCommandButton("Сигнал", !commandBusy && !controlsLoading && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.HORN_AND_LIGHTS) }
+                                    if (has("update_position")) ActionCommandButton("Обновить GPS", !commandBusy && !controlsLoading && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.UPDATE_POSITION) }
                                 }
                             }
-                            if (!controlsError.isNullOrBlank()) {
-                                Text("Не удалось обновить список дополнительных функций.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (has("getbalance") || has("disarm_trunk")) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (has("getbalance")) ActionCommandButton("Баланс SIM", !commandBusy && !controlsLoading && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.GET_SIM_BALANCE) }
+                                    if (has("disarm_trunk")) ActionCommandButton("Снять охрану багажника", !commandBusy && !controlsLoading && state?.isArmed == true && state.isMoving == false, Modifier.weight(1f)) { onCommand(StarLineCommand.DISARM_TRUNK) }
+                                }
+                            }
+                            if (has("panic")) {
+                                OutlinedButton(
+                                    onClick = { onCommand(StarLineCommand.PANIC) },
+                                    enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false,
+                                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+                                ) { Text("Тревожный сигнал на 15 секунд", fontSize = 11.sp) }
                             }
                         }
                     }
                 }
             }
-            if (state?.latitude != null && state.longitude != null && state.latitude in -90.0..90.0 && state.longitude in -180.0..180.0) {
+            if (has("valet") || has("hfree")) {
                 item {
-                    LocationCard(
-                        latitude = state.latitude,
-                        longitude = state.longitude,
-                        moving = state.isMoving,
-                        updatedAt = state.positionUpdatedAtEpochSeconds,
-                        onOpenMap = {
-                            val uri = Uri.parse("geo:${state.latitude},${state.longitude}?q=${state.latitude},${state.longitude}(NovaDrive)")
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("РЕЖИМЫ АВТОМОБИЛЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                            if (has("valet")) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Сервисный режим", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(if (state?.valetMode == true) "Включён" else if (state?.valetMode == false) "Выключен" else "Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (state?.valetMode == true) {
+                                        OutlinedButton(onClick = { onCommand(StarLineCommand.SERVICE_MODE_DISABLE) }, enabled = !commandBusy && !controlsLoading, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                    } else {
+                                        Button(onClick = { onCommand(StarLineCommand.SERVICE_MODE_ENABLE) }, enabled = !commandBusy && !controlsLoading, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                    }
+                                }
+                            }
+                            if (has("hfree")) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Свободные руки", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(if (state?.handsFreeMode == true) "Включены" else if (state?.handsFreeMode == false) "Выключены" else "Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (state?.handsFreeMode == true) {
+                                        OutlinedButton(onClick = { onCommand(StarLineCommand.HANDS_FREE_DISABLE) }, enabled = !commandBusy && !controlsLoading, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                    } else {
+                                        Button(onClick = { onCommand(StarLineCommand.HANDS_FREE_ENABLE) }, enabled = !commandBusy && !controlsLoading, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                    }
+                                }
+                            }
                         }
-                    )
+                    }
+                }
+            }
+            if (controlsLoading || commandBusy) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (commandBusy) "Отправляем команду и проверяем результат…" else "Обновляем возможности A97…", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            if (!controlsError.isNullOrBlank() && !controlsLoading) {
+                item {
+                    Text("Не удалось прочитать каталог команд A97. Действия, требующие проверки alias, временно скрыты.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                }
+            }
+            commandMessage?.let { message ->
+                item {
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Text(toFriendlyCommandMessage(message), modifier = Modifier.padding(14.dp), fontSize = 11.sp, color = if (message.contains("подтвержд", true) || message.contains("принял запрос", true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 16.sp)
+                    }
                 }
             }
         }
     }
 }
 
+@Composable
+private fun ActionCommandButton(label: String, enabled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp)
+    ) {
+        Text(label, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 private fun toFriendlyCommandMessage(message: String): String = when {
-    message.contains("подтвержд", ignoreCase = true) -> "Состояние автомобиля изменилось и подтверждено StarLine."
+    message.contains("Запуск двигателя подтверждён", ignoreCase = true) -> "Двигатель запущен, состояние подтверждено StarLine."
+    message.contains("Остановка дистанционного двигателя подтверждена", ignoreCase = true) -> "Дистанционный запуск остановлен, состояние подтверждено StarLine."
+    message.contains("тихом режиме", ignoreCase = true) && message.contains("подтверждено", ignoreCase = true) -> message
+    message.contains("Сервисный режим", ignoreCase = true) && message.contains("подтверждён", ignoreCase = true) -> message
+    message.contains("Свободные руки", ignoreCase = true) && message.contains("подтверждены", ignoreCase = true) -> message
+    message.contains("Координаты обновлены", ignoreCase = true) || message.contains("Баланс SIM обновлён", ignoreCase = true) -> message
+    message.contains("StarLine принял", ignoreCase = true) -> message
+    message.contains("подтвержд", ignoreCase = true) -> "Изменение состояния автомобиля подтверждено StarLine."
     message.contains("уже включена", ignoreCase = true) -> "Охрана уже включена."
     message.contains("уже выключена", ignoreCase = true) -> "Охрана уже выключена."
-    message.contains("недавно отправлялась", ignoreCase = true) || message.contains("не разрешён", ignoreCase = true) ->
+    message.contains("недавно отправлялась", ignoreCase = true) || message.contains("ещё не разрешён", ignoreCase = true) ->
         "Предыдущий запрос ещё обрабатывается. Обнови состояние автомобиля перед повторной попыткой."
-    message.contains("заблокирована проверкой безопасности", ignoreCase = true) ->
-        "Постановка на охрану невозможна: проверь, что автомобиль стоит, а двери, капот и багажник закрыты."
+    message.contains("заблокирована проверкой безопасности", ignoreCase = true) || message.contains("Запуск заблокирован", ignoreCase = true) || message.contains("Остановка заблокирована", ignoreCase = true) -> message
     message.contains("не содержат", ignoreCase = true) || message.contains("не объявил", ignoreCase = true) ->
         "Эта команда не поддерживается текущей конфигурацией StarLine."
     else -> "Не удалось подтвердить команду. Обнови состояние автомобиля перед повторной попыткой."
@@ -1195,23 +1325,12 @@ private fun SecurityScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatusCard(
-                        "Двигатель",
-                        state.engineRunning?.let { if (it) "Работает" else "Не работает" } ?: "Нет данных",
-                        Icons.Outlined.PowerSettingsNew,
-                        if (state.engineRunning == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                        Modifier.weight(1f)
-                    )
-                    StatusCard(
                         "Двери",
                         state.anyDoorOpen?.let { if (it) "Открыты" else "Закрыты" } ?: "Нет данных",
                         Icons.Outlined.Lock,
                         if (state.anyDoorOpen == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                         Modifier.weight(1f)
                     )
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatusCard(
                         "Капот",
                         state.hoodOpen?.let { if (it) "Открыт" else "Закрыт" } ?: "Нет данных",
@@ -1219,6 +1338,10 @@ private fun SecurityScreen(
                         if (state.hoodOpen == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                         Modifier.weight(1f)
                     )
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatusCard(
                         "Багажник",
                         state.trunkOpen?.let { if (it) "Открыт" else "Закрыт" } ?: "Нет данных",
@@ -1226,6 +1349,7 @@ private fun SecurityScreen(
                         if (state.trunkOpen == true) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                         Modifier.weight(1f)
                     )
+                    Spacer(Modifier.weight(1f))
                 }
             }
             item {
@@ -1255,8 +1379,6 @@ private fun SecurityScreen(
             }
             val extra = listOfNotNull(
                 state.hijackMode?.let { "Антиограбление" to if (it) "Включено" else "Выключено" },
-                state.valetMode?.let { "Сервисный режим" to if (it) "Включён" else "Выключен" },
-                state.handsFreeMode?.let { "Свободные руки" to if (it) "Включены" else "Выключены" },
                 state.shockSensorBypassed?.let { "Датчик удара" to if (it) "Отключён" else "Включён" },
                 state.tiltSensorBypassed?.let { "Датчик наклона" to if (it) "Отключён" else "Включён" }
             )
@@ -1403,7 +1525,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("NovaDrive", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Версия 0.8.3 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Версия 0.8.4 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }

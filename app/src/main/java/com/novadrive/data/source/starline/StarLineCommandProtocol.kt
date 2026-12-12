@@ -1,6 +1,6 @@
 package com.novadrive.data.source.starline
 
-/** Wire shape for a confirmed StarLine security action. */
+/** Wire shape accepted by the StarLine set_param endpoint. */
 data class StarLineWireCommand(
     val type: String,
     val valueField: String,
@@ -8,17 +8,8 @@ data class StarLineWireCommand(
 )
 
 /**
- * Resolves ARM/DISARM from the selected device's controls allow-list.
- *
- * The current public StarLine client implementation uses the generic `arm`
- * wire command for arming (type=arm, arm=1), while disarming is sent as the
- * explicit `arm_stop` command (type=arm_stop, arm_stop=1). The aliases
- * `arm_start` / `arm_stop` in the controls catalogue authorize the UI action;
- * they are not always the wire type. Generic arm=0 remains a conservative
- * fallback only when the device advertises `arm` but not `arm_stop`.
- *
- * API feature IDs from data.functions must never be passed as advertisedKeys.
- * This protocol is covered by local tests but still requires a live A97 test.
+ * Resolves commands only when the selected A97 advertises the matching alias.
+ * API capability IDs in data.functions are deliberately never accepted here.
  */
 object StarLineCommandProtocol {
     fun resolveArmCommand(targetArmed: Boolean, advertisedKeys: Set<String>): StarLineWireCommand? {
@@ -37,5 +28,70 @@ object StarLineCommandProtocol {
                 else -> null
             }
         }
+    }
+
+    /**
+     * Engine payloads are based on a published StarLine Open API client example:
+     * ign_start -> {"type":"ign_start","ign_start":1}
+     * ign_stop  -> {"type":"ign_stop","ign_stop":1}
+     * The per-device controls list remains the mandatory authorization allow-list.
+     */
+    fun resolveEngineCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? =
+        when (command) {
+            StarLineCommand.START_ENGINE -> if ("ign_start" in advertisedKeys) {
+                StarLineWireCommand(type = "ign_start", valueField = "ign_start", value = 1)
+            } else null
+            StarLineCommand.STOP_ENGINE -> if ("ign_stop" in advertisedKeys) {
+                StarLineWireCommand(type = "ign_stop", valueField = "ign_stop", value = 1)
+            } else null
+            else -> null
+        }
+
+    /**
+     * Maps A97 controls shown in the device-scoped controls catalogue to the
+     * documented set_param wire shape: {"type": alias, alias: value}.
+     * Every action is gated by the selected device's advertised alias.
+     */
+    fun resolveActionCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? {
+        val definition = when (command) {
+            StarLineCommand.ARM_QUIET -> when {
+                "arm_start_quiet" in advertisedKeys -> Triple("arm_start_quiet", 1, "arm_start_quiet")
+                "arm_quiet" in advertisedKeys -> Triple("arm_quiet", 1, "arm_quiet")
+                else -> null
+            }
+            StarLineCommand.DISARM_QUIET -> when {
+                "arm_stop_quiet" in advertisedKeys -> Triple("arm_stop_quiet", 1, "arm_stop_quiet")
+                "arm_quiet" in advertisedKeys -> Triple("arm_quiet", 0, "arm_quiet")
+                else -> null
+            }
+            StarLineCommand.HORN_AND_LIGHTS -> Triple("poke", 1, "poke")
+            StarLineCommand.UPDATE_POSITION -> Triple("update_position", 1, "update_position")
+            StarLineCommand.SERVICE_MODE_ENABLE -> Triple("valet", 1, "valet")
+            StarLineCommand.SERVICE_MODE_DISABLE -> Triple("valet", 0, "valet")
+            StarLineCommand.HANDS_FREE_ENABLE -> Triple("hfree", 1, "hfree")
+            StarLineCommand.HANDS_FREE_DISABLE -> Triple("hfree", 0, "hfree")
+            StarLineCommand.DISARM_TRUNK -> Triple("disarm_trunk", 1, "disarm_trunk")
+            StarLineCommand.PANIC -> Triple("panic", 1, "panic")
+            StarLineCommand.GET_SIM_BALANCE -> Triple("getbalance", 1, "getbalance")
+            else -> null
+        } ?: return null
+
+        val (alias, value, valueField) = definition
+        return if (alias in advertisedKeys) {
+            StarLineWireCommand(type = alias, valueField = valueField, value = value)
+        } else null
+    }
+
+    fun requiredAlias(command: StarLineCommand): String? = when (command) {
+        StarLineCommand.ARM_QUIET -> "arm_start_quiet или arm_quiet"
+        StarLineCommand.DISARM_QUIET -> "arm_stop_quiet или arm_quiet"
+        StarLineCommand.HORN_AND_LIGHTS -> "poke"
+        StarLineCommand.UPDATE_POSITION -> "update_position"
+        StarLineCommand.SERVICE_MODE_ENABLE, StarLineCommand.SERVICE_MODE_DISABLE -> "valet"
+        StarLineCommand.HANDS_FREE_ENABLE, StarLineCommand.HANDS_FREE_DISABLE -> "hfree"
+        StarLineCommand.DISARM_TRUNK -> "disarm_trunk"
+        StarLineCommand.PANIC -> "panic"
+        StarLineCommand.GET_SIM_BALANCE -> "getbalance"
+        else -> null
     }
 }

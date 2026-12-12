@@ -202,9 +202,19 @@ data class StarLineState(
 enum class StarLineCommand {
     ARM,
     DISARM,
+    ARM_QUIET,
+    DISARM_QUIET,
     START_ENGINE,
     STOP_ENGINE,
-    HORN_AND_LIGHTS
+    HORN_AND_LIGHTS,
+    UPDATE_POSITION,
+    SERVICE_MODE_ENABLE,
+    SERVICE_MODE_DISABLE,
+    HANDS_FREE_ENABLE,
+    HANDS_FREE_DISABLE,
+    DISARM_TRUNK,
+    PANIC,
+    GET_SIM_BALANCE
 }
 
 data class StarLineCommandResult(

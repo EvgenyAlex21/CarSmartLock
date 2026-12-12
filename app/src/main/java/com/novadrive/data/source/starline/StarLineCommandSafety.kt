@@ -1,0 +1,51 @@
+package com.novadrive.data.source.starline
+
+/** Conservative preflight rules for remote operations. Unknown telemetry fails closed. */
+object StarLineCommandSafety {
+    fun startBlockReason(state: StarLineState): String? = when {
+        state.isOnline == false -> "Запуск заблокирован: блок StarLine не подтвердил связь."
+        state.isMoving != false -> "Запуск заблокирован: нет подтверждения, что автомобиль стоит."
+        state.anyDoorOpen != false -> "Запуск заблокирован: проверь состояние дверей."
+        state.hoodOpen != false -> "Запуск заблокирован: проверь состояние капота."
+        state.trunkOpen != false -> "Запуск заблокирован: проверь состояние багажника."
+        state.engineRunning != false -> "Запуск заблокирован: двигатель уже работает или его состояние неизвестно."
+        state.remoteStartActive != false -> "Запуск заблокирован: состояние дистанционного запуска неизвестно или уже активно."
+        else -> null
+    }
+
+    fun stopBlockReason(state: StarLineState): String? = when {
+        state.isOnline == false -> "Остановка заблокирована: блок StarLine не подтвердил связь."
+        state.isMoving != false -> "Остановка заблокирована: нет подтверждения, что автомобиль стоит."
+        state.remoteStartActive != true -> "Останавливать можно только подтверждённый дистанционный запуск двигателя."
+        state.engineRunning != true -> "Остановка заблокирована: работа двигателя не подтверждена."
+        else -> null
+    }
+
+    fun armQuietBlockReason(state: StarLineState): String? = when {
+        state.isOnline == false -> "Тихая постановка заблокирована: нет связи с A97."
+        state.isArmed != false -> "Для тихой постановки охрана должна быть выключена."
+        state.isMoving != false -> "Тихая постановка заблокирована: нет подтверждения, что автомобиль стоит."
+        state.anyDoorOpen != false || state.hoodOpen != false || state.trunkOpen != false ->
+            "Тихая постановка заблокирована: проверь двери, капот и багажник."
+        else -> null
+    }
+
+    fun disarmQuietBlockReason(state: StarLineState): String? = when {
+        state.isOnline == false -> "Тихое снятие заблокировано: нет связи с A97."
+        state.isArmed != true -> "Охрана уже выключена или её состояние неизвестно."
+        else -> null
+    }
+
+    fun isConfirmed(command: StarLineCommand, state: StarLineState): Boolean = when (command) {
+        StarLineCommand.START_ENGINE -> state.remoteStartActive == true || state.engineRunning == true
+        StarLineCommand.STOP_ENGINE -> state.remoteStartActive == false && state.engineRunning == false
+        StarLineCommand.ARM_QUIET -> state.isArmed == true
+        StarLineCommand.DISARM_QUIET -> state.isArmed == false
+        StarLineCommand.SERVICE_MODE_ENABLE -> state.valetMode == true
+        StarLineCommand.SERVICE_MODE_DISABLE -> state.valetMode == false
+        StarLineCommand.HANDS_FREE_ENABLE -> state.handsFreeMode == true
+        StarLineCommand.HANDS_FREE_DISABLE -> state.handsFreeMode == false
+        StarLineCommand.UPDATE_POSITION -> false // Requires comparing before/after timestamps in the API client.
+        else -> false
+    }
+}
