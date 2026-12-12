@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -932,7 +933,9 @@ fun DeviceSettingsOverviewScreen(
     )
     // Keep the text field stable while automatic device snapshots refresh.
     var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-    var expandedSettingsGroup by rememberSaveable { mutableStateOf("Основные параметры") }
+    var expandedSettingsGroup by rememberSaveable { mutableStateOf("") }
+    var expandedApiSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var typedEditorsExpanded by rememberSaveable { mutableStateOf(false) }
     val normalizedSearch = settingsSearchQuery.trim().lowercase()
     val matchingApiSettings = remember(deviceSettings?.values, normalizedSearch) {
         if (normalizedSearch.isBlank()) emptyList()
@@ -1102,19 +1105,16 @@ fun DeviceSettingsOverviewScreen(
                     }
                 }
                 Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when {
-                                deviceSettings == null -> "Параметры ещё не загружены"
-                                editableCount > 0 -> "Редактируются только подтверждённые параметры"
-                                else -> "Сейчас нет полей с безопасным редактором"
+                                deviceSettings == null -> "Ожидаем данные StarLine"
+                                editableCount > 0 -> "Доступны подтверждённые редакторы"
+                                else -> "Нет параметров, доступных для записи"
                             },
-                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                            modifier = Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold
                         )
-                        Text(
-                            "Автозапуск, чувствительность датчиков и CAN-опции доступны для изменения только при наличии типизированного запроса и повторного чтения. Остальные значения отображаются без возможности отправить неподтверждённую команду.",
-                            fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text("$editableCount / $valueCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -1123,24 +1123,43 @@ fun DeviceSettingsOverviewScreen(
         items(visibleOfficialMenuGroups, key = { it.first }) { (title, entries) ->
             val expanded = normalizedSearch.isNotBlank() || expandedSettingsGroup == title
             val returnedValues = settingsForGroup(title)
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(
+                modifier = Modifier.fillMaxWidth().animateContentSize(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(title.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(groupStatus(title), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                buildString {
+                                    append(groupStatus(title))
+                                    if (entries.isNotEmpty()) append(" · ${entries.size} пунктов")
+                                    if (returnedValues.isNotEmpty()) append(" · ${returnedValues.size} полей API")
+                                },
+                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        TextButton(onClick = { expandedSettingsGroup = if (expanded) "" else title }) { Text(if (expanded) "Свернуть" else "Открыть", fontSize = 10.sp) }
+                        TextButton(onClick = { expandedSettingsGroup = if (expanded) "" else title }) {
+                            Text(if (expanded) "Свернуть" else "Открыть", fontSize = 11.sp)
+                        }
                     }
-                    entries.forEach { entry ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("• $entry", modifier = Modifier.weight(1f), fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface)
-                            Text(entryStatus(title, entry), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (expanded && entries.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        entries.forEach { entry ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(entry, modifier = Modifier.weight(1f), fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                                Spacer(Modifier.width(10.dp))
+                                Text(entryStatus(title, entry), fontSize = 9.sp, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                     if (expanded) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Text(groupEvidence(title), fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         when (title) {
                             "Основные параметры" -> {
                                 ToolsDataCard("СОСТОЯНИЕ АВТОМОБИЛЯ", listOf(
@@ -1156,18 +1175,15 @@ fun DeviceSettingsOverviewScreen(
                                 ))
                             }
                             "Запуск двигателя" -> {
-                                Text("Автозапуск редактируется ниже только по полям, которые вернул выбранный блок. Параметры Webasto отображаются отдельно; запись доступна только после подтверждения формата конкретных полей.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val webastoFields = returnedValues.filter { it.section.contains("webasto", true) || it.section.contains("подогрев", true) }
                                 if (webastoFields.isNotEmpty()) {
                                     ToolsDataCard("ПРЕДПУСКОВОЙ ПОДОГРЕВАТЕЛЬ · ДАННЫЕ API", webastoFields.take(20).map {
                                         StarLineSettingsPresentation.present(it).title to StarLineSettingsPresentation.present(it).value
                                     })
-                                    Text("Webasto: значения получены, но для A97 не подтверждён полный типизированный контракт изменения этих полей. Они доступны только для просмотра.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 } else {
                                     Text("Параметры Webasto не получены от API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                            "Режимы автозапуска" -> Text("Редактор типизированных параметров расположен ниже. Меняются только поля, которые A97 фактически вернул.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             "Телематика" -> {
                                 ToolsDataCard("ТЕЛЕМАТИКА", listOf(
                                     "GSM" to state?.gsmSignalLevel?.toString(), "GPS" to state?.gpsSignalLevel?.toString(),
@@ -1183,10 +1199,9 @@ fun DeviceSettingsOverviewScreen(
                                         StarLineSettingsPresentation.humanize(it.key) to it.value
                                     })
                                 }
-                                Text("Сетевые, SIM, SMS и страховые параметры не изменяются без точной схемы полей и подтверждённого writer для этой модели.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 OutlinedButton(onClick = onOpenSim, modifier = Modifier.fillMaxWidth()) { Text("Открыть SIM-карты и тарифы") }
                             }
-                            "Настройка экстренного выключения режима охраны" -> Text("Параметры этой группы не доступны в подтверждённом публичном API-контракте NovaDrive. Их нельзя безопасно редактировать здесь.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            "Настройка экстренного выключения режима охраны" -> Text("Редактирование недоступно: StarLine не передал подтверждённую схему записи.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             "Настройка датчиков" -> {
                                 Text("Редактор ниже позволяет менять только три параметра чувствительности, которые поддерживаются типизированным запросом. Остальные параметры датчиков не изменяются без подтверждённой схемы.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 deviceSettings?.sensorSettings?.let { sensors ->
@@ -1219,16 +1234,34 @@ fun DeviceSettingsOverviewScreen(
                 }
             }
         }
-        item { Text("РЕДАКТОРЫ ПОДТВЕРЖДЁННЫХ НАСТРОЕК", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         item {
-            StarLineDeviceSettingsEditor(
-                remoteStart = deviceSettings?.remoteStartSettings,
-                sensors = deviceSettings?.sensorSettings,
-                saving = saving || readOnly,
-                readOnly = readOnly,
-                onSaveRemoteStart = onSaveRemoteStart,
-                onSaveSensors = onSaveSensors
-            )
+            Card(
+                modifier = Modifier.fillMaxWidth().animateContentSize(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Редакторы подтверждённых настроек", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Автозапуск и чувствительность датчиков", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { typedEditorsExpanded = !typedEditorsExpanded }) {
+                            Text(if (typedEditorsExpanded) "Свернуть" else "Открыть", fontSize = 10.sp)
+                        }
+                    }
+                    if (typedEditorsExpanded) {
+                        StarLineDeviceSettingsEditor(
+                            remoteStart = deviceSettings?.remoteStartSettings,
+                            sensors = deviceSettings?.sensorSettings,
+                            saving = saving || readOnly,
+                            readOnly = readOnly,
+                            onSaveRemoteStart = onSaveRemoteStart,
+                            onSaveSensors = onSaveSensors
+                        )
+                    }
+                }
+            }
         }
         val settingGroups = deviceSettings?.values.orEmpty().groupBy { it.section }.filterNot { (section, _) ->
             val normalizedSection = section.trim().lowercase()
@@ -1243,18 +1276,34 @@ fun DeviceSettingsOverviewScreen(
         if (settingGroups.isNotEmpty()) {
             item { Text("ПАРАМЕТРЫ, ПЕРЕДАННЫЕ STARLINE API", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
             items(settingGroups, key = { it.first }) { (section, values) ->
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text(section.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        values.forEach { setting ->
-                            val presentation = StarLineSettingsPresentation.present(setting)
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                    Text(presentation.title, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(presentation.value, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                val expanded = normalizedSearch.isNotBlank() || expandedApiSection == section
+                Card(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(section, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${values.size} значений от StarLine", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { expandedApiSection = if (expanded) null else section }) {
+                                Text(if (expanded) "Свернуть" else "Показать", fontSize = 10.sp)
+                            }
+                        }
+                        if (expanded) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                            values.take(60).forEach { setting ->
+                                val presentation = StarLineSettingsPresentation.present(setting)
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                        Text(presentation.title, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(presentation.value, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                    Text("${presentation.valueKind} · ${presentation.editorState}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text("${presentation.valueKind} · ${presentation.editorState}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }

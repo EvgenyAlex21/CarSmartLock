@@ -238,7 +238,9 @@ data class StarLineTrack(
     val endEpochSeconds: Long,
     val distanceKm: Double? = null,
     val durationSeconds: Long? = null,
-    val fetchedAtEpochSeconds: Long
+    val fetchedAtEpochSeconds: Long,
+    /** True when a defensive JSON/point cap prevented decoding the complete server response. */
+    val truncated: Boolean = false
 )
 
 data class StarLineAlarmFlags(

@@ -51,6 +51,7 @@ fun StarLineTrackMapView(
                 points = mapPoints,
                 selectedIndex = 0,
                 selectedPoint = OsmMapPoint(selected.latitude, selected.longitude),
+                recenterPoint = OsmMapPoint(selected.latitude, selected.longitude),
                 modifier = Modifier.fillMaxWidth().height(270.dp)
             )
         }

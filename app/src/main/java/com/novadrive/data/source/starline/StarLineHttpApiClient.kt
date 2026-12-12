@@ -629,14 +629,15 @@ class StarLineHttpApiClient(
         val data = response.optJSONObject("data") ?: response.optJSONObject("result") ?: response
         // StarLine 3.9.2692's own track models serialize DataNode as
         // t/y/x/s/i and StopNode as t/y/x/s/i/type/waiting_time.
-        val normalized = StarLineTrackPayloadMapper.map(data)
+        val normalized = StarLineTrackPayloadMapper.mapDetailed(data)
         val track = StarLineTrack(
-            points = normalized,
+            points = normalized.points,
             beginEpochSeconds = beginEpochSeconds,
             endEpochSeconds = endEpochSeconds,
             distanceKm = firstDouble(data, "distance_km", "mileage_km"),
             durationSeconds = firstLong(data, "duration_seconds", "duration_sec", "travel_time_seconds"),
-            fetchedAtEpochSeconds = now
+            fetchedAtEpochSeconds = now,
+            truncated = normalized.truncated
         )
         cachedTrackKey = cacheKey
         cachedTrack = track

@@ -79,6 +79,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 @Composable
 fun StarLineObdScreen(
@@ -137,7 +138,7 @@ fun StarLineObdScreen(
                         when {
                             !report.errorListAvailable -> report.errorsError ?: "Список DTC не получен. Это не означает, что ошибок нет."
                             report.errorCount != null && report.errorCount > 0 -> "Счётчик OBD сообщает ${report.errorCount} ошибк(и), но отдельный список кодов пуст."
-                            else -> "В последнем полученном списке StarLine нет DTC-кодов. Это снимок сервера, а не мгновенная проверка всех ЭБУ: сам блок опрашивает ошибки во время поездки. Полная диагностика всех блоков автомобиля этим не подтверждается."
+                            else -> "В последнем ответе StarLine нет кодов неисправностей."
                         },
                         isError = !report.errorListAvailable || (report.errorCount ?: 0) > 0
                     )
@@ -183,10 +184,33 @@ fun StarLineTrackReplayScreen(
     }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPointIndex by rememberSaveable { mutableIntStateOf(0) }
+    var isPlaying by rememberSaveable { mutableStateOf(false) }
+    var playbackSpeed by rememberSaveable { mutableIntStateOf(1) }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
-    LaunchedEffect(track?.fetchedAtEpochSeconds, track?.points?.size) { selectedPointIndex = 0 }
+    LaunchedEffect(track?.fetchedAtEpochSeconds, track?.points?.size) {
+        selectedPointIndex = 0
+        isPlaying = false
+    }
     val points = remember(track) { track?.points.orEmpty() }
+    LaunchedEffect(isPlaying, selectedPointIndex, playbackSpeed, points.size) {
+        if (isPlaying && points.size > 1) {
+            if (selectedPointIndex >= points.lastIndex) {
+                isPlaying = false
+            } else {
+                val currentTimestamp = points.getOrNull(selectedPointIndex)?.timestampEpochSeconds
+                val nextTimestamp = points.getOrNull(selectedPointIndex + 1)?.timestampEpochSeconds
+                val frameDelayMs = if (currentTimestamp != null && nextTimestamp != null) {
+                    ((nextTimestamp - currentTimestamp).coerceAtLeast(1L) * 1_000L / playbackSpeed)
+                        .coerceIn(120L, 3_000L)
+                } else {
+                    (800L / playbackSpeed).coerceAtLeast(120L)
+                }
+                delay(frameDelayMs)
+                selectedPointIndex = (selectedPointIndex + 1).coerceAtMost(points.lastIndex)
+            }
+        }
+    }
     val stopPoints = remember(points) { points.filter { it.nodeType == "STOP" } }
     val speedSamples = remember(points) { points.mapNotNull { it.speedValue } }
     val maxSpeed = remember(speedSamples) { speedSamples.maxOrNull() }
@@ -207,7 +231,7 @@ fun StarLineTrackReplayScreen(
                         value = dateText,
                         onValueChange = { dateText = it.take(10); validation = null },
                         label = { Text("Дата, ДД.ММ.ГГГГ") },
-                        placeholder = { Text("11.12.2026") },
+                        placeholder = { Text("ДД.ММ.ГГГГ") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
@@ -235,15 +259,22 @@ fun StarLineTrackReplayScreen(
                         }
                         Text(if (loading) "Получаем GPS-трек…" else "Загрузить маршрут за день")
                     }
-                    Text("Запрашивается максимум 24 часа за один вызов API. Загрузка выполняется только по нажатию; запрос имеет ограничение по времени, чтобы экран не зависал при недоступности сервера.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Один запрос загружает GPS-точки за выбранный день.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         if (!error.isNullOrBlank()) item { AdvancedMessage(error, isError = true) }
         if (track != null) {
+            if (track.truncated) item {
+                AdvancedMessage(
+                    "StarLine вернул слишком большой GPS-ответ. Для стабильной работы обработана безопасная часть до 16 000 точек; маршрут и CSV могут быть неполными.",
+                    isError = false
+                )
+            }
             item {
                 AdvancedDataCard("ОТЧЁТ ПО ТРЕКУ", listOf(
                     "GPS-точек" to track.points.size.toString(),
+                    "Полнота ответа" to if (track.truncated) "Ограничен защитой" else "Полный ответ",
                     "Остановок StarLine" to stopPoints.size.toString(),
                     "Начало периода" to formatAdvancedTime(track.beginEpochSeconds),
                     "Конец периода" to formatAdvancedTime(track.endEpochSeconds),
@@ -283,7 +314,22 @@ fun StarLineTrackReplayScreen(
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("МАРШРУТ НА КАРТЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             StarLineTrackMapView(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth())
-                            Text("Офлайн-схема GPS-трека", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("GPS-трек · ${points.size} точек", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Button(
+                                    onClick = {
+                                        if (selectedPointIndex >= points.lastIndex) selectedPointIndex = 0
+                                        isPlaying = !isPlaying
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    enabled = points.size > 1
+                                ) { Text(if (isPlaying) "Пауза" else "Воспроизвести") }
+                                OutlinedButton(
+                                    onClick = { playbackSpeed = when (playbackSpeed) { 1 -> 2; 2 -> 4; else -> 1 } },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("${playbackSpeed}×") }
+                            }
                             OutlinedButton(
                                 onClick = {
                                     fun csv(value: String): String = "\"${value.replace("\"", "\"\"")}\""
@@ -300,21 +346,30 @@ fun StarLineTrackReplayScreen(
                                         }
                                     }
                                     clipboard.setText(AnnotatedString(rows))
-                                    exportMessage = "CSV с ${points.size} GPS-точками скопирован. Неизвестные единицы сохранены как исходные значения."
+                                    exportMessage = "CSV с ${points.size} GPS-точками скопирован${if (track.truncated) " (ответ ограничен, данные могут быть неполными)" else ""}."
                                 },
                                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                             ) { Text("Скопировать GPS-трек в CSV") }
                             exportMessage?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary) }
                             TrackPolyline(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth().height(170.dp))
-                            Text("Положение ${safeIndex + 1} из ${points.size}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                buildString {
+                                    append("Точка ${safeIndex + 1} из ${points.size}")
+                                    selected?.timestampEpochSeconds?.let { append(" · ${formatAdvancedTime(it)}") }
+                                },
+                                fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                            )
                             Slider(
                                 value = safeIndex.toFloat(),
-                                onValueChange = { selectedPointIndex = it.toInt().coerceIn(0, points.lastIndex) },
+                                onValueChange = {
+                                    isPlaying = false
+                                    selectedPointIndex = it.toInt().coerceIn(0, points.lastIndex)
+                                },
                                 valueRange = 0f..points.lastIndex.toFloat()
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton(onClick = { selectedPointIndex = 0 }, enabled = safeIndex > 0) { Text("В начало") }
-                                TextButton(onClick = { selectedPointIndex = points.lastIndex }, enabled = safeIndex < points.lastIndex) { Text("В конец") }
+                                TextButton(onClick = { isPlaying = false; selectedPointIndex = 0 }, enabled = safeIndex > 0) { Text("В начало") }
+                                TextButton(onClick = { isPlaying = false; selectedPointIndex = points.lastIndex }, enabled = safeIndex < points.lastIndex) { Text("В конец") }
                             }
                             selected?.let { TrackPointDetails(it, safeIndex == 0, safeIndex == points.lastIndex) }
                         }

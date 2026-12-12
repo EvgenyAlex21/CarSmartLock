@@ -9,11 +9,18 @@ import java.util.ArrayDeque
  * StopNode models. Traversal is iterative so a malformed/deep response cannot
  * overflow the main process stack. A hard node cap also bounds parsing work.
  */
-internal object StarLineTrackPayloadMapper {
-    private const val MAX_VISITED_NODES = 120_000
-    private const val MAX_TRACK_POINTS = 30_000
+internal data class StarLineTrackMapping(
+    val points: List<StarLineTrackPoint>,
+    val truncated: Boolean
+)
 
-    fun map(root: JSONObject): List<StarLineTrackPoint> {
+internal object StarLineTrackPayloadMapper {
+    private const val MAX_VISITED_NODES = 80_000
+    private const val MAX_TRACK_POINTS = 16_000
+
+    fun map(root: JSONObject): List<StarLineTrackPoint> = mapDetailed(root).points
+
+    fun mapDetailed(root: JSONObject): StarLineTrackMapping {
         val points = ArrayList<StarLineTrackPoint>()
         val pending = ArrayDeque<Any>()
         pending.addLast(root)
@@ -69,11 +76,12 @@ internal object StarLineTrackPayloadMapper {
         }
 
         val unique = points.distinctBy { Triple(it.latitude, it.longitude, it.timestampEpochSeconds) }
-        return if (unique.size > 1 && unique.all { it.timestampEpochSeconds != null }) {
+        val ordered = if (unique.size > 1 && unique.all { it.timestampEpochSeconds != null }) {
             unique.sortedBy { it.timestampEpochSeconds }
         } else {
             unique
         }
+        return StarLineTrackMapping(points = ordered, truncated = pending.isNotEmpty())
     }
 
     private fun firstString(json: JSONObject, vararg keys: String): String? {
