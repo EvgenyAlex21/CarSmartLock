@@ -19,6 +19,7 @@ import java.io.IOException
 import java.net.HttpCookie
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -58,7 +59,12 @@ class StarLineHttpApiClient(
 
     private val stateRequestMutex = Mutex()
     private val commandRequestMutex = Mutex()
-    @Volatile private var lastCommandAttemptAtEpochMillis: Long = 0L
+    // Debounce is scoped to the same device + command. A GPS/SIM request must not
+    // block a different, safety-checked action such as remote engine start.
+    private val lastCommandAttemptsByKey = mutableMapOf<String, Long>()
+
+    private fun commandAttemptKey(deviceId: String, command: StarLineCommand): String =
+        "$deviceId:${command.name}"
     @Volatile private var cachedStateDeviceId: String? = null
     @Volatile private var cachedState: StarLineState? = null
     @Volatile private var cachedStateFetchedAtEpochSeconds: Long = 0L
@@ -846,11 +852,30 @@ class StarLineHttpApiClient(
         ensureDeviceWritable(deviceId)
         require(options.isNotEmpty()) { "Список опций умного комфорта пуст." }
         ensureSession()
+
+        // The official StarLine 3.9.2692 client builds UpdateSmartComfortOptionsItem
+        // from changed options only. Sending the whole stale snapshot can overwrite
+        // unrelated settings or make an unchanged modifier (for example eng_climate_cfg)
+        // fail read-back verification. Re-read and diff immediately before writing.
+        val before = loadSmartComfortOptions(deviceId)
+        val beforeById = before.associateBy { it.id }
+        val changed = options.filter { requested ->
+            val current = beforeById[requested.id]
+                ?: throw StarLineApiException("Опция ${requested.name ?: requested.id} больше не объявлена этим A97. Обнови список; запрос не отправлен.")
+            requested.enabled != current.enabled || requested.modifier?.value != current.modifier?.value
+        }
+        if (changed.isEmpty()) return@withContext before
+
+        val modifierChangedIds = changed.filter { requested ->
+            requested.modifier?.value != beforeById[requested.id]?.modifier?.value
+        }.map { it.id }.toSet()
         val body = JSONObject().put("comfort_options", JSONArray().apply {
-            options.forEach { option ->
+            changed.forEach { option ->
                 require(option.id.isNotBlank()) { "У опции умного комфорта отсутствует идентификатор." }
                 val item = JSONObject().put("id", option.id).put("enabled", option.enabled)
-                option.modifier?.value?.let { value ->
+                if (option.id in modifierChangedIds) {
+                    val value = option.modifier?.value
+                        ?: throw StarLineApiException("Для изменения ${option.name ?: option.id} отсутствует числовое значение modifier. Запрос не отправлен.")
                     val bounds = option.modifier
                     bounds.min?.let { require(value >= it) { "Значение ${option.name} ниже минимума StarLine." } }
                     bounds.max?.let { require(value <= it) { "Значение ${option.name} выше максимума StarLine." } }
@@ -866,14 +891,17 @@ class StarLineHttpApiClient(
         val response = authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/put_comfort_options", body)
         ensureApiSuccess(response)
         val verified = loadSmartComfortOptions(deviceId)
-        val requestedById = options.associateBy { it.id }
         val verifiedById = verified.associateBy { it.id }
-        val mismatches = options.filter { requested ->
+        val mismatches = changed.filter { requested ->
             val actual = verifiedById[requested.id]
-            actual == null || actual.enabled != requested.enabled ||
-                (requested.modifier?.value != null && actual.modifier?.value != requested.modifier.value)
+            val current = beforeById[requested.id]
+            actual == null ||
+                (requested.enabled != current?.enabled && actual.enabled != requested.enabled) ||
+                (requested.id in modifierChangedIds && actual.modifier?.value != requested.modifier?.value)
         }
-        require(mismatches.isEmpty()) { "StarLine не подтвердил умный комфорт для: ${mismatches.map { it.name ?: it.id }.joinToString()}." }
+        require(mismatches.isEmpty()) {
+            "StarLine не подтвердил изменённые опции умного комфорта: ${mismatches.map { it.name ?: it.id }.joinToString()}. Другие изменения не повторяй автоматически; перечитай настройки устройства."
+        }
         verified
     }
 
@@ -885,10 +913,11 @@ class StarLineHttpApiClient(
                 val item = array.optJSONObject(index) ?: continue
                 val id = firstString(item, "id") ?: continue
                 val modifier = item.optJSONObject("modifier")
+                val presentation = smartComfortOptionPresentation(id)
                 add(StarLineSmartComfortOption(
                     id = id,
-                    group = firstString(item, "group"),
-                    name = firstString(item, "name", "title") ?: id,
+                    group = firstString(item, "group")?.let(::localizedComfortGroup) ?: presentation.second,
+                    name = firstString(item, "name", "title")?.takeIf { it != id } ?: presentation.first,
                     enabled = firstBoolean(item, "enabled") ?: false,
                     modifier = modifier?.let { StarLineComfortModifier(
                         value = firstInt(it, "value"),
@@ -900,6 +929,26 @@ class StarLineHttpApiClient(
                 ))
             }
         }.take(100)
+    }
+
+    private fun smartComfortOptionPresentation(id: String): Pair<String, String?> = when (id) {
+        // Labels are transcribed from the Russian smart_comfort_options_library
+        // bundled with the supplied StarLine 3.9.2692 app. Availability is never
+        // inferred from this label map: only /supported_comfort_options enables a control.
+        "eng_seat_heater" -> "Подогрев сидений" to "Сиденья"
+        "eng_seat_cooler" -> "Вентиляция сидений" to "Сиденья"
+        "eng_steering_wheel_heater" -> "Подогрев руля" to "Руль"
+        "eng_window_mirror_heater" -> "Обогрев стёкол и зеркал" to "Стёкла и зеркала"
+        "eng_climate_cfg" -> "Температура климатической системы" to "Климат"
+        "eng_climate_cfg_auto" -> "Автоматический режим климата" to "Климат"
+        else -> id.replace('_', ' ').replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() } to null
+    }
+
+    private fun localizedComfortGroup(group: String): String = when (group.lowercase(Locale.ROOT)) {
+        "seats", "seat" -> "Сиденья"
+        "climate" -> "Климат"
+        "windows", "glass" -> "Стёкла и зеркала"
+        else -> group
     }
 
     private fun parseRemoteStartSettings(json: JSONObject?): StarLineRemoteStartSettings? {
@@ -1239,10 +1288,11 @@ class StarLineHttpApiClient(
             ensureDeviceWritable(deviceId)
             commandRequestMutex.withLock {
                 val nowMillis = System.currentTimeMillis()
-                if (nowMillis - lastCommandAttemptAtEpochMillis < COMMAND_DEBOUNCE_MS) {
+                val debounceKey = commandAttemptKey(deviceId, StarLineCommand.START_ENGINE)
+                if (nowMillis - (lastCommandAttemptsByKey[debounceKey] ?: 0L) < COMMAND_DEBOUNCE_MS) {
                     return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "Команда недавно отправлялась. Обнови состояние перед повторной попыткой."
+                        message = "Команда запуска недавно отправлялась. Сначала обнови состояние двигателя; повторная отправка не выполняется автоматически."
                     )
                 }
                 sendEngineCommandLocked(deviceId, StarLineCommand.START_ENGINE, nowMillis, durationMinutes = minutes)
@@ -1255,10 +1305,11 @@ class StarLineHttpApiClient(
             ensureDeviceWritable(deviceId)
             commandRequestMutex.withLock {
                 val nowMillis = System.currentTimeMillis()
-                if (nowMillis - lastCommandAttemptAtEpochMillis < COMMAND_DEBOUNCE_MS) {
+                val debounceKey = commandAttemptKey(deviceId, command)
+                if (nowMillis - (lastCommandAttemptsByKey[debounceKey] ?: 0L) < COMMAND_DEBOUNCE_MS) {
                     return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "Команда недавно отправлялась. Подожди подтверждения и обнови состояние перед повторной попыткой."
+                        message = "Эта команда недавно отправлялась. Обнови состояние перед повторной попыткой. Другие команды устройства не блокируются."
                     )
                 }
                 if (command == StarLineCommand.START_ENGINE || command == StarLineCommand.STOP_ENGINE) {
@@ -1378,9 +1429,10 @@ class StarLineHttpApiClient(
                     .put("type", wireCommand.type)
                     .put(wireCommand.valueField, wireCommand.value)
 
-                lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
+                val commandAttemptAt = System.currentTimeMillis()
+                lastCommandAttemptsByKey[commandAttemptKey(deviceId, command)] = commandAttemptAt
                 vault.put(pendingArmTargetKey(deviceId), targetArmed.toString())
-                vault.put(pendingArmAtKey(deviceId), lastCommandAttemptAtEpochMillis.toString())
+                vault.put(pendingArmAtKey(deviceId), commandAttemptAt.toString())
                 val response = try {
                     authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
                 } catch (cancelled: CancellationException) {
@@ -1535,9 +1587,10 @@ class StarLineHttpApiClient(
                 .put(wireCommand.valueField, wireCommand.value)
         }
 
-        lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
+        val commandAttemptAt = System.currentTimeMillis()
+        lastCommandAttemptsByKey[commandAttemptKey(deviceId, command)] = commandAttemptAt
         vault.put(pendingActionKey, command.name)
-        vault.put(pendingAtKey, lastCommandAttemptAtEpochMillis.toString())
+        vault.put(pendingAtKey, commandAttemptAt.toString())
 
         val response = try {
             authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
@@ -1711,9 +1764,10 @@ class StarLineHttpApiClient(
         val payload = JSONObject()
             .put("type", wireCommand.type)
             .put(wireCommand.valueField, wireCommand.value)
-        lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
+        val commandAttemptAt = System.currentTimeMillis()
+        lastCommandAttemptsByKey[commandAttemptKey(deviceId, command)] = commandAttemptAt
         vault.put(pendingActionKey, command.name)
-        vault.put(pendingAtKey, lastCommandAttemptAtEpochMillis.toString())
+        vault.put(pendingAtKey, commandAttemptAt.toString())
 
         val response = try {
             authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
@@ -1767,7 +1821,16 @@ class StarLineHttpApiClient(
             )
         }
         var lastObserved: StarLineState? = null
-        repeat(COMMAND_CONFIRMATION_ATTEMPTS) {
+        // Position and SIM-balance requests are asynchronous notifications: waiting
+        // through five full polls ties up the global command UI without making the
+        // result more reliable. One fresh observation is enough for this turn; the
+        // encrypted pending marker still prevents duplicate sends until later refresh.
+        val confirmationAttempts = if (command in setOf(
+                StarLineCommand.UPDATE_POSITION,
+                StarLineCommand.GET_SIM_BALANCE,
+                StarLineCommand.GET_SIM_BALANCE_2
+            )) 1 else COMMAND_CONFIRMATION_ATTEMPTS
+        repeat(confirmationAttempts) {
             delay(COMMAND_CONFIRMATION_DELAY_MS)
             val latest = try {
                 loadState(deviceId, forceFresh = true)

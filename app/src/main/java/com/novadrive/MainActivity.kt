@@ -191,6 +191,9 @@ private fun NovaDriveApp() {
     var starLineSettingsDeviceId by remember { mutableStateOf<String?>(null) }
     var starLineComfortOptions by remember { mutableStateOf<List<String>>(emptyList()) }
     var starLineComfortDetails by remember { mutableStateOf<List<StarLineSmartComfortOption>>(emptyList()) }
+    var starLineComfortDeviceId by remember { mutableStateOf<String?>(null) }
+    var starLineComfortLoading by remember { mutableStateOf(false) }
+    var starLineComfortError by remember { mutableStateOf<String?>(null) }
     var starLineSettingsLoading by remember { mutableStateOf(false) }
     var starLineSettingsSaving by remember { mutableStateOf(false) }
     var starLineSettingsError by remember { mutableStateOf<String?>(null) }
@@ -220,6 +223,7 @@ private fun NovaDriveApp() {
     var historyCloudLoadedCount by remember { mutableStateOf<Int?>(null) }
     var pendingSecurityCommand by remember { mutableStateOf<StarLineCommand?>(null) }
     var securityCommandBusy by remember { mutableStateOf(false) }
+    var quickTelemetryCommandBusy by remember { mutableStateOf(false) }
     var securityCommandMessage by remember { mutableStateOf<String?>(null) }
     val appContext = LocalContext.current.applicationContext
     val secretVault = remember(appContext) { AndroidSecretVault(appContext) }
@@ -241,6 +245,11 @@ private fun NovaDriveApp() {
             starLineControls = emptyList()
             starLineControlsDeviceId = null
         }
+        if (starLineComfortDeviceId != deviceId) {
+            starLineComfortDetails = emptyList()
+            starLineComfortOptions = emptyList()
+            starLineComfortDeviceId = null
+        }
         starLineControlsLoading = true
         starLineControlsError = null
         try {
@@ -253,6 +262,27 @@ private fun NovaDriveApp() {
             if (starLineControlsDeviceId != deviceId) starLineControls = emptyList()
         } finally {
             starLineControlsLoading = false
+        }
+
+        // Smart Comfort is a separate API catalogue, not part of controls[] /
+        // ctrls_library. Load it alongside the command aliases so steering wheel,
+        // seat and glass heaters are not incorrectly reported as unavailable.
+        starLineComfortLoading = true
+        starLineComfortError = null
+        try {
+            starLineComfortDetails = starLineApi.loadSmartComfortOptions(deviceId)
+            starLineComfortOptions = starLineComfortDetails.mapNotNull { it.name }.distinct()
+            starLineComfortDeviceId = deviceId
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            starLineComfortError = failure.message ?: "Не удалось получить список Smart Comfort."
+            if (starLineComfortDeviceId != deviceId) {
+                starLineComfortDetails = emptyList()
+                starLineComfortOptions = emptyList()
+            }
+        } finally {
+            starLineComfortLoading = false
         }
     }
 
@@ -480,11 +510,15 @@ private fun NovaDriveApp() {
                 try {
                     starLineComfortDetails = starLineApi.loadSmartComfortOptions(deviceId)
                     starLineComfortOptions = starLineComfortDetails.mapNotNull { it.name }.distinct()
+                    starLineComfortDeviceId = deviceId
+                    starLineComfortError = null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     starLineComfortDetails = emptyList()
                     starLineComfortOptions = emptyList()
+                    starLineComfortDeviceId = deviceId
+                    starLineComfortError = failure.message ?: "ошибка API"
                     starLineSettingsError = "Сведения устройства загружены, но перечень опций комфорта недоступен: ${failure.message ?: "ошибка API"}"
                 }
             } catch (cancelled: CancellationException) {
@@ -818,12 +852,24 @@ private fun NovaDriveApp() {
     }
 
     fun executeStarLineCommand(command: StarLineCommand) {
-        if (securityCommandBusy) return
+        val isQuickTelemetryRequest = command in setOf(
+            StarLineCommand.UPDATE_POSITION,
+            StarLineCommand.GET_SIM_BALANCE,
+            StarLineCommand.GET_SIM_BALANCE_2
+        )
+        if (isQuickTelemetryRequest) {
+            if (quickTelemetryCommandBusy || securityCommandBusy) return
+        } else if (securityCommandBusy) return
         val device = starLineDevice ?: return
-        // Flip the busy flag synchronously, before launching the coroutine, so a
-        // second UI event in the same frame cannot enqueue a duplicate request.
-        securityCommandBusy = true
-        securityCommandMessage = "Отправляем запрос StarLine и ожидаем подтверждение состояния…"
+        // GPS/SIM requests have their own short busy flag. They are serialized by
+        // StarLineHttpApiClient's command mutex, but they must not disable the
+        // engine controls while waiting for an asynchronous GPS/SIM refresh.
+        if (isQuickTelemetryRequest) quickTelemetryCommandBusy = true else securityCommandBusy = true
+        securityCommandMessage = if (isQuickTelemetryRequest) {
+            "Запрашиваем новые данные StarLine…"
+        } else {
+            "Отправляем запрос StarLine и ожидаем подтверждение состояния…"
+        }
         scope.launch {
             try {
                 val result = starLineApi.sendCommand(device.id, command)
@@ -895,7 +941,7 @@ private fun NovaDriveApp() {
                 securityCommandMessage = message
                 snackbarHostState.showSnackbar("Команда не подтверждена: ${toFriendlyCommandMessage(message)}")
             } finally {
-                securityCommandBusy = false
+                if (isQuickTelemetryRequest) quickTelemetryCommandBusy = false else securityCommandBusy = false
             }
         }
     }
@@ -961,12 +1007,22 @@ private fun NovaDriveApp() {
                     controls = starLineControls,
                     controlsLoading = starLineControlsLoading,
                     controlsError = starLineControlsError,
+                    smartComfortOptions = starLineComfortDetails.takeIf { starLineComfortDeviceId == starLineDevice?.id }.orEmpty(),
+                    smartComfortLoading = starLineComfortLoading,
+                    smartComfortError = starLineComfortError,
                     starLineError = starLineError,
                     refreshMessage = starLineRefreshMessage,
                     lastRefreshAtEpochSeconds = starLineLastRefreshAtEpochSeconds,
                     commandBusy = securityCommandBusy,
+                    quickTelemetryBusy = quickTelemetryCommandBusy,
                     commandMessage = securityCommandMessage,
                     refreshing = starLineRefreshing,
+                    onOpenSmartComfort = {
+                        profileToolParentRoute = null
+                        profileToolRoute = ProfileToolRoute.SMART_COMFORT
+                        selectedTab = RootTab.PROFILE
+                        starLineDevice?.id?.let(::refreshStarLineDeviceProfile)
+                    },
                     onRefresh = { refreshStarLine() },
                     onCommand = { pendingSecurityCommand = it },
                     onStartEngineForMinutes = { minutes -> executeStarLineTimedStart(minutes) }
@@ -1225,6 +1281,10 @@ private fun NovaDriveApp() {
                 starLineDeviceSettings = null
                 starLineSettingsDeviceId = null
                 starLineComfortOptions = emptyList()
+                starLineComfortDetails = emptyList()
+                starLineComfortDeviceId = null
+                starLineComfortError = null
+                starLineComfortLoading = false
                 starLineObdReport = null
                 starLineObdDeviceId = null
                 starLineObdError = null
@@ -1789,12 +1849,17 @@ private fun StarLineControlScreen(
     controls: List<StarLineControl>,
     controlsLoading: Boolean,
     controlsError: String?,
+    smartComfortOptions: List<StarLineSmartComfortOption>,
+    smartComfortLoading: Boolean,
+    smartComfortError: String?,
     starLineError: String?,
     refreshMessage: String?,
     lastRefreshAtEpochSeconds: Long?,
     commandBusy: Boolean,
+    quickTelemetryBusy: Boolean,
     commandMessage: String?,
     refreshing: Boolean,
+    onOpenSmartComfort: () -> Unit,
     onRefresh: () -> Unit,
     onCommand: (StarLineCommand) -> Unit,
     onStartEngineForMinutes: (Int) -> Unit
@@ -1816,19 +1881,29 @@ private fun StarLineControlScreen(
         ?: "Сначала обнови состояние автомобиля."
     val stopBlockReason = state?.let(StarLineCommandSafety::stopBlockReason)
         ?: "Сначала обнови состояние автомобиля."
+    val smartComfortIds = if (device?.isShared == true) emptySet() else smartComfortOptions.map { it.id }.toSet()
+    val heaterOptionIds = setOf("eng_steering_wheel_heater", "eng_seat_heater", "eng_window_mirror_heater")
     var showActionCatalog by rememberSaveable(device?.id) { mutableStateOf(false) }
-    fun actionAvailable(alias: String?): Boolean = when (alias) {
-        null -> false
-        "ign_start" -> StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
-        "ign_stop" -> StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
-        "ign_start_nn" -> StarLineCommandProtocol.supportsTimedEngineStart(advertisedKeys)
-        "arm_start" -> has("arm") || has("arm_start")
-        "arm_stop" -> has("arm") || has("arm_stop")
-        "arm_start_quiet" -> has("arm_quiet") || has("arm_start_quiet")
-        "arm_stop_quiet" -> has("arm_quiet") || has("arm_stop_quiet")
-        else -> has(alias)
+    fun actionAvailable(action: com.novadrive.data.source.starline.StarLineObservedAction): Boolean {
+        val alias = action.apiAlias
+        if (alias != null) return when (alias) {
+            // StarLine's own app requires an engine-state check, approval flow and
+            // sometimes a PIN to leave anti-hijack mode. Do not expose a bare toggle.
+            "hijack" -> false
+            "ign_start" -> StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
+            "ign_stop" -> StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
+            "ign_start_nn" -> StarLineCommandProtocol.supportsTimedEngineStart(advertisedKeys)
+            "arm_start" -> has("arm") || has("arm_start")
+            "arm_stop" -> has("arm") || has("arm_stop")
+            "arm_start_quiet" -> has("arm_quiet") || has("arm_start_quiet")
+            "arm_stop_quiet" -> has("arm_quiet") || has("arm_stop_quiet")
+            else -> has(alias)
+        }
+        action.comfortOptionId?.let { return it in smartComfortIds }
+        if (action.requiresEngineStartAndHeater) return startAvailable && smartComfortIds.any { it in heaterOptionIds }
+        return false
     }
-    val availableActionCount = StarLineObservedActionCatalog.actions.count { actionAvailable(it.apiAlias) }
+    val availableActionCount = StarLineObservedActionCatalog.actions.count(::actionAvailable)
     var showTimedStartDialog by rememberSaveable(device?.id) { mutableStateOf(false) }
     var selectedTimedStartMinutes by rememberSaveable(device?.id) { mutableStateOf(5) }
 
@@ -1906,6 +1981,21 @@ private fun StarLineControlScreen(
                             !controlsError.isNullOrBlank() -> Text("Каталог не удалось обновить: $controlsError. До следующей проверки используется последний полученный список.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
                             controls.isEmpty() -> Text("StarLine не вернул ни одной команды для этого устройства. Поэтому кнопки команд не активны. Нажми «Обновить», чтобы повторить чтение состояния и каталога.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             else -> Text("Получено ${controls.size} командных alias для выбранного блока. Необъявленные функции остаются недоступными.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        when {
+                            smartComfortLoading -> Text("Загружаем отдельный каталог Smart Comfort (подогревы сидений, руля, стёкол)…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            !smartComfortError.isNullOrBlank() -> Text("Каталог Smart Comfort недоступен: $smartComfortError", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.error)
+                            else -> Text("Smart Comfort: ${smartComfortOptions.size} опций получено от A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenSmartComfort,
+                            enabled = device.isShared.not() && !smartComfortLoading,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Outlined.Thermostat, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text("Подогревы и климат", fontSize = 11.sp)
                         }
                     }
                 }
@@ -2089,12 +2179,12 @@ private fun StarLineControlScreen(
                             if (has("poke") || has("update_position")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     if (has("poke")) ActionCommandButton("Сигнал", !commandBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.HORN_AND_LIGHTS) }
-                                    if (has("update_position")) ActionCommandButton("Обновить GPS", !commandBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.UPDATE_POSITION) }
+                                    if (has("update_position")) ActionCommandButton("Обновить GPS", !commandBusy && !quickTelemetryBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.UPDATE_POSITION) }
                                 }
                             }
                             if (has("getbalance") || has("disarm_trunk")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (has("getbalance")) ActionCommandButton("Баланс SIM", !commandBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.GET_SIM_BALANCE) }
+                                    if (has("getbalance")) ActionCommandButton("Баланс SIM", !commandBusy && !quickTelemetryBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.GET_SIM_BALANCE) }
                                     if (has("disarm_trunk")) ActionCommandButton("Снять охрану багажника", !commandBusy && state?.isArmed == true && state.isMoving == false, Modifier.weight(1f)) { onCommand(StarLineCommand.DISARM_TRUNK) }
                                 }
                             }
@@ -2187,7 +2277,7 @@ private fun StarLineControlScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("ВОЗМОЖНОСТИ ЭТОГО A97", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
-                                Text("$availableActionCount из ${StarLineObservedActionCatalog.SCREENSHOT_ACTION_COUNT} действий обнаружены в каталоге этого A97", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("$availableActionCount из ${StarLineObservedActionCatalog.SCREENSHOT_ACTION_COUNT} действий доступны через подтверждённые сценарии NovaDrive", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             TextButton(onClick = { showActionCatalog = !showActionCatalog }) {
                                 Text(if (showActionCatalog) "Скрыть" else "Показать все", fontSize = 11.sp)
@@ -2200,7 +2290,7 @@ private fun StarLineControlScreen(
                         if (showActionCatalog) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             StarLineObservedActionCatalog.actions.forEach { action ->
-                                val available = actionAvailable(action.apiAlias)
+                                val available = actionAvailable(action)
                                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
                                     Icon(
                                         if (available) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
@@ -2215,7 +2305,12 @@ private fun StarLineControlScreen(
                                             when {
                                                 action.apiAlias == "ign" && available -> "Устройство объявило управление двигателем; запросы будут отправляться как ign_start / ign_stop, не как ign=1/0."
                                                 action.apiAlias == "ign_start_nn" && available -> "Доступен отдельный запуск с параметром minutes; NovaDrive использует выбор 5–60 минут."
+                                                action.comfortOptionId != null && available -> "Доступно в настройках «Подогревы и климат» этого A97."
+                                                action.requiresEngineStartAndHeater && available -> "Доступно: настройки Smart Comfort + отдельная команда запуска ign_start."
                                                 available -> "Доступно на этом A97 · ${action.apiAlias}"
+                                                action.comfortOptionId != null && smartComfortLoading -> "Проверяем поддержку этой опции в Smart Comfort API…"
+                                                action.comfortOptionId != null && !smartComfortError.isNullOrBlank() -> "Не удалось проверить эту опцию: ${smartComfortError}"
+                                                action.apiAlias == "hijack" && has("hijack") -> "A97 объявил эту функцию, но приложение StarLine требует отдельное подтверждение и проверку PIN/состояния двигателя. Простой переключатель заблокирован."
                                                 action.apiAlias == null -> action.note ?: "Нет подтверждённого API alias для этой установки."
                                                 else -> "Команда не объявлена этим A97 · ${action.apiAlias}"
                                             },
@@ -2230,12 +2325,19 @@ private fun StarLineControlScreen(
                     }
                 }
             }
-            if (controlsLoading || commandBusy) {
+            if (controlsLoading || commandBusy || quickTelemetryBusy) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (commandBusy) "Отправляем команду и проверяем результат…" else "Обновляем возможности A97…", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            when {
+                                commandBusy -> "Выполняем команду автомобиля и проверяем результат…"
+                                quickTelemetryBusy -> "Обновляем GPS / баланс SIM. Управление двигателем остаётся доступным…"
+                                else -> "Обновляем возможности A97…"
+                            },
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

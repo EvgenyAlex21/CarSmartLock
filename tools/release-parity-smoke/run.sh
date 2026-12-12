@@ -10,10 +10,10 @@ main=(root/'app/src/main/java/com/novadrive/MainActivity.kt').read_text()
 map1=(root/'app/src/main/java/com/novadrive/ui/VehicleMapView.kt').read_text()
 map2=(root/'app/src/main/java/com/novadrive/ui/StarLineTrackMapView.kt').read_text()
 checks={
- 'version is 0.9.6 / code 37': 'versionName = "0.9.6"' in gradle and 'versionCode = 37' in gradle,
+ 'version is 0.9.7 / code 38': 'versionName = "0.9.7"' in gradle and 'versionCode = 38' in gradle,
  'profile does not claim tariffs are view-only': 'Тарифы SIM пока только просматриваются' not in main,
  'profile labels current version': 'Настройки приложения и автомобиля' in main,
- 'maps identify current app version': 'NovaDrive/0.9.6' in map1 and 'NovaDrive/0.9.6' in map2,
+ 'maps share the OSM tile renderer and current app identifier': 'OsmTileMapView(' in map1 and 'OsmTileMapView(' in map2 and 'NovaDrive/0.9.7' in (root/'app/src/main/java/com/novadrive/ui/OsmTileMapView.kt').read_text(),
  'timed engine start remains explicit alias gated': 'supportsTimedEngineStart' in main,
  'server push settings route remains available': 'ProfileToolRoute.STARLINE_PUSH' in main,
  'settings presentation catalog exists': (root/'app/src/main/java/com/novadrive/data/source/starline/StarLineSettingsPresentation.kt').exists(),
@@ -24,5 +24,5 @@ checks={
 for label,ok in checks.items():
  if not ok: raise SystemExit('FAILED: '+label)
  print('OK: '+label)
-print('NOVADRIVE_0_9_6_RELEASE_PARITY_OK')
+print('NOVADRIVE_0_9_7_RELEASE_PARITY_OK')
 PY

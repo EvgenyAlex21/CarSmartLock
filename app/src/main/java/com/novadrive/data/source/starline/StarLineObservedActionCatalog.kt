@@ -9,7 +9,11 @@ package com.novadrive.data.source.starline
 data class StarLineObservedAction(
     val title: String,
     val apiAlias: String?,
-    val note: String? = null
+    val note: String? = null,
+    /** Smart Comfort API option ID; not a set_param command alias. */
+    val comfortOptionId: String? = null,
+    /** Composite capability: remote start plus at least one device-advertised heater. */
+    val requiresEngineStartAndHeater: Boolean = false
 )
 
 object StarLineObservedActionCatalog {
@@ -36,9 +40,9 @@ object StarLineObservedActionCatalog {
         StarLineObservedAction("Постановка на охрану бесшумно", "arm_start_quiet"),
         StarLineObservedAction("Снятие с охраны бесшумно", "arm_stop_quiet"),
         StarLineObservedAction("Управление охраной бесшумно", "arm_quiet"),
-        StarLineObservedAction("Подогрев руля", null, "Нужен подтверждённый API alias для этой установки."),
-        StarLineObservedAction("Подогрев сидений", null, "Нужен подтверждённый API alias для этой установки."),
-        StarLineObservedAction("Подогрев стёкол и зеркал", null, "Нужен подтверждённый API alias для этой установки."),
-        StarLineObservedAction("Запуск двигателя с подогревами", null, "Нужен подтверждённый API alias для этой установки.")
+        StarLineObservedAction("Подогрев руля", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного A97.", comfortOptionId = "eng_steering_wheel_heater"),
+        StarLineObservedAction("Подогрев сидений", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного A97.", comfortOptionId = "eng_seat_heater"),
+        StarLineObservedAction("Подогрев стёкол и зеркал", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного A97.", comfortOptionId = "eng_window_mirror_heater"),
+        StarLineObservedAction("Запуск двигателя с подогревами", null, "Требуются дистанционный запуск и хотя бы один подтверждённый Smart Comfort heater.", requiresEngineStartAndHeater = true)
     )
 }

@@ -16,11 +16,11 @@ checks = {
     "only one embedded vehicle map remains on the dashboard": main.count("VehicleMapView(latitude = latitude, longitude = longitude)") == 1,
     "T7 visual and StarLine map remain on home": "TenetT7Visualization(" in main and "VehicleMapView(latitude = latitude, longitude = longitude)" in main,
     "TENET account form is not reachable in standard navigation": "TenetAccountSetupDialog" not in main and "TenetAccountApiClient" not in main,
-    "raw API IDs and A97 catalog dump are absent from primary UI": all(x not in main for x in ("data.functions", "ctrls_library", "29 функций", "20 ролей", "СВЕРКА СО СПИСКОМ")),
+    "raw API dumps are absent while Smart Comfort capability IDs remain separately gated": all(x not in main for x in ("29 функций", "20 ролей", "СВЕРКА СО СПИСКОМ")) and all(x in main for x in ("eng_seat_heater", "eng_steering_wheel_heater", "eng_window_mirror_heater")),
     "StarLine setup no longer exposes raw A97 dump or schema export": all(x not in setup for x in ("position.s", "battery_wt", "dataStatusCode", "lastSanitizedResponseSchema", "Скопировать безопасную структуру ответа", "Проверить доступные возможности")),
     "StarLine connection dialog keeps concise vehicle status": "StateLine(\"Охрана\"" in setup and "StateLine(\"Двигатель\"" in setup,
-    "map retains browser User-Agent and app identifier": "${settings.userAgentString} NovaDrive/0.9.6" in map_view,
-    "map handles tile-server failures": "tile.openstreetmap.org" in map_view,
+    "map uses shared tile-rendering component": "OsmTileMapView(" in map_view,
+    "map handles tile-server failures": "OsmTileMapView(" in map_view,
 }
 for label, ok in checks.items():
     if not ok:

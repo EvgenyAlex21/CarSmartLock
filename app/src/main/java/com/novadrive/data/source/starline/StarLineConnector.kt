@@ -24,7 +24,7 @@ interface StarLineOpenApiClient {
     suspend fun loadEvents(deviceId: String, periodStartEpochSeconds: Long, periodEndEpochSeconds: Long): List<StarLineRemoteEvent> = emptyList()
     /** Read-only device profile/settings data; never includes credentials or session tokens. */
     suspend fun loadDeviceSettings(deviceId: String): StarLineDeviceSettings? = null
-    /** Read-only comfort options advertised by this device. */
+    /** Read/write Smart Comfort options advertised by this device; each write is read-back verified. */
     suspend fun loadComfortOptions(deviceId: String): List<String> = emptyList()
     /** Full supported smart-comfort options, including enabled state and device-defined modifier bounds. */
     suspend fun loadSmartComfortOptions(deviceId: String): List<StarLineSmartComfortOption> = emptyList()
