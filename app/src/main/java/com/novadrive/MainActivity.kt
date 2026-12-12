@@ -6,6 +6,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -147,6 +150,7 @@ import com.novadrive.ui.TenetT7Visualization
 import com.novadrive.ui.formatSimBalance
 import com.novadrive.ui.theme.NovaDriveTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -237,6 +241,7 @@ private fun NovaDriveApp() {
     var historyEvents by remember(historyStore) { mutableStateOf(historyStore.readAll()) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     suspend fun refreshStarLineControlLibraryNow(deviceId: String) {
         if (deviceId.isBlank()) return
@@ -412,7 +417,7 @@ private fun NovaDriveApp() {
                 val selected = devices.firstOrNull { it.id == savedId } ?: devices.firstOrNull()
                 if (selected != null) {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
-                    val state = starLineApi.loadState(selected.id)
+                    val state = starLineApi.loadState(selected.id, forceFresh = true)
                     historyEvents = historyStore.append(StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name))
                     starLineDevice = selected
                     starLineState = state
@@ -429,6 +434,49 @@ private fun NovaDriveApp() {
         } catch (failure: Exception) {
             starLineError = failure.message ?: "Не удалось обновить StarLine."
             starLineRefreshMessage = null
+        }
+    }
+
+    // Auto-refresh live vehicle telemetry while the app is in the foreground.
+    // We only refresh the selected device state every minute; the command and
+    // Smart Comfort catalogues are refreshed on connection/manual refresh, not
+    // on every poll, to avoid unnecessary StarLine API traffic.
+    LaunchedEffect(starLineDevice?.id, lifecycleOwner) {
+        val deviceId = starLineDevice?.id ?: return@LaunchedEffect
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                // Refresh immediately when the app returns to the foreground,
+                // then poll at a conservative one-minute interval while visible.
+                if (starLineRefreshing || securityCommandBusy || quickTelemetryCommandBusy) {
+                    delay(60_000L)
+                    continue
+                }
+                val selected = starLineDevice?.takeIf { it.id == deviceId }
+                if (selected == null) {
+                    delay(60_000L)
+                    continue
+                }
+                starLineRefreshing = true
+                try {
+                    val previous = starLineState
+                    val fresh = starLineApi.loadState(deviceId, forceFresh = true)
+                    if (starLineDevice?.id == deviceId) {
+                        historyEvents = historyStore.append(StarLineHistoryDiff.between(previous, fresh, sourceLabel = selected.name))
+                        starLineState = fresh
+                        processLocalVehicleFeatures(fresh)
+                        starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
+                        starLineError = null
+                        starLineRefreshMessage = "Состояние автоматически обновлено."
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    starLineError = failure.message ?: "Не удалось автоматически обновить состояние StarLine."
+                } finally {
+                    starLineRefreshing = false
+                }
+                delay(60_000L)
+            }
         }
     }
 
@@ -993,10 +1041,8 @@ private fun NovaDriveApp() {
                 RootTab.CAR -> HomeScreen(
                     onConnections = { selectedTab = RootTab.PROFILE },
                     onControl = { selectedTab = RootTab.CONTROL },
-                    onRefresh = { refreshStarLine() },
                     refreshing = starLineRefreshing,
                     starLineConnected = starLineDevice != null,
-                    starLineOnline = starLineState?.isOnline,
                     starLineState = starLineState,
                     starLineError = starLineError
                 )
@@ -1433,10 +1479,8 @@ private fun AppTopBar(onNotifications: () -> Unit, onSettings: () -> Unit) {
 private fun HomeScreen(
     onConnections: () -> Unit,
     onControl: () -> Unit,
-    onRefresh: () -> Unit,
     refreshing: Boolean,
     starLineConnected: Boolean,
-    starLineOnline: Boolean?,
     starLineState: StarLineState?,
     starLineError: String?
 ) {
@@ -1457,51 +1501,36 @@ private fun HomeScreen(
             VehicleHeroCard(
                 onConnections = onConnections,
                 starLineConnected = starLineConnected,
-                starLineOnline = starLineOnline,
                 state = starLineState
             )
         }
         item {
-            ConnectionPill(
-                label = "STARLINE A97",
-                value = when {
-                    !starLineConnected -> "НЕ ПОДКЛЮЧЕНО"
-                    starLineOnline == true -> "УСТРОЙСТВО НА СВЯЗИ"
-                    starLineOnline == false -> "НЕТ СВЯЗИ С УСТРОЙСТВОМ"
-                    starLineState?.updatedAtEpochSeconds != null -> "ДАННЫЕ ПОЛУЧЕНЫ"
-                    else -> "ОЖИДАЕТСЯ СОСТОЯНИЕ"
-                },
-                accent = if (starLineConnected && starLineOnline != false) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     SectionHeader(
                         "СОСТОЯНИЕ АВТОМОБИЛЯ",
                         if (starLineState != null) "Данные автомобиля от StarLine" else "Подключи StarLine, чтобы увидеть данные автомобиля"
                     )
                     updatedAtLabel?.let {
-                        Text("Обновлено: $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text("Последнее обновление: $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
+                    Text(
+                        when {
+                            refreshing -> "Обновляем телеметрию…"
+                            !starLineConnected -> "Автоматическое обновление начнётся после подключения"
+                            starLineState == null -> "Ожидаем первый ответ от StarLine"
+                            !starLineError.isNullOrBlank() -> "Не удалось обновить · повторим автоматически"
+                            else -> "Автообновление каждые 60 секунд, пока приложение открыто"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp
+                    )
                     if (starLineState?.isCachedResponse == true) {
-                        Text("Показано последнее полученное состояние", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        Text("Показано последнее сохранённое состояние", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                 }
-                OutlinedButton(
-                    onClick = onRefresh,
-                    enabled = !refreshing && starLineConnected,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (refreshing) {
-                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(15.dp))
-                    }
-                    Spacer(Modifier.width(5.dp))
-                    Text("Обновить", fontSize = 11.sp)
+                if (refreshing) {
+                    androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
             }
         }
@@ -1628,56 +1657,90 @@ private fun HomeScreen(
 private fun VehicleHeroCard(
     onConnections: () -> Unit,
     starLineConnected: Boolean,
-    starLineOnline: Boolean?,
     state: StarLineState?
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF1E3545), Color(0xFF14232F), Color(0xFF101923))))
-            .padding(20.dp)
+            .padding(horizontal = 18.dp, vertical = 17.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("МОЙ АВТОМОБИЛЬ", color = Color(0xFFB2C7D2), fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(10.dp))
-                Text("TENET T7", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
-                Text("Единый центр управления", color = Color(0xFFB2C7D2), fontSize = 12.sp)
-                Spacer(Modifier.height(13.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (starLineConnected && starLineOnline != false) Color(0xFF72E6C2) else Color(0xFFFFC56B)))
-                    Spacer(Modifier.width(7.dp))
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(
+                "МОЙ АВТОМОБИЛЬ",
+                color = Color(0xFFB2C7D2),
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
                     Text(
-                        when {
-                            !starLineConnected -> "Подключи StarLine A97"
-                            starLineOnline == true -> "StarLine на связи"
-                            starLineOnline == false -> "StarLine не на связи"
-                            state?.updatedAtEpochSeconds != null -> "Данные автомобиля получены"
-                            else -> "Ожидается состояние автомобиля"
-                        },
-                        color = Color(0xFFE0EAF0), fontSize = 10.sp
+                        "TENET T7",
+                        color = Color.White,
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.4.sp,
+                        maxLines = 1
+                    )
+                    Text(
+                        "Кроссовер",
+                        color = Color(0xFFB2C7D2),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1
                     )
                 }
-                Spacer(Modifier.height(13.dp))
+                TenetT7Visualization(
+                    driverDoorOpen = state?.driverDoorOpen,
+                    passengerDoorOpen = state?.frontPassengerDoorOpen,
+                    rearLeftDoorOpen = state?.rearLeftDoorOpen,
+                    rearRightDoorOpen = state?.rearRightDoorOpen,
+                    hoodOpen = state?.hoodOpen,
+                    trunkOpen = state?.trunkOpen,
+                    anyDoorOpen = state?.anyDoorOpen,
+                    armed = state?.isArmed,
+                    alarmTriggered = state?.alarmTriggered,
+                    modifier = Modifier.padding(start = 5.dp)
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(7.dp).clip(CircleShape).background(
+                        if (state != null) Color(0xFF72E6C2) else Color(0xFFFFC56B)
+                    )
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    when {
+                        state?.alarmTriggered == true -> "StarLine сообщает о тревоге"
+                        state != null -> "Данные от StarLine получены"
+                        starLineConnected -> "Ожидаем данные StarLine"
+                        else -> "Подключи источник данных"
+                    },
+                    modifier = Modifier.weight(1f),
+                    color = Color(0xFFE0EAF0),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.width(6.dp))
                 OutlinedButton(
                     onClick = onConnections,
                     shape = RoundedCornerShape(13.dp),
                     border = BorderStroke(1.dp, Color(0xFF74E7C3)),
-                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
                 ) {
                     Text("Подключения", color = Color(0xFFBDF5E4), fontSize = 11.sp)
                     Spacer(Modifier.width(5.dp))
                     Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFFBDF5E4), modifier = Modifier.size(15.dp))
                 }
             }
-            TenetT7Visualization(
-                driverDoorOpen = state?.driverDoorOpen,
-                passengerDoorOpen = state?.frontPassengerDoorOpen,
-                rearLeftDoorOpen = state?.rearLeftDoorOpen,
-                rearRightDoorOpen = state?.rearRightDoorOpen,
-                hoodOpen = state?.hoodOpen,
-                trunkOpen = state?.trunkOpen,
-                modifier = Modifier.padding(start = 4.dp)
-            )
         }
     }
 }
@@ -1698,22 +1761,6 @@ private fun ManagementBanner(onClick: () -> Unit) {
                 Text("Охрана и функции StarLine A97", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
-private fun ConnectionPill(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface).padding(horizontal = 11.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
-        Spacer(Modifier.width(7.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.6.sp)
-            Text(value, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1878,9 +1925,7 @@ private fun StarLineControlScreen(
     val startAvailable = StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
     val stopAvailable = StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
     val startBlockReason = state?.let(StarLineCommandSafety::startBlockReason)
-        ?: "Сначала обнови состояние автомобиля."
     val stopBlockReason = state?.let(StarLineCommandSafety::stopBlockReason)
-        ?: "Сначала обнови состояние автомобиля."
     val smartComfortIds = if (device?.isShared == true) emptySet() else smartComfortOptions.map { it.id }.toSet()
     val heaterOptionIds = setOf("eng_steering_wheel_heater", "eng_seat_heater", "eng_window_mirror_heater")
     var showActionCatalog by rememberSaveable(device?.id) { mutableStateOf(false) }
@@ -2110,12 +2155,13 @@ private fun StarLineControlScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("ПРОВЕРКА ПЕРЕД ЗАПУСКОМ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            ReadinessLine("Связь с блоком", state?.isOnline, unknownLabel = "API ответил; поле online не предусмотрено")
+                            ReadinessLine("Ответ блока A97", state?.isOnline, unknownLabel = "API ответил; отдельное поле online не предусмотрено")
                             ReadinessLine("Автомобиль стоит", state?.isMoving?.not(), unknownLabel = "Нет свежего признака движения")
                             ReadinessLine("Двери закрыты", state?.anyDoorOpen?.not(), unknownLabel = "Состояние дверей не передано")
                             ReadinessLine("Капот закрыт", state?.hoodOpen?.not(), unknownLabel = "Состояние капота не передано")
                             ReadinessLine("Багажник закрыт", state?.trunkOpen?.not(), unknownLabel = "Состояние багажника не передано")
                             ReadinessLine("Двигатель остановлен", state?.engineRunning?.not(), unknownLabel = "Состояние двигателя не передано")
+                            ReadinessLine("Дистанционный запуск выключен", state?.remoteStartActive?.not(), unknownLabel = "Флаг дистанционного запуска не передан")
                             if (state?.isOnline == null) {
                                 Text(
                                     "В схеме API этого A97 отдельное поле online не предусмотрено. Перед отправкой NovaDrive заново считывает состояние; явный offline блокирует команду.",
@@ -2129,7 +2175,7 @@ private fun StarLineControlScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onCommand(StarLineCommand.START_ENGINE) },
-                                enabled = !commandBusy && state != null && startAvailable && startBlockReason == null,
+                                enabled = !commandBusy && !controlsLoading && device?.isShared != true && state != null && startAvailable && startBlockReason == null,
                                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                 contentPadding = PaddingValues(vertical = 12.dp)
                             ) {
@@ -2139,7 +2185,7 @@ private fun StarLineControlScreen(
                             }
                             OutlinedButton(
                                 onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
-                                enabled = !commandBusy && state != null && stopAvailable && stopBlockReason == null,
+                                enabled = !commandBusy && !controlsLoading && device?.isShared != true && state != null && stopAvailable && stopBlockReason == null,
                                 modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                 contentPadding = PaddingValues(vertical = 12.dp)
                             ) {
@@ -2161,10 +2207,23 @@ private fun StarLineControlScreen(
                             }
                             Text("Команда ign_start_nn обнаружена в каталоге этого A97. Официальное приложение StarLine 2 предлагает 5–60 минут.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 14.sp)
                         }
-                        if (!startAvailable) Text("A97 не объявил ни отдельную команду ign_start, ни универсальное управление двигателем ign.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                        else if (startBlockReason != null) Text(startBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                        if (!stopAvailable) Text("A97 не объявил ни отдельную команду ign_stop, ни универсальное управление двигателем ign.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                        else if (stopBlockReason != null) Text(stopBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                        when {
+                            device == null -> Text("Выбери устройство StarLine A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            device.isShared -> Text("Устройство предоставлено в общий доступ; команды записи отключены.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            commandBusy -> Text("Выполняется предыдущая команда StarLine. Кнопки временно заблокированы до ответа API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 15.sp)
+                            controlsLoading -> Text("Загружаем каталог команд A97…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            !startAvailable -> Text("Запуск отключён: каталог A97 не подтвердил ign_start или capability ign. Объявленные aliases: ${advertisedKeys.filter { it.startsWith("ign") }.sorted().joinToString().ifBlank { "нет" }}.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            state == null -> Text("Нет свежего состояния A97. Автоматически повторим запрос; команда пока недоступна.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            startBlockReason != null -> Text(startBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            else -> Text("Запуск разрешён. Перед отправкой NovaDrive ещё раз проверит состояние A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, lineHeight = 15.sp)
+                        }
+                        when {
+                            device?.isShared == true -> Unit
+                            commandBusy || controlsLoading -> Unit
+                            !stopAvailable -> Text("Остановка отключена: каталог A97 не подтвердил ign_stop или capability ign.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            state == null -> Text("Для остановки требуется свежее состояние A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                            stopBlockReason != null -> Text(stopBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                        }
                         if (has("ign") && (!has("ign_start") || !has("ign_stop"))) {
                             Text("Каталог A97 объявил ign как capability управления двигателем. Для дистанционного действия NovaDrive отправляет отдельные команды ign_start и ign_stop; запрос ign=1/0 не используется.", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 14.sp)
                         }

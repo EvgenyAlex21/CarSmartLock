@@ -20,7 +20,7 @@ checks = {
     "StarLine setup no longer exposes raw A97 dump or schema export": all(x not in setup for x in ("position.s", "battery_wt", "dataStatusCode", "lastSanitizedResponseSchema", "Скопировать безопасную структуру ответа", "Проверить доступные возможности")),
     "StarLine connection dialog keeps concise vehicle status": "StateLine(\"Охрана\"" in setup and "StateLine(\"Двигатель\"" in setup,
     "map uses shared tile-rendering component": "OsmTileMapView(" in map_view,
-    "map handles tile-server failures": "OsmTileMapView(" in map_view,
+    "map uses native OSMdroid tile provider and no WebView blank canvas": "TileSourceFactory.MAPNIK" in (root / "app/src/main/java/com/novadrive/ui/OsmTileMapView.kt").read_text() and "android.webkit.WebView" not in (root / "app/src/main/java/com/novadrive/ui/OsmTileMapView.kt").read_text(),
 }
 for label, ok in checks.items():
     if not ok:

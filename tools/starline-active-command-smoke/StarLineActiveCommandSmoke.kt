@@ -78,7 +78,7 @@ fun main() {
     val remoteStarted = safe.copy(engineRunning = true, remoteStartActive = true, isArmed = true)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted) == null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true)) != null)
-    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isOnline = null)) != null)
+    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isOnline = null)) == null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
     println("STARLINE_ACTIVE_COMMAND_PROTOCOL_AND_SAFETY_OK")

@@ -14,7 +14,10 @@ object StarLineCommandSafety {
     }
 
     fun stopBlockReason(state: StarLineState): String? = when {
-        state.isOnline != true -> "Остановка заблокирована: для безопасной остановки требуется подтверждённая связь с A97."
+        // A97 payloads used by this project often omit `online`. A successful
+        // forced state read is the connectivity proof; only explicit offline
+        // should block a command on this hardware profile.
+        state.isOnline == false -> "Остановка заблокирована: StarLine сообщил, что блок не в сети."
         state.isMoving != false -> "Остановка заблокирована: нет подтверждения, что автомобиль стоит."
         state.engineRunning != true -> "Остановка заблокирована: работа двигателя не подтверждена."
         state.remoteStartActive != true ->

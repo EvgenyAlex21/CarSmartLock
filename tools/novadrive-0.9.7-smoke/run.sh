@@ -12,14 +12,14 @@ mapview=(root/'app/src/main/java/com/novadrive/ui/OsmTileMapView.kt').read_text(
 checks={
  'debounce is scoped to device and command': 'lastCommandAttemptsByKey' in api and '"$deviceId:${command.name}"' in api,
  'GPS and SIM confirmation is shortened': 'StarLineCommand.UPDATE_POSITION' in api and ')) 1 else COMMAND_CONFIRMATION_ATTEMPTS' in api,
- 'GPS/SIM busy flag does not disable engine actions': 'quickTelemetryCommandBusy' in main and 'quickTelemetryBusy = quickTelemetryCommandBusy' in main and 'enabled = !commandBusy && state != null && startAvailable' in main,
+ 'GPS/SIM busy flag does not disable engine actions': 'quickTelemetryCommandBusy' in main and 'quickTelemetryBusy = quickTelemetryCommandBusy' in main and 'enabled = !commandBusy && !controlsLoading && device?.isShared != true && state != null && startAvailable' in main,
  'Smart Comfort read-before-write sends only changed entries': 'val changed = options.filter' in api and 'changed.forEach { option ->' in api,
  'Smart Comfort read-back checks changed options': 'val mismatches = changed.filter' in api,
  'heater labels are localized': all(x in api for x in ('eng_seat_heater','eng_seat_cooler','eng_steering_wheel_heater','eng_window_mirror_heater')),
  'comfort editor supports all API-returned options': 'items(draft, key = { it.id })' in comfort,
  'control page opens Smart Comfort settings': 'onOpenSmartComfort' in main and 'Подогревы и климат' in main,
- 'OSM map renders raster tiles without external Leaflet CDN': 'tile.openstreetmap.org' in mapview and 'unpkg.com' not in mapview and 'fitRoute();drawTiles();' in mapview,
- 'initial map size is assigned before fitting route': 'width=map.clientWidth;height=map.clientHeight;fitRoute();drawTiles();' in mapview,
+ 'OSM map renders raster tiles without external Leaflet CDN': 'TileSourceFactory.MAPNIK' in mapview and 'org.osmdroid.views.MapView' in mapview and 'onRelease' in mapview and 'Configuration.getInstance()' in mapview,
+ 'OSMdroid map uses a versioned app User-Agent': 'configuration.userAgentValue = configuration.normalizedUserAgent' in mapview and 'osmdroidBasePath = cacheRoot' in mapview and 'osmdroidTileCache = tileCache' in mapview,
  'anti-hijack does not use a bare toggle': '"hijack" -> false' in main,
 }
 for label,ok in checks.items():
