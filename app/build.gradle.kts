@@ -11,8 +11,8 @@ android {
         applicationId = "com.novadrive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 56
-        versionName = "0.9.25"
+        versionCode = 57
+        versionName = "0.9.26"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -242,6 +242,13 @@ private fun NovaDriveApp() {
     var manageLock by remember { mutableStateOf(false) }
     var managePinVerified by remember { mutableStateOf(false) }
     var recoveryMessage by remember { mutableStateOf<String?>(null) }
+    val biometricAvailable = remember(activity) {
+        activity?.let { host ->
+            host.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) &&
+                BiometricManager.from(host).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) ==
+                BiometricManager.BIOMETRIC_SUCCESS
+        } ?: false
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner, configured) {
@@ -262,10 +269,10 @@ private fun NovaDriveApp() {
             return
         }
         if (!deviceCredentialOnly) {
+            val hasFingerprint = host.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
             val availability = BiometricManager.from(host).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            if (availability != BiometricManager.BIOMETRIC_SUCCESS) {
-                recoveryMessage = "На телефоне нет доступного отпечатка или биометрия не настроена. Можно войти по PIN-коду."
-                Toast.makeText(host, recoveryMessage, Toast.LENGTH_LONG).show()
+            if (!hasFingerprint || availability != BiometricManager.BIOMETRIC_SUCCESS) {
+                recoveryMessage = "Отпечаток пальца недоступен. Войди по PIN-коду."
                 return
             }
         }
@@ -279,9 +286,18 @@ private fun NovaDriveApp() {
                 }
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     recoveryMessage = if (deviceCredentialOnly) {
-                        "Сброс PIN не выполнен. Подтверди блокировку телефона или используй PIN приложения."
-                    } else null
-                    if (recoveryMessage != null) Toast.makeText(host, recoveryMessage, Toast.LENGTH_LONG).show()
+                        "Не удалось подтвердить владельца телефона. PIN не сброшен; можно повторить проверку или войти по PIN NovaDrive."
+                    } else {
+                        "Отпечаток не подтверждён. Введи PIN-код для входа."
+                    }
+                }
+
+                override fun onAuthenticationFailed() {
+                    recoveryMessage = if (deviceCredentialOnly) {
+                        "Отпечаток не распознан. Попробуй ещё раз."
+                    } else {
+                        "Отпечаток не распознан. Попробуй ещё раз или введи PIN-код."
+                    }
                 }
             }
         )
@@ -303,8 +319,11 @@ private fun NovaDriveApp() {
         }
         runCatching { prompt.authenticate(builder.build()) }
             .onFailure {
-                recoveryMessage = "Системная проверка недоступна. Используй PIN-код приложения."
-                Toast.makeText(host, recoveryMessage, Toast.LENGTH_LONG).show()
+                recoveryMessage = if (deviceCredentialOnly) {
+                    "Системная проверка недоступна. PIN не сброшен."
+                } else {
+                    "Биометрия недоступна. Введи PIN-код."
+                }
             }
     }
 
@@ -312,6 +331,7 @@ private fun NovaDriveApp() {
         AppLockScreen(
             mode = AppLockMode.SETUP,
             biometricEnabled = false,
+            biometricAvailable = biometricAvailable,
             message = recoveryMessage,
             onPinAccepted = { pin ->
                 lockManager.configurePin(pin)
@@ -334,6 +354,7 @@ private fun NovaDriveApp() {
         AppLockScreen(
             mode = AppLockMode.UNLOCK,
             biometricEnabled = biometricEnabled,
+            biometricAvailable = biometricAvailable,
             message = recoveryMessage,
             onPinAccepted = { pin ->
                 if (System.currentTimeMillis() < lockManager.lockoutUntilMillis) {
@@ -384,6 +405,7 @@ private fun NovaDriveApp() {
                 AppLockScreen(
                     mode = AppLockMode.MANAGE,
                     biometricEnabled = biometricEnabled,
+                    biometricAvailable = biometricAvailable,
                     message = recoveryMessage,
                     onPinAccepted = { pin ->
                         if (!managePinVerified) {
@@ -426,6 +448,7 @@ private fun NovaDriveApp() {
 private fun AppLockScreen(
     mode: AppLockMode,
     biometricEnabled: Boolean,
+    biometricAvailable: Boolean,
     message: String?,
     onPinAccepted: (String) -> Unit,
     onBiometric: () -> Unit,
@@ -438,59 +461,252 @@ private fun AppLockScreen(
     var pin by remember(mode) { mutableStateOf("") }
     var step by rememberSaveable(mode) { mutableStateOf(0) }
     var localError by remember(mode) { mutableStateOf<String?>(null) }
+    var biometricPromptStarted by remember(mode) { mutableStateOf(false) }
+
     LaunchedEffect(message, mode) {
         if (mode == AppLockMode.MANAGE && message?.startsWith("Текущий PIN подтверждён") == true) step = 1
     }
+
+    // When fingerprint login is enabled, offer it immediately on entering the lock screen.
+    // PIN remains visible and available as the fallback after cancellation or failed recognition.
+    LaunchedEffect(mode, biometricEnabled, biometricAvailable) {
+        if (mode == AppLockMode.UNLOCK && biometricEnabled && biometricAvailable && !biometricPromptStarted) {
+            biometricPromptStarted = true
+            onBiometric()
+        }
+    }
+
+    // Verify the six-digit code as soon as the user finishes entering it.
+    // The effect key prevents repeated verification during unrelated recompositions.
+    LaunchedEffect(pin, mode, step) {
+        if (pin.length == 6 && (mode == AppLockMode.UNLOCK || (mode == AppLockMode.MANAGE && step == 0))) {
+            onPinAccepted(pin)
+        }
+    }
+
     val title = when (mode) {
         AppLockMode.SETUP -> "Защита NovaDrive"
         AppLockMode.UNLOCK -> "Добро пожаловать"
         AppLockMode.MANAGE -> "Защита приложения"
     }
+    val subtitle = when (mode) {
+        AppLockMode.SETUP -> "Создай PIN-код из 6 цифр. Он будет нужен только при входе в NovaDrive."
+        AppLockMode.UNLOCK -> "Введи PIN-код для входа в приложение."
+        AppLockMode.MANAGE -> if (step == 0) "Подтверди текущий PIN-код." else "Создай новый PIN-код и повтори его."
+    }
     androidx.activity.compose.BackHandler(enabled = mode != AppLockMode.UNLOCK) { onCancel?.invoke() }
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+
+    fun lengthHint(value: String, label: String): String = when {
+        value.isEmpty() -> "$label: введи 6 цифр"
+        value.length < 6 -> "$label: осталось ${6 - value.length} цифр"
+        else -> "$label: формат верный"
+    }
+    val setupRepeatStatus = when {
+        secondPin.isEmpty() -> "Повтори PIN-код из 6 цифр"
+        secondPin.length < 6 -> "Повтор: осталось ${6 - secondPin.length} цифр"
+        firstPin == secondPin -> "PIN-коды совпадают"
+        else -> "PIN-коды не совпадают"
+    }
+    val pinStatus = when {
+        pin.length < 6 -> lengthHint(pin, "PIN-код")
+        message?.contains("Неверный PIN") == true -> "Код не подошёл. Исправь PIN-код и повтори ввод."
+        message?.contains("заблокирован") == true || message?.contains("Подожди") == true -> "Вход временно ограничен."
+        else -> "PIN-код введён."
+    }
+
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
-                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    when (mode) {
-                        AppLockMode.SETUP -> "Создай PIN-код из 6 цифр. Он будет нужен только при входе в NovaDrive."
-                        AppLockMode.UNLOCK -> "Введи PIN-код для входа в приложение."
-                        AppLockMode.MANAGE -> "Для изменения защиты сначала подтверди текущий PIN. Затем можно задать новый."
-                    },
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    title,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
                 )
+                Text(
+                    subtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 if (mode == AppLockMode.SETUP) {
-                    OutlinedTextField(value = firstPin, onValueChange = { firstPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Новый PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = secondPin, onValueChange = { secondPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Повтори PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                    Button(onClick = {
-                        when {
-                            firstPin.length != 6 -> localError = "PIN должен содержать 6 цифр."
-                            firstPin != secondPin -> localError = "PIN-коды не совпадают."
-                            else -> onPinAccepted(firstPin)
-                        }
-                    }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = firstPin.length == 6 && secondPin.length == 6) { Text("Сохранить PIN") }
-                    Text("Отпечаток пальца — по желанию", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = onBiometric, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Включить отпечаток") }
+                    // Put the fingerprint action first; when unsupported, show it disabled.
+                    OutlinedButton(
+                        onClick = onBiometric,
+                        enabled = biometricAvailable,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (biometricAvailable) "Включить отпечаток" else "Отпечаток недоступен на этом устройстве")
+                    }
+                    OutlinedTextField(
+                        value = firstPin,
+                        onValueChange = { firstPin = it.filter(Char::isDigit).take(6); localError = null },
+                        label = { Text("Новый PIN-код") }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        lengthHint(firstPin, "PIN-код"),
+                        fontSize = 11.sp,
+                        color = if (firstPin.length == 6) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = secondPin,
+                        onValueChange = { secondPin = it.filter(Char::isDigit).take(6); localError = null },
+                        label = { Text("Повтори PIN-код") }, singleLine = true,
+                        isError = secondPin.length == 6 && firstPin != secondPin,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        setupRepeatStatus,
+                        fontSize = 11.sp,
+                        color = when {
+                            secondPin.length == 6 && firstPin == secondPin -> MaterialTheme.colorScheme.primary
+                            secondPin.length == 6 -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            when {
+                                firstPin.length != 6 -> localError = "PIN-код должен содержать ровно 6 цифр."
+                                secondPin.length != 6 -> localError = "Повтори все 6 цифр PIN-кода."
+                                firstPin != secondPin -> localError = "PIN-коды не совпадают. Проверь повтор ввода."
+                                else -> onPinAccepted(firstPin)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        enabled = firstPin.length == 6 && secondPin.length == 6 && firstPin == secondPin
+                    ) { Text("Сохранить PIN") }
                 } else if (mode == AppLockMode.UNLOCK) {
-                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                    Button(onClick = { if (pin.length == 6) onPinAccepted(pin) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = pin.length == 6) { Text("Войти") }
-                    if (biometricEnabled) OutlinedButton(onClick = onBiometric, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Войти по отпечатку") }
-                    if (onRecover != null) TextButton(onClick = onRecover) { Text("Забыл PIN-код") }
+                    if (biometricEnabled && biometricAvailable) {
+                        OutlinedButton(
+                            onClick = onBiometric,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) { Text("Повторить вход по отпечатку") }
+                    }
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null },
+                        label = { Text("PIN-код") }, singleLine = true,
+                        isError = (localError ?: message)?.contains("Неверный PIN") == true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        if (pin.length == 6) pinStatus else lengthHint(pin, "PIN-код"),
+                        fontSize = 11.sp,
+                        color = if (pin.length == 6) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (onRecover != null) {
+                        TextButton(onClick = onRecover) { Text("Забыл PIN-код") }
+                    }
                 } else {
                     if (step == 0) {
-                        OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Текущий PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                        Button(onClick = { if (pin.length == 6) onPinAccepted(pin) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = pin.length == 6) { Text("Подтвердить PIN") }
+                        OutlinedTextField(
+                            value = pin,
+                            onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null },
+                            label = { Text("Текущий PIN-код") }, singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            lengthHint(pin, "Текущий PIN"), fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     } else {
-                        OutlinedTextField(value = firstPin, onValueChange = { firstPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Новый PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = secondPin, onValueChange = { secondPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Повтори новый PIN") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                        Button(onClick = { if (firstPin.length == 6 && firstPin == secondPin) onPinAccepted(firstPin) else localError = "Проверь PIN и повтор ввода." }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Сохранить новый PIN") }
+                        OutlinedTextField(
+                            value = firstPin,
+                            onValueChange = { firstPin = it.filter(Char::isDigit).take(6); localError = null },
+                            label = { Text("Новый PIN-код") }, singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            lengthHint(firstPin, "Новый PIN"), fontSize = 11.sp,
+                            color = if (firstPin.length == 6) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = secondPin,
+                            onValueChange = { secondPin = it.filter(Char::isDigit).take(6); localError = null },
+                            label = { Text("Повтори новый PIN") }, singleLine = true,
+                            isError = secondPin.length == 6 && firstPin != secondPin,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            setupRepeatStatus, fontSize = 11.sp,
+                            color = when {
+                                secondPin.length == 6 && firstPin == secondPin -> MaterialTheme.colorScheme.primary
+                                secondPin.length == 6 -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                when {
+                                    firstPin.length != 6 -> localError = "Новый PIN должен содержать 6 цифр."
+                                    secondPin.length != 6 -> localError = "Повтори новый PIN полностью."
+                                    firstPin != secondPin -> localError = "Новые PIN-коды не совпадают."
+                                    else -> onPinAccepted(firstPin)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            enabled = firstPin.length == 6 && secondPin.length == 6 && firstPin == secondPin
+                        ) { Text("Сохранить новый PIN") }
                     }
                     if (biometricEnabled && step > 0) TextButton(onClick = onDisableBiometric) { Text("Отключить отпечаток") }
                 }
-                (localError ?: message)?.let {
-                    val isInfo = it.startsWith("Текущий PIN подтверждён")
-                    Text(it, color = if (isInfo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
+
+                val visibleMessage = localError ?: message
+                visibleMessage?.let { text ->
+                    val isInfo = text.startsWith("Текущий PIN подтверждён") ||
+                        text.startsWith("PIN сброшен") ||
+                        text.startsWith("Отпечаток включён")
+                    Text(
+                        text,
+                        color = if (isInfo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        fontSize = 11.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 if (onCancel != null) TextButton(onClick = onCancel) { Text("Отмена") }
             }

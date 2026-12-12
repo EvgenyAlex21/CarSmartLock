@@ -1,6 +1,17 @@
 # NovaDrive — единое приложение TENET + StarLine
 
-Текущая исходная версия проекта — **0.9.24** (Kotlin + Jetpack Compose, `versionCode=55`). NovaDrive объединяет модель автомобиля и раздельные провайдеры TENET/StarLine. Для выбранного StarLine A97 реализованы чтение телеметрии, набор команд по capability, история, настройки доступных полей и инструменты автомобиля. TENET account login отделён от IOV-сессии; команды TENET IOV остаются выключенными до разрешённого SDK/API и собственной IOV-сессии.
+Текущая исходная версия проекта — **0.9.26** (Kotlin + Jetpack Compose, `versionCode=57`). NovaDrive объединяет модель автомобиля и раздельные провайдеры TENET/StarLine. Для выбранного StarLine A97 реализованы чтение телеметрии, набор команд по capability, история, настройки доступных полей и инструменты автомобиля. TENET account login отделён от IOV-сессии; команды TENET IOV остаются выключенными до разрешённого SDK/API и собственной IOV-сессии.
+
+## 0.9.26 — PIN validation and fingerprint-first sign-in
+
+- PIN creation/repeat and reset show live six-digit status and match feedback; save is allowed only for a complete matching pair.
+- Fingerprint enable action is above PIN entry and disabled when fingerprint hardware or an enrolled biometric is unavailable. The extra "по желанию" hint was removed.
+- When biometric unlock is enabled, Android biometric prompt opens first. A failed/cancelled biometric leaves PIN entry available and shows a centered fallback message.
+- Six-digit PIN entry is verified as soon as the sixth digit is entered. Wrong PIN and temporary lockout messages are centered and the input status updates while editing.
+- Reset success is centered; reset still requires Android device-owner verification and does not touch StarLine credentials/sessions.
+- Version: `0.9.26`, `versionCode=57`.
+
+Подробности: `docs/RELEASE_NOTES_0.9.26.md`.
 
 ## 0.9.23 — компактный статус двигателя и исправление маршрутов
 
