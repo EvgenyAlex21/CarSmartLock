@@ -16,7 +16,7 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
     val failedAttempts: Int get() = prefs.getInt(KEY_FAILED_ATTEMPTS, 0)
 
     fun configurePin(pin: String) {
-        require(pin.matches(Regex("\\d{6}"))) { "PIN must contain six digits" }
+        require(AppPinPolicy.isValid(pin)) { AppPinPolicy.validationError(pin) ?: "Invalid PIN" }
         val salt = ByteArray(16).also(SecureRandom()::nextBytes)
         vault.put(KEY_SALT, android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
         vault.put(KEY_HASH, android.util.Base64.encodeToString(derive(pin, salt), android.util.Base64.NO_WRAP))
