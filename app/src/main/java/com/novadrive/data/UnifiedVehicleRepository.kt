@@ -1,29 +1,29 @@
 package com.novadrive.data
 
 import com.novadrive.data.model.ConnectionInfo
+import com.novadrive.data.model.ConnectionStatus
 import com.novadrive.data.model.UnifiedVehicleState
 import com.novadrive.data.model.VehicleSnapshot
 import com.novadrive.data.source.VehicleConnector
 import com.novadrive.domain.VehicleAggregator
 import java.time.Instant
 
-/** Combines independent provider snapshots without erasing their provenance. */
+/** Combines independent provider snapshots while preserving source and failures. */
 class UnifiedVehicleRepository(
     private val tenet: VehicleConnector,
     private val starLine: VehicleConnector,
     private val aggregator: VehicleAggregator = VehicleAggregator()
 ) {
     suspend fun refresh(): UnifiedVehicleState {
-        val tenetSnapshot = runCatching { tenet.refresh() }.getOrNull() ?: VehicleSnapshot()
-        val starLineSnapshot = if (starLine.isReady) {
-            runCatching { starLine.refresh() }.getOrNull() ?: VehicleSnapshot()
-        } else {
-            VehicleSnapshot()
-        }
-
-        val latest = maxOfOrNull(
-            listOfNotNull(tenetSnapshot.updatedAt, starLineSnapshot.updatedAt)
+        val tenetResult = refreshSafely(tenet)
+        val starLineResult = if (starLine.isReady) refreshSafely(starLine) else ProviderResult(
+            snapshot = VehicleSnapshot(),
+            connection = starLine.connectionInfo
         )
+
+        val tenetSnapshot = tenetResult.snapshot
+        val starLineSnapshot = starLineResult.snapshot
+        val latest = listOfNotNull(tenetSnapshot.updatedAt, starLineSnapshot.updatedAt).maxOrNull()
         val tireKeys = tenetSnapshot.tires.keys + starLineSnapshot.tires.keys
         val combinedTires = tireKeys.mapNotNull { key ->
             aggregator.newest(tenetSnapshot.tires[key], starLineSnapshot.tires[key])?.let { key to it }
@@ -37,14 +37,8 @@ class UnifiedVehicleRepository(
             mileageKm = aggregator.newest(tenetSnapshot.mileageKm, starLineSnapshot.mileageKm),
             fuelPercent = aggregator.newest(tenetSnapshot.fuelPercent, starLineSnapshot.fuelPercent),
             rangeKm = aggregator.newest(tenetSnapshot.rangeKm, starLineSnapshot.rangeKm),
-            cabinTemperatureCelsius = aggregator.newest(
-                tenetSnapshot.cabinTemperatureCelsius,
-                starLineSnapshot.cabinTemperatureCelsius
-            ),
-            engineTemperatureCelsius = aggregator.newest(
-                tenetSnapshot.engineTemperatureCelsius,
-                starLineSnapshot.engineTemperatureCelsius
-            ),
+            cabinTemperatureCelsius = aggregator.newest(tenetSnapshot.cabinTemperatureCelsius, starLineSnapshot.cabinTemperatureCelsius),
+            engineTemperatureCelsius = aggregator.newest(tenetSnapshot.engineTemperatureCelsius, starLineSnapshot.engineTemperatureCelsius),
             batteryVoltage = aggregator.newest(tenetSnapshot.batteryVoltage, starLineSnapshot.batteryVoltage),
             latitude = aggregator.newest(tenetSnapshot.latitude, starLineSnapshot.latitude),
             longitude = aggregator.newest(tenetSnapshot.longitude, starLineSnapshot.longitude),
@@ -52,15 +46,43 @@ class UnifiedVehicleRepository(
             tires = combinedTires,
             securityArmed = aggregator.newest(tenetSnapshot.securityArmed, starLineSnapshot.securityArmed),
             alarmTriggered = aggregator.newest(tenetSnapshot.alarmTriggered, starLineSnapshot.alarmTriggered),
+            ignitionOn = aggregator.newest(tenetSnapshot.ignitionOn, starLineSnapshot.ignitionOn),
+            remoteStartActive = aggregator.newest(tenetSnapshot.remoteStartActive, starLineSnapshot.remoteStartActive),
+            anyDoorOpen = aggregator.newest(tenetSnapshot.anyDoorOpen, starLineSnapshot.anyDoorOpen),
+            hoodOpen = aggregator.newest(tenetSnapshot.hoodOpen, starLineSnapshot.hoodOpen),
+            trunkOpen = aggregator.newest(tenetSnapshot.trunkOpen, starLineSnapshot.trunkOpen),
+            handbrakeOn = aggregator.newest(tenetSnapshot.handbrakeOn, starLineSnapshot.handbrakeOn),
+            brakePedalPressed = aggregator.newest(tenetSnapshot.brakePedalPressed, starLineSnapshot.brakePedalPressed),
+            shockSensorBypassed = aggregator.newest(tenetSnapshot.shockSensorBypassed, starLineSnapshot.shockSensorBypassed),
+            tiltSensorBypassed = aggregator.newest(tenetSnapshot.tiltSensorBypassed, starLineSnapshot.tiltSensorBypassed),
+            gpsSatellites = aggregator.newest(tenetSnapshot.gpsSatellites, starLineSnapshot.gpsSatellites),
+            gsmSignalLevel = aggregator.newest(tenetSnapshot.gsmSignalLevel, starLineSnapshot.gsmSignalLevel),
             updatedAt = latest
         )
 
         return UnifiedVehicleState(
             snapshot = combined,
-            connections = listOf(tenet.connectionInfo, starLine.connectionInfo),
+            connections = listOf(tenetResult.connection, starLineResult.connection),
             isPreview = false
         )
     }
 
-    private fun maxOfOrNull(instants: List<Instant>): Instant? = instants.maxOrNull()
+    private suspend fun refreshSafely(connector: VehicleConnector): ProviderResult = try {
+        ProviderResult(connector.refresh(), connector.connectionInfo)
+    } catch (error: Exception) {
+        val base = connector.connectionInfo
+        ProviderResult(
+            snapshot = VehicleSnapshot(),
+            connection = base.copy(
+                status = if (base.status == ConnectionStatus.NOT_CONFIGURED) base.status else ConnectionStatus.ERROR,
+                detail = "Не удалось обновить данные",
+                lastError = error.message?.take(240) ?: error::class.java.simpleName
+            )
+        )
+    }
+
+    private data class ProviderResult(
+        val snapshot: VehicleSnapshot,
+        val connection: ConnectionInfo
+    )
 }

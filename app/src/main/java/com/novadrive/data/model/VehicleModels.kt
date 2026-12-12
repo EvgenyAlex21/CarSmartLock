@@ -12,6 +12,7 @@ enum class ConnectionStatus {
     NEEDS_APPROVAL,
     NEEDS_AUTHENTICATION,
     CONNECTING,
+    CONFIGURED,
     CONNECTED,
     OFFLINE,
     ERROR
@@ -22,7 +23,8 @@ data class ConnectionInfo(
     val status: ConnectionStatus,
     val displayName: String,
     val detail: String? = null,
-    val lastUpdated: Instant? = null
+    val lastUpdated: Instant? = null,
+    val lastError: String? = null
 )
 
 data class SourcedValue<T>(
@@ -65,7 +67,19 @@ data class VehicleSnapshot(
     val tires: Map<String, SourcedValue<TireState>> = emptyMap(),
     val securityArmed: SourcedValue<Boolean>? = null,
     val alarmTriggered: SourcedValue<Boolean>? = null,
-    val updatedAt: Instant? = null
+    val ignitionOn: SourcedValue<Boolean>? = null,
+    val remoteStartActive: SourcedValue<Boolean>? = null,
+    val anyDoorOpen: SourcedValue<Boolean>? = null,
+    val hoodOpen: SourcedValue<Boolean>? = null,
+    val trunkOpen: SourcedValue<Boolean>? = null,
+    val handbrakeOn: SourcedValue<Boolean>? = null,
+    val brakePedalPressed: SourcedValue<Boolean>? = null,
+    val shockSensorBypassed: SourcedValue<Boolean>? = null,
+    val tiltSensorBypassed: SourcedValue<Boolean>? = null,
+    val gpsSatellites: SourcedValue<Int>? = null,
+    val gsmSignalLevel: SourcedValue<Int>? = null,
+    val updatedAt: Instant? = null,
+    val lastError: String? = null
 )
 
 enum class VehicleCommand {
