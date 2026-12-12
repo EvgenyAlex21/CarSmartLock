@@ -1,4 +1,4 @@
-package com.novadrive.data.source.starline
+package com.carsmartlock.data.source.starline
 
 fun main() {
     check(StarLinePendingCommandGuard.evaluate(false, null, 0L, 10_000L, 120_000L) == PendingArmDecision.NONE)

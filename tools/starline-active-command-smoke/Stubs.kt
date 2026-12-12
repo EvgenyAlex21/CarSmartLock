@@ -1,4 +1,4 @@
-package com.novadrive.data.source.starline
+package com.carsmartlock.data.source.starline
 
 enum class StarLineCommand {
     ARM, DISARM, ARM_QUIET, DISARM_QUIET, START_ENGINE, STOP_ENGINE,

@@ -1,18 +1,18 @@
-import com.novadrive.data.model.ConnectionStatus
-import com.novadrive.data.model.VehicleCommand
-import com.novadrive.data.model.CommandExecution
-import com.novadrive.data.model.VehicleSource
-import com.novadrive.data.source.tenet.TenetCommandStage
-import com.novadrive.data.source.tenet.TenetConnector
-import com.novadrive.data.source.tenet.TenetIovFeatureCatalog
-import com.novadrive.data.source.tenet.TenetIovEvidence
-import com.novadrive.data.source.tenet.TenetIovVehicleState
-import com.novadrive.data.source.tenet.TenetSecret
-import com.novadrive.data.source.tenet.TenetIovSessionMaterial
-import com.novadrive.data.source.tenet.TenetIovAction
-import com.novadrive.data.source.tenet.IovWindowState
-import com.novadrive.data.source.tenet.TenetIovSdkPort
-import com.novadrive.data.source.tenet.TenetCommandResult
+import com.carsmartlock.data.model.ConnectionStatus
+import com.carsmartlock.data.model.VehicleCommand
+import com.carsmartlock.data.model.CommandExecution
+import com.carsmartlock.data.model.VehicleSource
+import com.carsmartlock.data.source.tenet.TenetCommandStage
+import com.carsmartlock.data.source.tenet.TenetConnector
+import com.carsmartlock.data.source.tenet.TenetIovFeatureCatalog
+import com.carsmartlock.data.source.tenet.TenetIovEvidence
+import com.carsmartlock.data.source.tenet.TenetIovVehicleState
+import com.carsmartlock.data.source.tenet.TenetSecret
+import com.carsmartlock.data.source.tenet.TenetIovSessionMaterial
+import com.carsmartlock.data.source.tenet.TenetIovAction
+import com.carsmartlock.data.source.tenet.IovWindowState
+import com.carsmartlock.data.source.tenet.TenetIovSdkPort
+import com.carsmartlock.data.source.tenet.TenetCommandResult
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
@@ -129,11 +129,11 @@ fun main() = runSuspend {
     check(!connector.isReady)
     check(connector.connectionInfo.status == ConnectionStatus.SDK_REQUIRED)
     val rejected = connector.execute(VehicleCommand.LOCK_DOORS)
-    check(rejected is com.novadrive.data.model.CommandExecution.Rejected)
-    check(rejected.source == com.novadrive.data.model.VehicleSource.TENET)
+    check(rejected is com.carsmartlock.data.model.CommandExecution.Rejected)
+    check(rejected.source == com.carsmartlock.data.model.VehicleSource.TENET)
 
     val trunkRejected = connector.execute(VehicleCommand.OPEN_TRUNK)
-    check(trunkRejected is com.novadrive.data.model.CommandExecution.Rejected)
+    check(trunkRejected is com.carsmartlock.data.model.CommandExecution.Rejected)
 
     // A terminal command is only confirmed after a fresh VehicleState read-back.
     val commandSdk = FakeTenetIovSdk().apply {

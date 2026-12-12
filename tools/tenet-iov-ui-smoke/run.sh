@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-python3 - "$ROOT/app/src/main/java/com/novadrive/MainActivity.kt" <<'PY'
+python3 - "$ROOT/app/src/main/java/com/carsmartlock/MainActivity.kt" <<'PY'
 from pathlib import Path
 import sys
 s = Path(sys.argv[1]).read_text()
@@ -21,5 +21,5 @@ for label, ok in checks.items():
     if not ok:
         raise SystemExit(f"FAILED: {label}")
     print(f"OK: {label}")
-print("NOVADRIVE_STARLINE_FIRST_UI_SMOKE_OK")
+print("CARSMARTLOCK_STARLINE_FIRST_UI_SMOKE_OK")
 PY

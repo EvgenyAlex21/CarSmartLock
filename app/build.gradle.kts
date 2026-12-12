@@ -4,16 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "com.novadrive"
+    namespace = "com.carsmartlock"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.novadrive"
+        applicationId = "com.carsmartlock"
         minSdk = 26
         targetSdk = 36
-        versionCode = 60
-        versionName = "0.9.29"
-
+        versionCode = 1
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -59,11 +58,11 @@ dependencies {
     constraints {
         implementation("androidx.core:core:1.17.0") {
             version { strictly("1.17.0") }
-            because("NovaDrive targets compileSdk 36; newer Core releases require newer compile SDK metadata")
+            because("CarSmartLock targets compileSdk 36; newer Core releases require newer compile SDK metadata")
         }
         implementation("androidx.core:core-ktx:1.17.0") {
             version { strictly("1.17.0") }
-            because("NovaDrive targets compileSdk 36; newer Core KTX releases require newer compile SDK metadata")
+            because("CarSmartLock targets compileSdk 36; newer Core KTX releases require newer compile SDK metadata")
         }
     }
 

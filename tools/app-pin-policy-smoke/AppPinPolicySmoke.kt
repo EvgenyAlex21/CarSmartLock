@@ -1,4 +1,4 @@
-import com.novadrive.security.AppPinPolicy
+import com.carsmartlock.security.AppPinPolicy
 
 fun main() {
     val accepted = listOf("482951", "731804", "205974")

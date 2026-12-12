@@ -5,11 +5,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:allowBackup="false"
-        android:label="NovaDrive"
-        android:roundIcon="@drawable/novadrive_brand_mark"
-        android:icon="@drawable/novadrive_brand_mark"
+        android:label="CarSmartLock"
+        android:roundIcon="@drawable/carsmartlock_brand_mark"
+        android:icon="@drawable/carsmartlock_brand_mark"
         android:supportsRtl="true"
-        android:theme="@style/Theme.NovaDrive"
+        android:theme="@style/Theme.CarSmartLock"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"

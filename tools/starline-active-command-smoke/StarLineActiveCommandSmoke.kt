@@ -1,4 +1,4 @@
-import com.novadrive.data.source.starline.*
+import com.carsmartlock.data.source.starline.*
 
 fun main() {
     val available = mapOf(
@@ -98,7 +98,7 @@ fun main() {
         positionSpeedRaw = 0.0
     )
     // A97 engine-running telemetry plus fresh standstill is enough for the user's explicit STOP.
-    // The local NovaDrive ownership marker must not be required after app upgrades.
+    // The local CarSmartLock ownership marker must not be required after app upgrades.
     check(StarLineCommandSafety.stopBlockReason(appOwnedRun) == null)
     check(StarLineCommandSafety.stopBlockReason(appOwnedRun.copy(positionUpdatedAtEpochSeconds = nowEpochSeconds - 900L)) != null)
     // A local history marker cannot authorize stopping an engine the A97 says is off.

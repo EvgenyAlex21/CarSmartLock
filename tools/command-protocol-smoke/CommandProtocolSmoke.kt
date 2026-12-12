@@ -1,7 +1,7 @@
-import com.novadrive.data.source.starline.StarLineCommandProtocol
-import com.novadrive.data.source.starline.StarLineCommand
-import com.novadrive.data.source.starline.StarLineWireCommand
-import com.novadrive.data.source.starline.StarLineTimedEngineCommand
+import com.carsmartlock.data.source.starline.StarLineCommandProtocol
+import com.carsmartlock.data.source.starline.StarLineCommand
+import com.carsmartlock.data.source.starline.StarLineWireCommand
+import com.carsmartlock.data.source.starline.StarLineTimedEngineCommand
 
 fun main() {
     // StarLine 2 advertises the action alias arm_start, but the current

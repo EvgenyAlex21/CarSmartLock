@@ -1,4 +1,4 @@
-package com.novadrive.data.source.starline
+package com.carsmartlock.data.source.starline
 
 data class StarLineState(
     val isOnline: Boolean? = null,

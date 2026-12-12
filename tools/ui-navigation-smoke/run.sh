@@ -5,9 +5,9 @@ python3 - "$ROOT" <<'PYCODE'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-safety = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineCommandSafety.kt").read_text()
-api = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+safety = (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineCommandSafety.kt").read_text()
+api = (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt").read_text()
 checks = {
     "notification bell opens event center": "profileToolRoute = ProfileToolRoute.NOTIFICATION_CENTER" in main and "NotificationCenterScreen(" in main,
     "settings gear opens dedicated settings hub": "profileToolRoute = ProfileToolRoute.APP_SETTINGS" in main and "AppSettingsScreen(" in main,
@@ -23,5 +23,5 @@ for label, ok in checks.items():
     if not ok:
         raise SystemExit("FAILED: " + label)
     print("OK: " + label)
-print("NOVADRIVE_UI_NAVIGATION_AND_ONLINE_GUARD_OK")
+print("CARSMARTLOCK_UI_NAVIGATION_AND_ONLINE_GUARD_OK")
 PYCODE

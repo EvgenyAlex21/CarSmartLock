@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-CLIENT="$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt"
-CONNECTOR="$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineConnector.kt"
-ACTIVITY="$ROOT/app/src/main/java/com/novadrive/MainActivity.kt"
-ADVANCED="$ROOT/app/src/main/java/com/novadrive/ui/StarLineAdvancedScreens.kt"
-SETTINGS_UI="$ROOT/app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt"
+CLIENT="$ROOT/app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt"
+CONNECTOR="$ROOT/app/src/main/java/com/carsmartlock/data/source/starline/StarLineConnector.kt"
+ACTIVITY="$ROOT/app/src/main/java/com/carsmartlock/MainActivity.kt"
+ADVANCED="$ROOT/app/src/main/java/com/carsmartlock/ui/StarLineAdvancedScreens.kt"
+SETTINGS_UI="$ROOT/app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt"
 
 for endpoint in \
   '/json/v2/device/${pathSegment(deviceId)}/events' \

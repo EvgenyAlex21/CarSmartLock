@@ -1,4 +1,4 @@
-package com.novadrive.ui
+package com.carsmartlock.ui
 
 import java.util.Locale
 
@@ -18,7 +18,7 @@ fun main() {
 
         Locale.setDefault(Locale.GERMANY)
         check(formatSimBalance(1541.0, "RUB") == "1.541,00 ₽")
-        println("NOVADRIVE_UI_FORMATTERS_SMOKE_OK")
+        println("CARSMARTLOCK_UI_FORMATTERS_SMOKE_OK")
     } finally {
         Locale.setDefault(previous)
     }

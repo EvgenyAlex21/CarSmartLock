@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NovaDrive"
+rootProject.name = "CarSmartLock"
 include(":app")

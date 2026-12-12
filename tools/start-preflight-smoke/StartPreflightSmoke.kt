@@ -1,4 +1,4 @@
-package com.novadrive.data.source.starline
+package com.carsmartlock.data.source.starline
 fun main() {
     check(StarLineCommandSafety.startBlockReason(StarLineState()) == null)
     check(StarLineCommandSafety.startBlockReason(StarLineState(isMoving = true)) != null)

@@ -5,11 +5,11 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-setup = (root / "app/src/main/java/com/novadrive/ui/StarLineSetupDialog.kt").read_text()
-map_view = (root / "app/src/main/java/com/novadrive/ui/VehicleMapView.kt").read_text()
-api = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt").read_text()
-actions = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineObservedActionCatalog.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+setup = (root / "app/src/main/java/com/carsmartlock/ui/StarLineSetupDialog.kt").read_text()
+map_view = (root / "app/src/main/java/com/carsmartlock/ui/VehicleMapView.kt").read_text()
+api = (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt").read_text()
+actions = (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineObservedActionCatalog.kt").read_text()
 checks = {
     "control tab is StarLine-first": "RootTab.CONTROL -> if (profileToolRoute == ProfileToolRoute.SMART_COMFORT)" in main and "else StarLineControlScreen(" in main,
     "StarLine controls use one command callback": "onCommand = { pendingSecurityCommand = it }" in main and "onCommand: (StarLineCommand) -> Unit" in main,
@@ -23,11 +23,11 @@ checks = {
     "StarLine setup no longer exposes raw A97 dump or schema export": all(x not in setup for x in ("position.s", "battery_wt", "dataStatusCode", "lastSanitizedResponseSchema", "Скопировать безопасную структуру ответа", "Проверить доступные возможности")),
     "StarLine connection dialog keeps concise vehicle status": "Text(device.name" in setup and "device.model ?: \"StarLine\"" in setup and "· на связи" in setup,
     "map uses shared tile-rendering component": "OsmTileMapView(" in map_view,
-    "map uses native OSMdroid tile provider and no WebView blank canvas": "TileSourceFactory.MAPNIK" in (root / "app/src/main/java/com/novadrive/ui/OsmTileMapView.kt").read_text() and "android.webkit.WebView" not in (root / "app/src/main/java/com/novadrive/ui/OsmTileMapView.kt").read_text(),
+    "map uses native OSMdroid tile provider and no WebView blank canvas": "TileSourceFactory.MAPNIK" in (root / "app/src/main/java/com/carsmartlock/ui/OsmTileMapView.kt").read_text() and "android.webkit.WebView" not in (root / "app/src/main/java/com/carsmartlock/ui/OsmTileMapView.kt").read_text(),
 }
 for label, ok in checks.items():
     if not ok:
         raise SystemExit(f"FAILED: {label}")
     print(f"OK: {label}")
-print("NOVADRIVE_UI_CLEANUP_SMOKE_OK")
+print("CARSMARTLOCK_UI_CLEANUP_SMOKE_OK")
 PY

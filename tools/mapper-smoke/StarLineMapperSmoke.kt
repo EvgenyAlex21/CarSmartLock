@@ -1,7 +1,7 @@
-import com.novadrive.data.source.starline.StarLinePayloadMapper
-import com.novadrive.data.source.starline.StarLineTrackPayloadMapper
-import com.novadrive.data.source.starline.StarLineAlarmFlags
-import com.novadrive.data.history.StarLineHistoryDiff
+import com.carsmartlock.data.source.starline.StarLinePayloadMapper
+import com.carsmartlock.data.source.starline.StarLineTrackPayloadMapper
+import com.carsmartlock.data.source.starline.StarLineAlarmFlags
+import com.carsmartlock.data.history.StarLineHistoryDiff
 import org.json.JSONArray
 import org.json.JSONObject
 

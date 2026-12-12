@@ -1,4 +1,4 @@
-package com.novadrive.data.source.tenet
+package com.carsmartlock.data.source.tenet
 
 fun main() {
     val cars503 = TenetEndpointProbe(
@@ -37,5 +37,5 @@ fun main() {
     )
     check("сетевой ошибки/тайм-аута" in networkFailure)
 
-    println("NOVADRIVE_TENET_GATEWAY_DIAGNOSTIC_SMOKE_OK")
+    println("CARSMARTLOCK_TENET_GATEWAY_DIAGNOSTIC_SMOKE_OK")
 }

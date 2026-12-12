@@ -1,4 +1,4 @@
-import com.novadrive.data.source.starline.StarLineObservedActionCatalog
+import com.carsmartlock.data.source.starline.StarLineObservedActionCatalog
 
 fun main() {
     val actions = StarLineObservedActionCatalog.actions
