@@ -3,11 +3,11 @@ package com.carsmartlock.data.source.starline
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Maps the documented shape reported by the owner's sanitized A97 response.
- * Unknown/nullable values stay null; undocumented units are retained as raw
- * values rather than being presented as km/h, litres, etc.
- */
+   
+                                                                            
+                                                                            
+                                                           
+   
 internal object StarLinePayloadMapper {
     fun map(root: JSONObject): StarLineState {
         val payload = root.optJSONObject("data") ?: root
@@ -31,7 +31,7 @@ internal object StarLinePayloadMapper {
         val aggregateDoorOpen = firstBoolean(state, "door")
         val individualDoorFlags = listOf(driverDoorOpen, frontPassengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen)
         val anyDoorOpen = when {
-            // Any individual open flag wins over a stale/contradictory aggregate bit.
+                                                                                      
             individualDoorFlags.any { it == true } || aggregateDoorOpen == true -> true
             individualDoorFlags.all { it == false } -> false
             aggregateDoorOpen == false -> false
@@ -47,7 +47,7 @@ internal object StarLinePayloadMapper {
             fuelReserveTs, mileageTs, alarmTs
         ).maxOrNull()
 
-        // The supplied A97 schema uses x/y; StarLine v3 maps x=longitude, y=latitude.
+                                                                                      
         val longitude = firstDouble(position, "x")
         val latitude = firstDouble(position, "y")
 
@@ -194,8 +194,8 @@ internal object StarLinePayloadMapper {
 
     private fun mapBalance(array: JSONArray): StarLineSimBalance? {
         val items = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-        // The supplied schema exposes `key` but does not define its semantics.
-        // Use the first returned SIM slot instead of guessing which key is active.
+                                                                               
+                                                                                   
         val selected = items.firstOrNull() ?: return null
         return StarLineSimBalance(
             value = firstDouble(selected, "value"),

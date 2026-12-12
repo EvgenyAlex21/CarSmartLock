@@ -1,8 +1,8 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-lock = (root / "app/src/main/java/com/novadrive/security/AppLockManager.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+lock = (root / "app/src/main/java/com/carsmartlock/security/AppLockManager.kt").read_text()
 gradle = (root / "app/build.gradle.kts").read_text()
 checks = {
     "version 0.9.25 / code 56": 'versionName = "0.9.25"' in gradle and "versionCode = 56" in gradle,
@@ -10,7 +10,7 @@ checks = {
     "FragmentActivity host for biometric prompt": "class MainActivity : FragmentActivity()" in main,
     "first-launch PIN setup and repeat": 'mode = AppLockMode.SETUP' in main and 'Повтори PIN-код' in main,
     "biometric is optional and user-triggered": 'Включить отпечаток' in main and 'Войти по отпечатку' in main,
-    "PIN fallback remains available": 'Использовать PIN NovaDrive' in main and 'PIN-код' in main,
+    "PIN fallback remains available": 'Использовать PIN CarSmartLock' in main and 'PIN-код' in main,
     "lock after app leaves foreground": 'Lifecycle.Event.ON_STOP' in main,
     "settings include PIN and biometric management": 'Сменить PIN-код' in main and 'onBiometricSettingChanged' in main,
     "forgot-PIN recovery uses Android device verification": 'Подтверждение владельца телефона' in main and 'resetAfterDeviceCredential' in main,

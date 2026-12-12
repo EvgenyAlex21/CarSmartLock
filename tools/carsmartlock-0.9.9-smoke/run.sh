@@ -16,7 +16,7 @@ checks={
  'engine POST requires refreshed position timestamp and resolved movement/speed': 'StarLinePositionFreshness.isFresh(refreshed' in api and 'StarLinePositionFreshness.currentMovement(refreshed' in api and 'positionSpeedRaw' in (root/'app/src/main/java/com/carsmartlock/data/source/starline/StarLinePositionFreshness.kt').read_text(),
  'UI allows API recheck when movement value is unknown and uses normalized result when present': 'requireFreshMovement = movementResolved' in main and 'movementForSafety' in main and 'isMoving = StarLinePositionFreshness.currentMovement' in api,
  'map drag prevents parent LazyColumn gesture interception': 'setOnTouchListener' in mapview and 'requestDisallowInterceptTouchEvent(true)' in mapview and 'requestDisallowInterceptTouchEvent(false)' in mapview,
- 'duplicate management banner removed from home': 'ManagementBanner(onClick' not in main and 'Управление автомобилем\\nОхрана и функции StarLine A97' not in main,
+ 'duplicate management banner removed from home': 'ManagementBanner(onClick' not in main and 'Управление автомобилем\\nОхрана и функции StarLine StarLine' not in main,
  'duplicate StarLine subtitle removed from car status heading': 'Данные автомобиля от StarLine' not in main,
  'fresh zero speed overrides conflicting is_move and is tested': 'speedKmh > 0.0' in (root/'app/src/main/java/com/carsmartlock/data/source/starline/StarLinePositionFreshness.kt').read_text() and 'hasMovementFlagSpeedConflict' in main and 'conflictingFlagAtStandstill' in (root/'tools/starline-active-command-smoke/StarLineActiveCommandSmoke.kt').read_text(),
 }

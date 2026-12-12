@@ -26,8 +26,8 @@ object LocalVehicleNotificationManager {
 
         return runCatching {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            // Use one Android notification channel per category so users can also
-            // mute a category in Android system settings, not only in CarSmartLock.
+                                                                                  
+                                                                                    
             val channelId = "carsmartlock_vehicle_${category.key}"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 manager.createNotificationChannel(

@@ -1,4 +1,4 @@
-package com.novadrive.data.source.starline
+package com.carsmartlock.data.source.starline
 
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

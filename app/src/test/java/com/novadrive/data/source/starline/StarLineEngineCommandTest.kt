@@ -1,4 +1,4 @@
-package com.novadrive.data.source.starline
+package com.carsmartlock.data.source.starline
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -16,8 +16,8 @@ class StarLineEngineCommandTest {
             StarLineWireCommand("ign_stop", "ign_stop", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign_stop"))
         )
-        // `ign` is only a capability marker. Remote start/stop must remain
-        // dedicated commands and must never be serialized as ign=1/0.
+                                                                           
+                                                                      
         assertEquals(
             StarLineWireCommand("ign_start", "ign_start", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign"))
@@ -26,10 +26,10 @@ class StarLineEngineCommandTest {
             StarLineWireCommand("ign_stop", "ign_stop", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign"))
         )
-        // Timed start is a separate command and is never treated as a plain toggle.
+                                                                                    
         assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign_start_nn")))
-        // If both the capability marker and dedicated remote-start alias are advertised,
-        // the dedicated alias is used for remote engine operations.
+                                                                                         
+                                                                    
         assertEquals(
             StarLineWireCommand("ign_start", "ign_start", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign", "ign_start"))
@@ -74,8 +74,8 @@ class StarLineEngineCommandTest {
         assertNull(StarLineCommandSafety.startBlockReason(ready.copy(isMoving = null)))
         assertTrue(StarLineCommandSafety.startBlockReason(ready.copy(isMoving = true))!!.contains("движение"))
         assertTrue(StarLineCommandSafety.startBlockReason(ready.copy(hoodOpen = true))!!.contains("капота"))
-        // The separate remote-start flag can be omitted by a firmware family;
-        // a confirmed stopped engine is sufficient unless the flag is explicitly active.
+                                                                              
+                                                                                         
         assertNull(StarLineCommandSafety.startBlockReason(ready.copy(remoteStartActive = null)))
         assertTrue(StarLineCommandSafety.startBlockReason(ready.copy(remoteStartActive = true))!!.contains("уже активен"))
     }

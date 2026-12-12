@@ -1,9 +1,9 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-policy = (root / "app/src/main/java/com/novadrive/security/AppPinPolicy.kt").read_text()
-manager = (root / "app/src/main/java/com/novadrive/security/AppLockManager.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+policy = (root / "app/src/main/java/com/carsmartlock/security/AppPinPolicy.kt").read_text()
+manager = (root / "app/src/main/java/com/carsmartlock/security/AppLockManager.kt").read_text()
 gradle = (root / "app/build.gradle.kts").read_text()
 
 checks = {
@@ -14,7 +14,7 @@ checks = {
     "save buttons remain disabled until a valid matching pair": 'enabled = firstPinValid && secondPinValid' in main,
     "fingerprint is a separate step after PIN is saved": 'setupPinCreated = true' in main and 'mode = AppLockMode.SETUP_BIOMETRIC' in main and main.index('Text("Сохранить PIN")') < main.index('Text(if (biometricAvailable) "Включить отпечаток"'),
     "fingerprint button cannot be pressed when unavailable": 'enabled = biometricAvailable' in main,
-    "PIN/biometric fallback remains available": 'Отпечаток не подтверждён. Введи PIN-код для входа.' in main and 'Использовать PIN NovaDrive' in main,
+    "PIN/biometric fallback remains available": 'Отпечаток не подтверждён. Введи PIN-код для входа.' in main and 'Использовать PIN CarSmartLock' in main,
     "wrong PIN indicator is cleared for a newly edited code": 'pin == lastSubmittedPin' in main,
     "PIN changed and setup share the same validation": main.count('AppPinPolicy.isValid(firstPin)') >= 1 and 'AppPinPolicy.validationError(firstPin)' in main,
     "secure storage rejects weak PIN even if UI is bypassed": 'require(AppPinPolicy.isValid(pin))' in manager,

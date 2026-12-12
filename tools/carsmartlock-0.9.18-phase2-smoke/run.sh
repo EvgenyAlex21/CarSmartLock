@@ -24,14 +24,14 @@ history_end = main.index("private fun ProfileScreen(", history_start)
 history_ui = main[history_start:history_end]
 checks = {
     "release is version 1.0.0 / code 1": 'versionCode = 1' in build and 'versionName = "1.0.0"' in build,
-    "A97 response indicator is green on returned snapshot and red on request error": 'ReadinessLine("Ответ блока A97", state != null && starLineError.isNullOrBlank()' in control and 'API ответил; отдельное поле online не предусмотрено' not in main,
+    "StarLine response indicator is green on returned snapshot and red on request error": 'ReadinessLine("Ответ блока StarLine", state != null && starLineError.isNullOrBlank()' in control and 'API ответил; отдельное поле online не предусмотрено' not in main,
     "2WD/4WD selector is present in Vehicle Data editor": '"2WD" to "2WD · 51 л"' in profile_ui and '"4WD" to "4WD · 57 л"' in profile_ui and 'Привод и объём топливного бака' in profile_ui,
     "drive layout is persisted locally and fuel capacity maps to 51/57 litres": 'drive_layout' in store and 'if (profile.driveLayout == "4WD") 57 else 51' in main,
     "drive layout saves locally even if StarLine vehicle-info write fails": 'localVehicleProfile = localFeaturesStore.saveVehicleProfile(deviceId, profile)' in main and 'Привод и объём бака сохранены локально в CarSmartLock' in main,
     "Smart Comfort renders under Control tab, not Profile": 'RootTab.CONTROL -> if (profileToolRoute == ProfileToolRoute.SMART_COMFORT)' in main and 'selected = selectedTab == tab' in main and 'onOpenSmartComfort = {' in main and 'selectedTab = RootTab.PROFILE' not in main[main.index('onOpenSmartComfort = {'):main.index('onCommand = {', main.index('onOpenSmartComfort = {'))],
     "Security screen has no manual refresh button or duplicate last-check label": 'Обновить' not in security and 'Последняя проверка' not in security and 'Обновлено:' in security,
     "Security uses real door/hood/trunk/ignition state tiles": all(x in security for x in ('"Двери"', '"Капот"', '"Багажник"', '"Зажигание"', 'state.anyDoorOpen', 'state.hoodOpen', 'state.trunkOpen')),
-    "Security distinguishes alarm_state event flags from live state": 'Флаги последних событий' in security and 'не постоянное включённое состояние датчика' in security and 'В последнем отчёте A97 отмечено' in security,
+    "Security distinguishes alarm_state event flags from live state": 'Флаги последних событий' in security and 'не постоянное включённое состояние датчика' in security and 'В последнем отчёте StarLine отмечено' in security,
     "Security shows anti-hijack and shock/tilt bypass plus live configured thresholds": all(x in security for x in ('state.hijackMode', 'state.shockSensorBypassed', 'state.tiltSensorBypassed', 'sensorSettings.shockLight', 'sensorSettings.shockHeavy', 'sensorSettings.tiltSensitivity')),
     "Security auto-loads sensor settings only when opened": 'selectedTab == RootTab.SECURITY && starLineSettingsDeviceId != id' in main and 'refreshStarLineDeviceProfile(id)' in main,
     "History date filters are immediately after title and no manual load/clear controls": history_ui.index('"today" to "Сегодня"') < history_ui.index('"security" to "Охрана"') and 'Загрузить из StarLine' not in history_ui and 'Очистить' not in history_ui and 'onClear' not in history_ui,

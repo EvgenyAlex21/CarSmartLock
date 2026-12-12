@@ -22,33 +22,33 @@ import java.time.Instant
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-/**
- * Personal StarLine Open API client. Read operations are quota-throttled;
- * write operations are exposed only for aliases advertised by the selected device.
- * ARM/DISARM and engine start/stop require a fresh state confirmation. Other A97
- * actions report server acceptance separately from a confirmed vehicle-state change.
- *
- * Authentication follows the public sample published in StarLine's own
- * `starline/openapi` GitLab project (app code -> app token -> SLID user token
- * -> slnet session). Password is used only for the login request and is never
- * persisted. App credentials and returned tokens are encrypted by Android
- * Keystore through [AndroidSecretVault].
- *
- * All write operations are gated only by the selected device's controls catalogue
- * (device.info.controls / controls[].type / device-scoped ctrls_library),
- * never by data.functions. The current public StarLine client pattern uses
- * type=arm, arm=1 for ARM when arm_start is advertised, and
- * type=arm_stop, arm_stop=1 for DISARM when arm_stop is advertised. A generic
- * arm=0 fallback is used only when that is the only declared control. This
- * wire contract still requires a live test on the user's A97. Every request
- * is preflighted against fresh vehicle state and verified with fresh reads.
- * No automatic POST retries are performed because a lost response may follow
- * a successful send.
- */
+   
+                                                                          
+                                                                                   
+                                                                                 
+                                                                                     
+  
+                                                                       
+                                                                              
+                                                                              
+                                                                          
+                                         
+  
+                                                                                  
+                                                                          
+                                                                           
+                                                            
+                                                                              
+                                                                           
+                                                                            
+                                                                            
+                                                                             
+                     
+   
 class StarLineHttpApiClient(
     private val vault: AndroidSecretVault,
     private val http: OkHttpClient = OkHttpClient.Builder()
-        // Never replay potentially state-changing POSTs after transport failure.
+                                                                                 
         .retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -59,8 +59,8 @@ class StarLineHttpApiClient(
 
     private val stateRequestMutex = Mutex()
     private val commandRequestMutex = Mutex()
-    // Debounce is scoped to the same device + command. A GPS/SIM request must not
-    // block a different, safety-checked action such as remote engine start.
+                                                                                  
+                                                                            
     private val lastCommandAttemptsByKey = mutableMapOf<String, Long>()
 
     private fun commandAttemptKey(deviceId: String, command: StarLineCommand): String =
@@ -96,9 +96,9 @@ class StarLineHttpApiClient(
         val savedAppSecret = vault.get(KEY_APP_SECRET)
         val savedSlidToken = vault.get(KEY_SLID_TOKEN)
 
-        // A SLID user token is long-lived in StarLine's published sample.
-        // Reuse it for a fresh 24h SLNet session instead of repeatedly asking
-        // StarLine ID for a new token (which may trigger CAPTCHA/2FA throttling).
+                                                                          
+                                                                              
+                                                                                  
         val reusableToken = savedSlidToken?.takeIf {
             it.isNotBlank() &&
                 savedLogin.equals(normalizedLogin, ignoreCase = true) &&
@@ -116,7 +116,7 @@ class StarLineHttpApiClient(
 
         val session = exchangeSlidToken(slidToken)
 
-        // Persist only after the entire authentication chain succeeded.
+                                                                        
         vault.put(KEY_APP_ID, appId.trim())
         vault.put(KEY_APP_SECRET, appSecret)
         vault.put(KEY_LOGIN, normalizedLogin)
@@ -164,8 +164,8 @@ class StarLineHttpApiClient(
             StarLineDevice(
                 id = id,
                 name = name,
-                // `status` is preserved as an opaque code. It is not mapped to
-                // online/offline because firmware families use different codes.
+                                                                               
+                                                                                
                 statusCode = firstInt(item, "status"),
                 activityAtEpochSeconds = firstLong(item, "activity_ts", "ts_activity"),
                 isOnline = firstBoolean(item, "online", "is_online", "connected"),
@@ -182,16 +182,16 @@ class StarLineHttpApiClient(
                 usesXmlSettings = readSupportedXmlSettingsFlag(item)
             )
         }.distinctBy { it.id }
-        // Share-role names are not a stable permission contract. Until the public
-        // API documents write scopes, shared devices are intentionally read-only.
+                                                                                  
+                                                                                  
         sharedDeviceIds = devices.filter { it.isShared }.map { it.id }.toSet()
         val currentDeviceIds = devices.map { it.id }.toSet()
         val newlyReportedXmlFlags = devices.mapNotNull { device ->
             device.usesXmlSettings?.let { device.id to it }
         }.toMap()
-        // Do not discard a feature flag learned from /device/{id}/data merely
-        // because /user/{id}/data omits supported_features on a later refresh.
-        // Explicit true/false values from the new response always win.
+                                                                              
+                                                                               
+                                                                       
         deviceUsesXmlSettings = deviceUsesXmlSettings
             .filterKeys { it in currentDeviceIds } + newlyReportedXmlFlags
         deviceListLoaded = true
@@ -202,11 +202,11 @@ class StarLineHttpApiClient(
         require(deviceId.isNotBlank()) { "Не выбран StarLine." }
         ensureSession()
 
-        // Build the device command catalogue from all device-scoped control sources:
-        // device.info.controls, controls[].type from user/device data, and the
-        // response of ctrls_library requested for this device ID. The latter also
-        // provides localized titles. data.functions is deliberately NOT used:
-        // it is a separate API-capability list, not the StarLine 2 action catalogue.
+                                                                                     
+                                                                               
+                                                                                  
+                                                                              
+                                                                                     
         val infoRoot = runCatching {
             authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/info")
         }.getOrNull()
@@ -217,15 +217,15 @@ class StarLineHttpApiClient(
         }.getOrNull()
         val libraryTitles = extractControlTitles(libraryRoot)
 
-        // The user/device summary may also carry controls[].type. It is an
-        // independent per-device source and can fill gaps if the info endpoint
-        // is not available on a particular firmware/API response.
+                                                                           
+                                                                               
+                                                                  
         val summaryControlKeys = runCatching {
             loadDevices().firstOrNull { it.id == deviceId }?.supportedControlTypes.orEmpty()
         }.getOrDefault(emptyList())
 
-        // Merge all device-scoped sources. A partial controls[] list must not hide
-        // additional actions returned by the controls library for the same device.
+                                                                                   
+                                                                                   
         val resolvedKeys = (deviceControlKeys + summaryControlKeys + libraryTitles.keys).distinct()
         if (resolvedKeys.isEmpty()) {
             throw StarLineApiException(
@@ -322,13 +322,19 @@ class StarLineHttpApiClient(
             flattenSafeSettings(value, title).take(200)
         }.take(800)
         val vehicleInfo = runCatching { loadVehicleInfo(deviceId) }.getOrNull()
+        val settingsVin = StarLineSettingsPresentation.extractVehicleVin(values)
+        val resolvedVehicleInfo = if (settingsVin != null && vehicleInfo?.vin.isNullOrBlank()) {
+            (vehicleInfo ?: StarLineVehicleInfo()).copy(vin = settingsVin)
+        } else {
+            vehicleInfo
+        }
         StarLineDeviceSettings(
             deviceName = firstString(general, "name", "alias") ?: vehicleInfo?.name,
             simPhoneNumber = firstString(general, "tel", "phone", "phone_number") ?: vehicleInfo?.phoneNumber,
             firmwareVersion = firstString(general, "fw_version", "firmware_version"),
             availableSections = sections,
             values = values,
-            vehicleInfo = vehicleInfo,
+            vehicleInfo = resolvedVehicleInfo,
             remoteStartSettings = parseRemoteStartSettings(remoteStartObject),
             sensorSettings = parseSensorSettings(sensorObject),
             webastoSettings = flattenSafeSettings(webastoObject, "Webasto").associate { it.key to it.value },
@@ -361,8 +367,8 @@ class StarLineHttpApiClient(
             phoneNumber = firstString(data, "tel", "phone", "phone_number")
                 ?: firstString(deviceObject, "tel", "phone", "phone_number"),
             simSlots = sims,
-            // A97 account snapshots can carry the vehicle VIN under diag.vin;
-            // /info may not duplicate it at the top level.
+                                                                              
+                                                           
             vin = firstString(data, "vin") ?: firstString(vehicleObject, "vin") ?: firstString(diagnostics, "vin"),
             vinApproved = firstBoolean(data, "vin_approved", "vinApproved")
                 ?: firstBoolean(vehicleObject, "vin_approved", "vinApproved"),
@@ -380,10 +386,10 @@ class StarLineHttpApiClient(
             "VIN должен содержать 17 символов и не включать I, O или Q."
         }
         ensureSession()
-        // Read first so fields not edited by CarSmartLock (phone/SIM slots/approval) are preserved.
+                                                                                                    
         val existing = loadVehicleInfo(deviceId)
-        // A SIM-only update must not blank profile fields which the caller did
-        // not load. Explicit empty strings remain a deliberate clear request.
+                                                                               
+                                                                              
         val requestedName = info.name?.trim() ?: existing.name
         val requestedVin = info.vin?.trim()?.uppercase() ?: existing.vin?.trim()?.uppercase()
         val requestedPlate = info.registrationPlate?.trim()?.uppercase() ?: existing.registrationPlate?.trim()?.uppercase()
@@ -394,8 +400,8 @@ class StarLineHttpApiClient(
             requestedPlate?.let { put("registration_plate", it) }
             requestedPhoneNumber?.let { put("tel", it) }
         }
-        // Do not send empty phone/SIM fields: the endpoint accepts a full Info DTO,
-        // and an empty array could clear SIM registrations in the account.
+                                                                                    
+                                                                           
         val requestedSlots = info.simSlots.ifEmpty { existing.simSlots }
         if (requestedSlots.isNotEmpty()) {
             require(requestedSlots.all { it.slot in 1..2 && it.phoneNumber.orEmpty().length <= 32 }) {
@@ -407,7 +413,7 @@ class StarLineHttpApiClient(
                 }
             })
         }
-        // StarLine 3.9.2692 maps CarType enum to lower-case CAR/TRUCK/BUS/UNKNOWN.
+                                                                                   
         val category = when (info.category?.trim()?.lowercase()) {
             "легковой", "car" -> "car"
             "грузовой", "truck" -> "truck"
@@ -458,9 +464,9 @@ class StarLineHttpApiClient(
         require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
         ensureDeviceWritable(deviceId)
         ensureSession()
-        // Never overwrite server categories that the selected device/API did not
-        // return. First read the authoritative config, then send only changed
-        // fields that are explicitly supported by this device.
+                                                                                 
+                                                                              
+                                                               
         val current = loadPushConfig(deviceId)
         val currentFields = current.toPushFieldMap()
         val requestedFields = config.toPushFieldMap()
@@ -488,8 +494,8 @@ class StarLineHttpApiClient(
         if (!forceRefresh && cached != null && cachedObdDeviceId == deviceId && now - cachedObdFetchedAtEpochSeconds < OBD_CACHE_TTL_SECONDS) {
             return@withContext cached
         }
-        // Explicit user refresh bypasses CarSmartLock's three-hour local cache. OBD
-        // requires two API requests, so prevent repeated taps from exhausting quota.
+                                                                                    
+                                                                                     
         if (forceRefresh) {
             val previousRequestAt = synchronized(lastForcedObdRequestsByDevice) {
                 val previous = lastForcedObdRequestsByDevice[deviceId]
@@ -503,8 +509,8 @@ class StarLineHttpApiClient(
                 throw StarLineApiException("Повторный запрос OBD пока не отправлен, чтобы не расходовать лимит API. Подожди ещё $waitSeconds сек.")
             }
         }
-        // StarLine may still return its latest server-side OBD snapshot; this does not
-        // force the alarm unit to start a new ECU diagnostic session.
+                                                                                       
+                                                                      
         ensureSession()
 
         var paramsRoot: JSONObject? = null
@@ -536,7 +542,7 @@ class StarLineHttpApiClient(
         val paramsData = paramsRoot?.let { it.optJSONObject("data") ?: it.optJSONObject("result") ?: it }
         val obd = paramsData?.optJSONObject("obd_params") ?: paramsData?.optJSONObject("obd")
         if (paramsRoot != null && obd == null) {
-            paramsError = "Ответ получен, но структура obd_params не распознана. Нужен обезличенный пример ответа A97."
+            paramsError = "Ответ получен, но структура obd_params не распознана. Нужен обезличенный пример ответа StarLine."
         }
         val fuel = obd?.optJSONObject("fuel")
         val mileage = obd?.optJSONObject("mileage")
@@ -551,7 +557,7 @@ class StarLineHttpApiClient(
         val rawErrors = errorsData?.optJSONArray("obd_errors")
             ?: errorsData?.optJSONArray("errors")
         if (errorsRoot != null && rawErrors == null) {
-            errorsError = "Ответ получен, но массив obd_errors не найден. Это нельзя трактовать как отсутствие ошибок; нужна обезличенная структура ответа A97."
+            errorsError = "Ответ получен, но массив obd_errors не найден. Это нельзя трактовать как отсутствие ошибок; нужна обезличенная структура ответа StarLine."
         }
         val dtcs = buildList {
             for (index in 0 until (rawErrors?.length() ?: 0)) {
@@ -627,17 +633,17 @@ class StarLineHttpApiClient(
         )
         ensureApiSuccess(response)
         val data = response.optJSONObject("data") ?: response.optJSONObject("result") ?: response
-        // Some StarLine gateways wrap the endpoint body; validate its `code` too.
+                                                                                  
         ensureApiSuccess(data)
-        // `/ways` is not the same coordinate contract as `/data.position`:
-        // its documented way[] -> TRACK -> nodes[] uses x=latitude, y=longitude.
+                                                                           
+                                                                                 
         val normalized = StarLineTrackPayloadMapper.mapDetailed(data)
         val track = StarLineTrack(
             points = normalized.points,
             beginEpochSeconds = beginEpochSeconds,
             endEpochSeconds = endEpochSeconds,
-            // Official /ways contract returns mileage in metres and travel_time in seconds.
-            // Legacy aliases are kept as fallbacks for older StarLine 2 responses.
+                                                                                            
+                                                                                   
             distanceKm = firstDouble(data, "distance_km", "mileage_km")
                 ?: firstDouble(data, "mileage")?.div(1_000.0),
             durationSeconds = firstLong(data, "duration_seconds", "duration_sec", "travel_time_seconds", "travel_time", "moving_time"),
@@ -688,8 +694,8 @@ class StarLineHttpApiClient(
         settings.periodStart?.let { body.put("period_start", it) }
         settings.tempStart?.let { body.put("temp_start", it) }
         settings.batteryStart?.let { body.put("battery_start", it) }
-        // clock_start is retained for display, but its semantics are not typed
-        // by the public settings contract; never write it back unchanged.
+                                                                               
+                                                                          
         if (settings.timersSpecified) {
             body.put("timers", JSONArray().apply {
                 settings.timers.forEach { timer ->
@@ -752,15 +758,15 @@ class StarLineHttpApiClient(
         require(options.isNotEmpty()) { "Список опций умного комфорта пуст." }
         ensureSession()
 
-        // The official StarLine 3.9.2692 client builds UpdateSmartComfortOptionsItem
-        // from changed options only. Sending the whole stale snapshot can overwrite
-        // unrelated settings or make an unchanged modifier (for example eng_climate_cfg)
-        // fail read-back verification. Re-read and diff immediately before writing.
+                                                                                     
+                                                                                    
+                                                                                         
+                                                                                    
         val before = loadSmartComfortOptions(deviceId)
         val beforeById = before.associateBy { it.id }
         val changed = options.filter { requested ->
             val current = beforeById[requested.id]
-                ?: throw StarLineApiException("Опция ${requested.name ?: requested.id} больше не объявлена этим A97. Обнови список; запрос не отправлен.")
+                ?: throw StarLineApiException("Опция ${requested.name ?: requested.id} больше не объявлена этим StarLine. Обнови список; запрос не отправлен.")
             requested.enabled != current.enabled || requested.modifier?.value != current.modifier?.value
         }
         if (changed.isEmpty()) return@withContext before
@@ -831,9 +837,9 @@ class StarLineHttpApiClient(
     }
 
     private fun smartComfortOptionPresentation(id: String): Pair<String, String?> = when (id) {
-        // Labels are transcribed from the Russian smart_comfort_options_library
-        // bundled with the supplied StarLine 3.9.2692 app. Availability is never
-        // inferred from this label map: only /supported_comfort_options enables a control.
+                                                                                
+                                                                                 
+                                                                                           
         "eng_seat_heater" -> "Подогрев сидений" to "Сиденья"
         "eng_seat_cooler" -> "Вентиляция сидений" to "Сиденья"
         "eng_steering_wheel_heater" -> "Подогрев руля" to "Руль"
@@ -978,7 +984,7 @@ class StarLineHttpApiClient(
         .filter { it.isNotBlank() }
         .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
 
-    /** StarLine v3 position objects use x=longitude and y=latitude, as in device state. */
+                                                                                           
 
     private fun parsePushConfig(root: JSONObject): StarLinePushConfig {
         fun read(vararg keys: String): Boolean? = firstBoolean(root, *keys)
@@ -1160,9 +1166,9 @@ class StarLineHttpApiClient(
             val root = authenticatedGet("/json/v3/device/${pathSegment(deviceId)}/data")
             ensureApiSuccess(root)
             lastSanitizedSchema = buildSanitizedSchema(root)
-            // The official settings SDK chooses legacy or v3 write routes using
-            // supported_features.config.xml. The device data endpoint is the
-            // authoritative place to refresh this capability for the selected A97.
+                                                                                
+                                                                             
+                                                                                   
             val xmlSettingsFlag = readSupportedXmlSettingsFlag(root)
             if (xmlSettingsFlag != null) {
                 deviceUsesXmlSettings = deviceUsesXmlSettings + (deviceId to xmlSettingsFlag)
@@ -1220,7 +1226,7 @@ class StarLineHttpApiClient(
                 val targetArmed = command == StarLineCommand.ARM
                 ensureSession()
 
-                // A fresh read prevents issuing a duplicate command from an old cached state.
+                                                                                              
                 var before = loadState(deviceId, forceFresh = true)
                 if (before.isOnline == false) {
                     return@withLock StarLineCommandResult(
@@ -1237,9 +1243,9 @@ class StarLineHttpApiClient(
                     )
                 }
 
-                // As with engine control, do not interpret an old GPS `is_move`
-                // value as current when arming. Request a fresh position and require
-                // a newer timestamp before deciding whether the car is stationary.
+                                                                                
+                                                                                     
+                                                                                   
                 if (targetArmed &&
                     (!StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
                         StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null)
@@ -1257,7 +1263,7 @@ class StarLineHttpApiClient(
                     ) {
                         return@withLock StarLineCommandResult(
                             accepted = false,
-                            message = "Постановка на охрану не отправлена: A97 пока не вернул свежую GPS-точку со статусом движения. Запрос координат: ${positionResult.message}",
+                            message = "Постановка на охрану не отправлена: StarLine пока не вернул свежую GPS-точку со статусом движения. Запрос координат: ${positionResult.message}",
                             observedState = refreshed ?: before,
                             requestMayHaveReachedServer = positionResult.requestMayHaveReachedServer
                         )
@@ -1271,8 +1277,8 @@ class StarLineHttpApiClient(
                     )
                 }
 
-                // Keep an unresolved command lock in encrypted storage so an app restart
-                // cannot make a second tap resend a command whose acknowledgement was lost.
+                                                                                         
+                                                                                            
                 val pendingTarget = vault.get(pendingArmTargetKey(deviceId))?.toBooleanStrictOrNull()
                 val pendingAt = vault.get(pendingArmAtKey(deviceId))?.toLongOrNull() ?: 0L
                 when (StarLinePendingCommandGuard.evaluate(
@@ -1286,19 +1292,19 @@ class StarLineHttpApiClient(
                     PendingArmDecision.RESOLVED -> clearPendingArmCommand(deviceId)
                     PendingArmDecision.UNKNOWN_STATE -> return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "Предыдущий запрос охраны остаётся неподтверждённым: A97 не вернул состояние охраны. CarSmartLock не отправит повторную команду, пока состояние не станет известно.",
+                        message = "Предыдущий запрос охраны остаётся неподтверждённым: StarLine не вернул состояние охраны. CarSmartLock не отправит повторную команду, пока состояние не станет известно.",
                         observedState = before,
                         requestMayHaveReachedServer = true
                     )
                     PendingArmDecision.BLOCK_RETRY -> return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "Предыдущий запрос охраны ещё не разрешён. CarSmartLock не отправит повторную команду, пока не увидит результат или не истечёт защитный интервал. Обнови состояние A97 позже.",
+                        message = "Предыдущий запрос охраны ещё не разрешён. CarSmartLock не отправит повторную команду, пока не увидит результат или не истечёт защитный интервал. Обнови состояние StarLine позже.",
                         observedState = before,
                         requestMayHaveReachedServer = true
                     )
                     PendingArmDecision.EXPIRED -> {
-                        // A fresh snapshot still shows the old state after the lock window.
-                        // A new send still requires a separate user confirmation in the UI.
+                                                                                            
+                                                                                            
                         clearPendingArmCommand(deviceId)
                     }
                 }
@@ -1332,9 +1338,9 @@ class StarLineHttpApiClient(
                 }
 
                 val requiredAlias = if (targetArmed) "arm_start" else "arm_stop"
-                // loadControls() combines device.info.controls, controls[].type and
-                // the controls library requested for this device. It does not consult
-                // data.functions, which is a separate API-capability list.
+                                                                                    
+                                                                                      
+                                                                           
                 var controlsLibraryError: String? = null
                 val libraryControls = try {
                     loadControls(deviceId)
@@ -1350,7 +1356,7 @@ class StarLineHttpApiClient(
                     val detail = if (controlsLibraryError != null) {
                         "Не удалось получить отдельный каталог ctrls_library: $controlsLibraryError."
                     } else {
-                        "Список controls конкретного A97 и ctrls_library не содержат $requiredAlias или общий ключ arm."
+                        "Список controls конкретного StarLine и ctrls_library не содержат $requiredAlias или общий ключ arm."
                     }
                     return@withLock StarLineCommandResult(
                         accepted = false,
@@ -1359,11 +1365,11 @@ class StarLineHttpApiClient(
                     )
                 }
 
-                // The control alias is the allow-list, not necessarily the wire type.
-                // Current independent StarLine client pattern: ARM uses type=arm,
-                // arm=1 after arm_start is advertised; DISARM uses type=arm_stop,
-                // arm_stop=1 after arm_stop is advertised. Generic arm=0 is a
-                // fallback only when the device exposes only the generic control.
+                                                                                      
+                                                                                  
+                                                                                  
+                                                                              
+                                                                                  
                 val payload = JSONObject()
                     .put("type", wireCommand.type)
                     .put(wireCommand.valueField, wireCommand.value)
@@ -1375,15 +1381,15 @@ class StarLineHttpApiClient(
                 val response = try {
                     authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
                 } catch (cancelled: CancellationException) {
-                    // Do not swallow structured concurrency cancellation. Keep the pending
-                    // marker because the HTTP request may already have left the device.
+                                                                                           
+                                                                                        
                     throw cancelled
                 } catch (error: Exception) {
                     cachedState = null
                     cachedStateDeviceId = null
                     return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "Не удалось надёжно прочитать ответ отправки. Запрос мог дойти до StarLine; не повторяй его сразу. Сначала обнови состояние A97. (${error.message ?: "неизвестная ошибка"})",
+                        message = "Не удалось надёжно прочитать ответ отправки. Запрос мог дойти до StarLine; не повторяй его сразу. Сначала обнови состояние StarLine. (${error.message ?: "неизвестная ошибка"})",
                         observedState = before,
                         requestMayHaveReachedServer = true
                     )
@@ -1391,14 +1397,14 @@ class StarLineHttpApiClient(
                 try {
                     ensureCommandAccepted(response)
                 } catch (rejected: StarLineApiException) {
-                    // A non-standard/negative acknowledgement does not prove that the
-                    // server did not queue the request. Keep the persisted lock and require
-                    // a fresh state read before any later retry.
+                                                                                      
+                                                                                            
+                                                                 
                     cachedState = null
                     cachedStateDeviceId = null
                     return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "StarLine не подтвердил приём команды: ${rejected.message ?: "неизвестный ответ"}. Запрос не будет отправлен повторно автоматически; обнови состояние A97 перед следующей попыткой.",
+                        message = "StarLine не подтвердил приём команды: ${rejected.message ?: "неизвестный ответ"}. Запрос не будет отправлен повторно автоматически; обнови состояние StarLine перед следующей попыткой.",
                         observedState = before,
                         requestMayHaveReachedServer = true
                     )
@@ -1406,8 +1412,8 @@ class StarLineHttpApiClient(
                 val commandId = firstString(response, "command_id", "commandId", "id")
                 invalidateStateCache()
 
-                // A successful HTTP/API response is only an acknowledgement.
-                // Confirm by observing the requested value in a fresh device snapshot.
+                                                                             
+                                                                                       
                 var lastObserved: StarLineState? = null
                 repeat(COMMAND_CONFIRMATION_ATTEMPTS) {
                     delay(COMMAND_CONFIRMATION_DELAY_MS)
@@ -1426,7 +1432,7 @@ class StarLineHttpApiClient(
                                 accepted = true,
                                 confirmed = true,
                                 commandId = commandId,
-                                message = if (targetArmed) "Охрана включена и подтверждена состоянием A97." else "Охрана выключена и подтверждена состоянием A97.",
+                                message = if (targetArmed) "Охрана включена и подтверждена состоянием StarLine." else "Охрана выключена и подтверждена состоянием StarLine.",
                                 observedState = latest
                             )
                         }
@@ -1442,7 +1448,7 @@ class StarLineHttpApiClient(
             }
         }
 
-    /** Must be called while commandRequestMutex is held. */
+                                                            
     private suspend fun sendEngineCommandLocked(
         deviceId: String,
         command: StarLineCommand,
@@ -1454,28 +1460,28 @@ class StarLineHttpApiClient(
         if (before.isOnline == false) {
             return StarLineCommandResult(
                 accepted = false,
-                message = "Команда двигателя не отправлена: A97 сообщил, что блок не в сети.",
+                message = "Команда двигателя не отправлена: StarLine сообщил, что блок не в сети.",
                 observedState = before
             )
         }
         if (command == StarLineCommand.STOP_ENGINE && before.engineRunning != true && before.remoteStartActive != true) {
             return StarLineCommandResult(
                 accepted = false,
-                message = "Остановка не отправлена: A97 не подтвердил работающий двигатель или активный дистанционный запуск.",
+                message = "Остановка не отправлена: StarLine не подтвердил работающий двигатель или активный дистанционный запуск.",
                 observedState = before
             )
         }
 
-        // Optional GPS telemetry is useful for a warning, but it is not an Open API
-        // request prerequisite. Do not send an extra update_position command or block
-        // START merely because the selected device omits/stales its movement fields.
-        // A positively observed moving state is still blocked by startBlockReason below.
+                                                                                    
+                                                                                      
+                                                                                     
+                                                                                         
         before = before.copy(
             isMoving = StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond)
         )
 
-        // The unresolved marker survives process death. A lost HTTP response must
-        // not let a second tap send the same engine operation blindly.
+                                                                                  
+                                                                       
         val pendingActionKey = pendingEngineActionKey(deviceId)
         val pendingAtKey = pendingEngineAtKey(deviceId)
         val pendingAction = vault.get(pendingActionKey)
@@ -1516,8 +1522,8 @@ class StarLineHttpApiClient(
         val wireCommand = if (durationMinutes != null) null else StarLineCommandProtocol.resolveEngineCommand(command, advertised)
         if ((durationMinutes != null && timedCommand == null) || (durationMinutes == null && wireCommand == null)) {
             val alias = if (durationMinutes != null) "ign_start_nn" else StarLineCommandProtocol.requiredAlias(command) ?: "команду двигателя"
-            val detail = controlsError?.let { "Не удалось получить каталог команд A97: $it." }
-                ?: "Выбранный A97 не объявил ни один из вариантов: $alias."
+            val detail = controlsError?.let { "Не удалось получить каталог команд StarLine: $it." }
+                ?: "Выбранный StarLine не объявил ни один из вариантов: $alias."
             return StarLineCommandResult(
                 accepted = false,
                 message = "$detail Запрос не отправлен.",
@@ -1525,9 +1531,9 @@ class StarLineHttpApiClient(
             )
         }
 
-        // The per-device `ign` control may advertise engine-control capability.
-        // resolveEngineCommand then emits the dedicated ign_start/ign_stop body;
-        // no ign=1/0 payload is ever sent.
+                                                                                
+                                                                                 
+                                           
         val safetyReason = when (command) {
             StarLineCommand.START_ENGINE -> StarLineCommandSafety.startBlockReason(before)
             StarLineCommand.STOP_ENGINE -> StarLineCommandSafety.stopBlockReason(before)
@@ -1538,8 +1544,8 @@ class StarLineHttpApiClient(
         }
 
         val payload = if (timedCommand != null) {
-            // Mirrors the official StarLine 2 command model: ign_start_nn plus
-            // VariableInt(name="minutes", value=selectedMinutes).
+                                                                               
+                                                                  
             JSONObject()
                 .put("type", timedCommand.type)
                 .put(timedCommand.type, 1)
@@ -1558,7 +1564,7 @@ class StarLineHttpApiClient(
         val response = try {
             authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
         } catch (cancelled: CancellationException) {
-            // Preserve the pending marker: the request may already have reached StarLine.
+                                                                                          
             throw cancelled
         } catch (error: Exception) {
             cachedState = null
@@ -1588,9 +1594,9 @@ class StarLineHttpApiClient(
         }
 
         if (command == StarLineCommand.START_ENGINE) {
-            // Record provenance only after a positive API acknowledgement. This is
-            // not an "engine running" signal; it is promoted only after run/r_start
-            // is subsequently observed in a fresh A97 state.
+                                                                                   
+                                                                                    
+                                                             
             vault.put(remoteStartRequestKey(deviceId), commandAttemptAt.toString())
         }
 
@@ -1619,9 +1625,9 @@ class StarLineHttpApiClient(
                         clearRemoteStartOwnership(deviceId)
                     }
                     val message = if (command == StarLineCommand.START_ENGINE) {
-                        "Запуск двигателя подтверждён состоянием A97."
+                        "Запуск двигателя подтверждён состоянием StarLine."
                     } else {
-                        "Остановка дистанционного двигателя подтверждена состоянием A97."
+                        "Остановка дистанционного двигателя подтверждена состоянием StarLine."
                     }
                     return StarLineCommandResult(
                         accepted = true,
@@ -1643,7 +1649,7 @@ class StarLineHttpApiClient(
         )
     }
 
-    /** Must be called while commandRequestMutex is held. */
+                                                            
     private suspend fun sendAdvertisedActionLocked(
         deviceId: String,
         command: StarLineCommand,
@@ -1652,10 +1658,10 @@ class StarLineHttpApiClient(
     ): StarLineCommandResult {
         ensureSession()
         val before = loadState(deviceId, forceFresh = true)
-        // CALL_DEVICE is a wake/ring action: allow it to be attempted even when the
-        // last device snapshot explicitly reports offline. The API response decides
-        // whether StarLine can route the call. Vehicle-changing commands still stop
-        // on an explicit offline state.
+                                                                                    
+                                                                                    
+                                                                                    
+                                        
         if (before.isOnline == false && command != StarLineCommand.CALL_DEVICE) {
             return StarLineCommandResult(
                 accepted = false,
@@ -1678,19 +1684,19 @@ class StarLineHttpApiClient(
             }
             StarLineCommand.CALL_DEVICE -> null
             StarLineCommand.WEBASTO_ENABLE -> when {
-                before.isOnline != true -> "Включение Webasto заблокировано: связь с A97 не подтверждена."
+                before.isOnline != true -> "Включение Webasto заблокировано: связь с StarLine не подтверждена."
                 before.isMoving != false -> "Включение Webasto заблокировано: нет подтверждения, что автомобиль стоит."
                 before.webastoActive == true -> "Предпусковой подогреватель уже включён."
                 else -> null
             }
             StarLineCommand.WEBASTO_DISABLE -> when {
-                before.isOnline != true -> "Выключение Webasto заблокировано: связь с A97 не подтверждена."
+                before.isOnline != true -> "Выключение Webasto заблокировано: связь с StarLine не подтверждена."
                 before.webastoActive == null -> "Выключение Webasto заблокировано: текущее состояние подогревателя неизвестно."
                 before.webastoActive == false -> "Предпусковой подогреватель уже выключен."
                 else -> null
             }
             StarLineCommand.RESET_MOTOR_HOURS -> when {
-                before.isOnline == false -> "Сброс моточасов заблокирован: A97 сообщил, что блок не в сети."
+                before.isOnline == false -> "Сброс моточасов заблокирован: StarLine сообщил, что блок не в сети."
                 StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) != false -> "Сброс моточасов заблокирован: нужна свежая GPS-точка, подтверждающая стоянку."
                 before.engineRunning != false || before.remoteStartActive == true -> "Сброс моточасов заблокирован: двигатель и дистанционный запуск должны быть выключены."
                 before.motorHours == null -> "Сброс моточасов заблокирован: текущее значение счётчика не получено."
@@ -1717,8 +1723,8 @@ class StarLineHttpApiClient(
             val gpsTimestampAdvanced = command == StarLineCommand.UPDATE_POSITION &&
                 (before.positionUpdatedAtEpochSeconds ?: 0L) > (pendingAt / 1_000L)
             if (gpsTimestampAdvanced) {
-                // The fix arrived after the original request; resolve its marker even
-                // when the first short confirmation window had already expired.
+                                                                                      
+                                                                                
                 clearPendingAction(deviceId, command)
             } else {
                 if (pendingAt <= 0L || age < 0L || age < COMMAND_PENDING_TIMEOUT_MS) {
@@ -1746,8 +1752,8 @@ class StarLineHttpApiClient(
         val wireCommand = StarLineCommandProtocol.resolveActionCommand(command, advertised)
         if (wireCommand == null) {
             val alias = StarLineCommandProtocol.requiredAlias(command) ?: "неизвестный alias"
-            val detail = controlsError?.let { "Не удалось получить каталог команд A97: $it." }
-                ?: "Выбранный A97 не объявил команду $alias."
+            val detail = controlsError?.let { "Не удалось получить каталог команд StarLine: $it." }
+                ?: "Выбранный StarLine не объявил команду $alias."
             return StarLineCommandResult(accepted = false, message = "$detail Запрос не отправлен.", observedState = before)
         }
 
@@ -1762,7 +1768,7 @@ class StarLineHttpApiClient(
         val response = try {
             authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
         } catch (cancelled: CancellationException) {
-            throw cancelled // preserve the marker: the request may already have reached StarLine
+            throw cancelled                                                                      
         } catch (error: Exception) {
             invalidateStateCache()
             return StarLineCommandResult(
@@ -1811,10 +1817,10 @@ class StarLineHttpApiClient(
             )
         }
         var lastObserved: StarLineState? = null
-        // GPS position is asynchronous on A97. A single 2.5-second read is too
-        // short: the API may acknowledge update_position before the modem/GPS fix
-        // is written into /data. Poll for up to 12.5 seconds; SIM balance remains
-        // a lightweight single observation. Pending markers prevent duplicate sends.
+                                                                               
+                                                                                  
+                                                                                  
+                                                                                     
         val confirmationAttempts = confirmationAttemptsOverride ?: when (command) {
             StarLineCommand.UPDATE_POSITION -> COMMAND_CONFIRMATION_ATTEMPTS
             StarLineCommand.GET_SIM_BALANCE, StarLineCommand.GET_SIM_BALANCE_2 -> 1
@@ -1873,18 +1879,18 @@ class StarLineHttpApiClient(
         }
 
     private fun actionConfirmedMessage(command: StarLineCommand): String = when (command) {
-        StarLineCommand.ARM_QUIET -> "Автомобиль поставлен на охрану в тихом режиме; состояние подтверждено A97."
-        StarLineCommand.DISARM_QUIET -> "Автомобиль снят с охраны в тихом режиме; состояние подтверждено A97."
-        StarLineCommand.SERVICE_MODE_ENABLE -> "Сервисный режим включён и подтверждён A97."
-        StarLineCommand.SERVICE_MODE_DISABLE -> "Сервисный режим выключен и подтверждён A97."
-        StarLineCommand.HANDS_FREE_ENABLE -> "Свободные руки включены и подтверждены A97."
-        StarLineCommand.HANDS_FREE_DISABLE -> "Свободные руки выключены и подтверждены A97."
-        StarLineCommand.UPDATE_POSITION -> "Координаты обновлены; новый timestamp получен от A97."
-        StarLineCommand.GET_SIM_BALANCE -> "Баланс SIM1 обновлён по данным A97."
-        StarLineCommand.GET_SIM_BALANCE_2 -> "Баланс SIM2 обновлён по данным A97."
-        StarLineCommand.RESET_MOTOR_HOURS -> "Счётчик моточасов сброшен; новое значение получено от A97."
-        StarLineCommand.WEBASTO_ENABLE -> "Предпусковой подогреватель включён и подтверждён A97."
-        StarLineCommand.WEBASTO_DISABLE -> "Предпусковой подогреватель выключен и подтверждён A97."
+        StarLineCommand.ARM_QUIET -> "Автомобиль поставлен на охрану в тихом режиме; состояние подтверждено StarLine."
+        StarLineCommand.DISARM_QUIET -> "Автомобиль снят с охраны в тихом режиме; состояние подтверждено StarLine."
+        StarLineCommand.SERVICE_MODE_ENABLE -> "Сервисный режим включён и подтверждён StarLine."
+        StarLineCommand.SERVICE_MODE_DISABLE -> "Сервисный режим выключен и подтверждён StarLine."
+        StarLineCommand.HANDS_FREE_ENABLE -> "Свободные руки включены и подтверждены StarLine."
+        StarLineCommand.HANDS_FREE_DISABLE -> "Свободные руки выключены и подтверждены StarLine."
+        StarLineCommand.UPDATE_POSITION -> "Координаты обновлены; новый timestamp получен от StarLine."
+        StarLineCommand.GET_SIM_BALANCE -> "Баланс SIM1 обновлён по данным StarLine."
+        StarLineCommand.GET_SIM_BALANCE_2 -> "Баланс SIM2 обновлён по данным StarLine."
+        StarLineCommand.RESET_MOTOR_HOURS -> "Счётчик моточасов сброшен; новое значение получено от StarLine."
+        StarLineCommand.WEBASTO_ENABLE -> "Предпусковой подогреватель включён и подтверждён StarLine."
+        StarLineCommand.WEBASTO_DISABLE -> "Предпусковой подогреватель выключен и подтверждён StarLine."
         else -> actionAcceptedMessage(command)
     }
 
@@ -1938,9 +1944,9 @@ class StarLineHttpApiClient(
     }
 
     private fun ensureCommandAccepted(json: JSONObject) {
-        // Public Open API usage example treats code=200 as the command ACK.
-        // Do not infer rejection from a non-empty codestring when the numeric ACK is valid;
-        // Final success is determined by the matching follow-up state field where available.
+                                                                            
+                                                                                            
+                                                                                             
         val code = json.optString("code").takeIf { it.isNotBlank() && it != "null" }
         if (code != "200") {
             val detail = firstString(json, "codestring", "message", "error", "reason")
@@ -1984,10 +1990,10 @@ class StarLineHttpApiClient(
     private fun remoteStartOwnershipKey(deviceId: String): String = "$KEY_REMOTE_START_OWNERSHIP_PREFIX${digest("SHA-256", deviceId).take(16)}"
     private fun remoteStartRequestKey(deviceId: String): String = "$KEY_REMOTE_START_REQUEST_PREFIX${digest("SHA-256", deviceId).take(16)}"
 
-    /**
-     * Call after every fresh A97 state read. A pending START becomes owned only
-     * when run/r_start is actually observed as active. A confirmed stop clears it.
-     */
+       
+                                                                                
+                                                                                   
+       
     fun observeRemoteStartOwnershipFromState(deviceId: String, state: StarLineState) {
         if (deviceId.isBlank()) return
         val active = state.engineRunning == true || state.remoteStartActive == true
@@ -2000,8 +2006,8 @@ class StarLineHttpApiClient(
             }
         } else if (state.engineRunning == false && state.remoteStartActive != true) {
             vault.remove(remoteStartOwnershipKey(deviceId))
-            // Keep a recent request marker briefly: A97 can publish the run/r_start
-            // transition asynchronously after its first accepted response.
+                                                                                    
+                                                                           
             val requestedAt = vault.get(remoteStartRequestKey(deviceId))?.toLongOrNull() ?: 0L
             val age = System.currentTimeMillis() - requestedAt
             if (requestedAt <= 0L || age < 0L || age > MAX_PENDING_REMOTE_START_REQUEST_AGE_MS) {
@@ -2130,10 +2136,10 @@ class StarLineHttpApiClient(
 
     private suspend fun executeJson(request: Request, timeoutSeconds: Long? = null): JSONObject = withContext(Dispatchers.IO) {
         val call = http.newCall(request)
-        // Track endpoints can occasionally stall on the StarLine side. Give this
-        // read-only request a shorter per-call deadline so the UI gets a clear
-        // timeout message instead of appearing to hang. Other commands keep the
-        // normal client timeouts.
+                                                                                 
+                                                                               
+                                                                                
+                                  
         timeoutSeconds?.let { call.timeout().timeout(it, TimeUnit.SECONDS) }
         call.execute().use { response ->
             val body = response.body?.string().orEmpty()
@@ -2182,11 +2188,11 @@ class StarLineHttpApiClient(
         if (state != null && state != 1) throw StarLineApiException("StarLine отклонил запрос (state=$state).")
     }
 
-    /**
-     * Creates a shareable schema outline for debugging field mapping. It never
-     * copies coordinates, identifiers, credentials, cookies, or personal data.
-     * Selected non-identifying telemetry values are included to identify units.
-     */
+       
+                                                                               
+                                                                               
+                                                                                
+       
     private fun buildSanitizedSchema(root: JSONObject): String {
         val lines = mutableListOf("CarSmartLock · безопасная структура ответа StarLine", "Значения чувствительных полей скрыты.")
         val sensitive = Regex("""(?i)(token|cookie|secret|password|email|phone|login|user|device.?id|imei|vin|serial|lat|lon|position|gps|address|plate|\bid\b)""")
@@ -2251,17 +2257,17 @@ class StarLineHttpApiClient(
 
     private data class DeviceCollectionEntry(val payload: JSONObject, val isShared: Boolean)
 
-    /**
-     * StarLine user data can contain both `devices` and `shared_devices`.
-     * Collect both lists instead of returning the first one encountered.
-     */
+       
+                                                                          
+                                                                         
+       
     private fun findDeviceCollections(root: JSONObject): List<DeviceCollectionEntry> {
         val owned = mutableListOf<DeviceCollectionEntry>()
         val shared = mutableListOf<DeviceCollectionEntry>()
         val queue = ArrayDeque<JSONObject>()
         queue.add(root)
-        // Some account responses use `data: []` for owned devices instead of
-        // wrapping the array in a `devices` property.
+                                                                             
+                                                      
         root.optJSONArray("data")?.let { direct ->
             (0 until direct.length()).mapNotNull { direct.optJSONObject(it) }
                 .forEach { owned += DeviceCollectionEntry(it, false) }
@@ -2296,16 +2302,16 @@ class StarLineHttpApiClient(
                 }
             }
         }
-        // Owned entries win duplicate IDs during the distinctBy in loadDevices.
+                                                                                
         return owned + shared
     }
 
-    /**
-     * Reads the official SDK feature flag from the common response wrappers.
-     * Some account responses wrap device data in `data`/`result` and some
-     * device responses additionally wrap the actual device in `device`.
-     * A missing value is intentionally null; callers must not guess a route.
-     */
+       
+                                                                             
+                                                                          
+                                                                        
+                                                                             
+       
     private fun readSupportedXmlSettingsFlag(root: JSONObject): Boolean? {
         val candidates = buildList {
             add(root)
@@ -2330,12 +2336,12 @@ class StarLineHttpApiClient(
         return null
     }
 
-    /**
-     * Matches the official StarLine 2 SDK routing: XML settings use the
-     * unversioned endpoint, devices without XML settings use v3. If the device
-     * feature flag was not returned by the account API, fail closed instead
-     * of guessing a write route.
-     */
+       
+                                                                        
+                                                                               
+                                                                            
+                                 
+       
     private fun settingsWritePath(deviceId: String, section: String): String {
         val xmlSettings = deviceUsesXmlSettings[deviceId]
             ?: throw StarLineApiException(
@@ -2346,8 +2352,8 @@ class StarLineHttpApiClient(
     }
 
     private suspend fun ensureDeviceWritable(deviceId: String) {
-        // If a mutation is attempted before account discovery completed, load
-        // the authoritative own/shared list first and fail closed on API errors.
+                                                                              
+                                                                                 
         if (!deviceListLoaded) loadDevices()
         require(deviceId !in sharedDeviceIds) {
             "Это устройство предоставлено через общий доступ. CarSmartLock пока разрешает только просмотр, пока StarLine не подтвердит права управления для этой роли."
@@ -2382,7 +2388,7 @@ class StarLineHttpApiClient(
 
     private fun firstLong(json: JSONObject?, vararg keys: String): Long? {
         val value = firstDouble(json, *keys) ?: return null
-        // Epoch timestamps may be delivered in milliseconds.
+                                                             
         return if (value > 10_000_000_000.0) (value / 1000.0).toLong() else value.toLong()
     }
 
@@ -2422,12 +2428,12 @@ class StarLineHttpApiClient(
     companion object {
         private const val SLID_HOST = "id.starline.ru"
         private const val API_HOST = "developer.starline.ru"
-        private const val SESSION_LIFETIME_SECONDS = 23L * 60L * 60L // Renew before the documented 24h limit.
-        // Home Assistant's official integration advises >=90 s and uses 180 s by default.
-        // Keep 3-minute polling to leave room under StarLine's 1000-request/day quota.
+        private const val SESSION_LIFETIME_SECONDS = 23L * 60L * 60L                                          
+                                                                                          
+                                                                                       
         private const val MIN_STATE_REFRESH_INTERVAL_SECONDS = 180L
-        // OBD values update slowly on many StarLine complexes; avoid repeatedly
-        // consuming the daily API budget when the user reopens the screen.
+                                                                                
+                                                                           
         private const val OBD_CACHE_TTL_SECONDS = 10_800L
         private const val OBD_MANUAL_REFRESH_COOLDOWN_SECONDS = 90L
         private const val TRACK_CACHE_TTL_SECONDS = 90L
@@ -2436,11 +2442,11 @@ class StarLineHttpApiClient(
         private const val COMMAND_CONFIRMATION_ATTEMPTS = 5
         private const val COMMAND_CONFIRMATION_DELAY_MS = 2_500L
         private const val COMMAND_DEBOUNCE_MS = 15_000L
-        // Persist an unresolved target for two minutes. The next send is blocked
-        // across app restarts until a fresh snapshot resolves it or the interval expires.
+                                                                                 
+                                                                                          
         private const val COMMAND_PENDING_TIMEOUT_MS = 120_000L
-        // The ownership marker expires well beyond the longest supported 60-minute
-        // timed start, but cannot authorize a stop indefinitely after a manual start.
+                                                                                   
+                                                                                      
         private const val MAX_REMOTE_START_OWNERSHIP_AGE_MS = 2L * 60L * 60L * 1_000L
         private const val KEY_PENDING_ARM_TARGET_PREFIX = "starline.pending_arm_target."
         private const val KEY_PENDING_ARM_AT_PREFIX = "starline.pending_arm_at."

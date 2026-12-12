@@ -4,10 +4,10 @@ import com.carsmartlock.data.source.starline.StarLineState
 import java.time.Instant
 import java.util.UUID
 
-/**
- * A local observation made by CarSmartLock while comparing two StarLine snapshots.
- * This is not the manufacturer's complete event archive.
- */
+   
+                                                                                   
+                                                         
+   
 data class VehicleHistoryEvent(
     val id: String,
     val occurredAtEpochSeconds: Long,

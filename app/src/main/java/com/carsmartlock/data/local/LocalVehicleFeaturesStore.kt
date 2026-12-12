@@ -12,7 +12,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Local CarSmartLock reminder. Values are absolute odometer / motor-hour targets. */
+                                                                                      
 enum class ReminderMetric { DATE, MILEAGE, MOTOR_HOURS }
 
 data class VehicleReminder(
@@ -23,7 +23,7 @@ data class VehicleReminder(
     val target: String,
     val notified: Boolean = false,
     val createdAtEpochSeconds: Long = System.currentTimeMillis() / 1000L,
-    /** Optional early warning distance in days, kilometres, or motor-hours. */
+                                                                               
     val earlyThreshold: String = "",
     val earlyNotified: Boolean = false,
     val archived: Boolean = false
@@ -34,7 +34,7 @@ data class LocalVehicleProfile(
     val registrationPlate: String = "",
     val vin: String = "",
     val category: String = "Легковой",
-    /** Local trim metadata used only for fuel-volume estimation; never sent to StarLine. */
+                                                                                            
     val driveLayout: String = "2WD"
 )
 
@@ -46,7 +46,7 @@ data class VehicleGeofence(
     val radiusMeters: Int,
     val notifyOnEntry: Boolean = true,
     val notifyOnExit: Boolean = true,
-    /** Null means CarSmartLock has not established the initial inside/outside baseline yet. */
+                                                                                               
     val lastInside: Boolean? = null,
     val lastEvaluatedPositionAtEpochSeconds: Long? = null
 )
@@ -71,10 +71,10 @@ enum class LocalNotificationCategory(val key: String, val title: String) {
     REED("reed", "Контроль датчиков / герконов")
 }
 
-/**
- * Stores user-created convenience features on this phone. These are not StarLine
- * cloud subscriptions and are not synchronized to the manufacturer's servers.
- */
+   
+                                                                                 
+                                                                              
+   
 class LocalVehicleFeaturesStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
@@ -225,10 +225,10 @@ class LocalVehicleFeaturesStore(context: Context) {
         return all
     }
 
-    /**
-     * Updates geofence state only for a newer GPS fix. First fix establishes a
-     * baseline and deliberately does not fire an entry/exit notification.
-     */
+       
+                                                                               
+                                                                          
+       
     @Synchronized
     fun evaluateGeofences(latitude: Double, longitude: Double, positionAtEpochSeconds: Long): List<GeofenceTransition> {
         if (!latitude.isFinite() || !longitude.isFinite() || positionAtEpochSeconds <= 0L) return emptyList()

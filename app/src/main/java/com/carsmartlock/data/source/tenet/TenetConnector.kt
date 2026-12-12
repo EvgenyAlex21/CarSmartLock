@@ -10,11 +10,11 @@ import com.carsmartlock.data.source.ConnectorNotReadyException
 import com.carsmartlock.data.source.VehicleConnector
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * TENET IOV connector. The production implementation is injected through [TenetIovSdkPort]
- * only when a provider-approved SDK and its integration terms are available.
- * It intentionally does not call private /telematics endpoints or reuse the APK's embedded keys.
- */
+   
+                                                                                           
+                                                                             
+                                                                                                 
+   
 class TenetConnector(
     private val sdk: TenetIovSdkPort? = null,
     private val activationConfirmedInOfficialApp: Boolean = true
@@ -51,11 +51,11 @@ class TenetConnector(
     @Volatile
     private var latestState: TenetIovVehicleState? = null
 
-    /**
-     * An action remains locked after an intermediate/ambiguous result until a later fresh
-     * VehicleState explicitly shows its target. This is intentionally in-memory for now;
-     * a production SDK integration must persist this lock securely across process death.
-     */
+       
+                                                                                          
+                                                                                         
+                                                                                         
+       
     @Volatile
     private var unresolvedAction: TenetIovAction? = null
 
@@ -88,7 +88,7 @@ class TenetConnector(
                 source = source
             )
 
-            // Read-before-write: without a fresh state, do not send a remote vehicle command.
+                                                                                              
             val before = try {
                 port.getVehicleState().also(::acceptObservedState)
             } catch (failure: Exception) {
@@ -145,9 +145,9 @@ class TenetConnector(
                     source = source
                 )
                 !before.requiresStateConfirmation(action) -> {
-                    // A terminal command stage without a stable state field is still not
-                    // enough to advertise vehicle-state confirmation. Keep one-shot actions
-                    // locked until an explicit operator review to avoid accidental repeats.
+                                                                                         
+                                                                                            
+                                                                                            
                     unresolvedAction = action
                     CommandExecution.Accepted(
                         source = source,
@@ -157,8 +157,8 @@ class TenetConnector(
                     )
                 }
                 else -> {
-                    // A successful command stage is not enough: read back fresh state and
-                    // compare the actual target before calling the operation confirmed.
+                                                                                          
+                                                                                        
                     val after = try {
                         port.getVehicleState().also(::acceptObservedState)
                     } catch (_: Exception) {
@@ -209,16 +209,16 @@ class TenetConnector(
         unresolvedAction = null
     }
 
-    /**
-     * Manual recovery for one-shot IOV operations that have no persistent VehicleState field.
-     * Stateful operations are cleared automatically only after a fresh target-state match.
-     */
+       
+                                                                                              
+                                                                                           
+       
     fun acknowledgeUnresolvedAfterManualReview(): Boolean {
         val pending = unresolvedAction ?: return false
         val observed = latestState
         if (observed?.requiresStateConfirmation(pending) == true && observed.confirmsTarget(pending) == false) {
-            // A known contradictory state blocks acknowledgement. Missing fields are
-            // inconclusive, so a human who checked the vehicle may clear the pending lock.
+                                                                                     
+                                                                                           
             return false
         }
         unresolvedAction = null
@@ -246,11 +246,11 @@ class TenetConnector(
         VehicleCommand.STOP_ENGINE -> TenetIovAction.StopEngine
         VehicleCommand.LOCK_DOORS -> TenetIovAction.LockDoors
         VehicleCommand.UNLOCK_DOORS -> TenetIovAction.UnlockDoors
-        VehicleCommand.OPEN_TRUNK -> null // A generic OPEN_TRUNK cannot safely choose unlock vs powered open.
+        VehicleCommand.OPEN_TRUNK -> null                                                                     
         VehicleCommand.HORN_AND_LIGHTS -> TenetIovAction.HornAndBlink
         VehicleCommand.ARM_SECURITY -> TenetIovAction.EnableAntiTheft
         VehicleCommand.DISARM_SECURITY -> TenetIovAction.DisableAntiTheft
         VehicleCommand.START_CLIMATE,
-        VehicleCommand.STOP_CLIMATE -> null // ClimateControlDto requires explicit, verified settings.
+        VehicleCommand.STOP_CLIMATE -> null                                                           
     }
 }

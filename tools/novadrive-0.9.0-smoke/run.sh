@@ -2,13 +2,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="$ROOT/app/build.gradle.kts"
-TRACK="$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineTrackPayloadMapper.kt"
-TRACK_MODEL="$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineConnector.kt"
-CLIENT="$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt"
-MAIN="$ROOT/app/src/main/java/com/novadrive/MainActivity.kt"
-UI="$ROOT/app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt"
-MAP="$ROOT/app/src/main/java/com/novadrive/ui/StarLineTrackMapView.kt"
-WORKER="$ROOT/app/src/main/java/com/novadrive/data/local/VehicleFeatureBackgroundMonitor.kt"
+TRACK="$ROOT/app/src/main/java/com/carsmartlock/data/source/starline/StarLineTrackPayloadMapper.kt"
+TRACK_MODEL="$ROOT/app/src/main/java/com/carsmartlock/data/source/starline/StarLineConnector.kt"
+CLIENT="$ROOT/app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt"
+MAIN="$ROOT/app/src/main/java/com/carsmartlock/MainActivity.kt"
+UI="$ROOT/app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt"
+MAP="$ROOT/app/src/main/java/com/carsmartlock/ui/StarLineTrackMapView.kt"
+WORKER="$ROOT/app/src/main/java/com/carsmartlock/data/local/VehicleFeatureBackgroundMonitor.kt"
 
  grep -Fq 'versionCode = 37' "$BUILD"
  grep -Fq 'versionName = "0.9.6"' "$BUILD"
@@ -67,10 +67,10 @@ for file in \
   test -s "$ROOT/$file"
 done
 
-grep -Fq 'resolveTimedEngineStart' "$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineCommandProtocol.kt"
+grep -Fq 'resolveTimedEngineStart' "$ROOT/app/src/main/java/com/carsmartlock/data/source/starline/StarLineCommandProtocol.kt"
 grep -Fq 'startEngineForMinutes' "$CLIENT"
 grep -Fq 'ign_start_nn' "$MAIN"
-grep -Fq 'settingsSearchQuery' "$ROOT/app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt"
+grep -Fq 'settingsSearchQuery' "$ROOT/app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt"
 grep -Fq 'loadObdReport(deviceId, forceRefresh = true)' "$MAIN"
-grep -Fq 'опрашивает коды ошибок во время поездки' "$ROOT/app/src/main/java/com/novadrive/ui/StarLineAdvancedScreens.kt"
-echo 'NOVADRIVE_0_9_0_STARLINE_PARITY_SMOKE_OK'
+grep -Fq 'опрашивает коды ошибок во время поездки' "$ROOT/app/src/main/java/com/carsmartlock/ui/StarLineAdvancedScreens.kt"
+echo 'CARSMARTLOCK_0_9_0_STARLINE_PARITY_SMOKE_OK'

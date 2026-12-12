@@ -1,8 +1,8 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-lock = (root / "app/src/main/java/com/novadrive/security/AppLockManager.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+lock = (root / "app/src/main/java/com/carsmartlock/security/AppLockManager.kt").read_text()
 gradle = (root / "app/build.gradle.kts").read_text()
 checks = {
     "version 0.9.26 / code 57": 'versionName = "0.9.26"' in gradle and "versionCode = 57" in gradle,
@@ -16,7 +16,7 @@ checks = {
     "authentication and reset messages are centered": 'textAlign = androidx.compose.ui.text.style.TextAlign.Center' in main and 'PIN сброшен' in main,
     "biometric is attempted before PIN on unlock": 'mode == AppLockMode.UNLOCK && biometricEnabled && biometricAvailable' in main,
     "PIN fallback message after fingerprint failure": 'Отпечаток не подтверждён. Введи PIN-код для входа.' in main,
-    "PIN fallback remains available": 'Использовать PIN NovaDrive' in main and 'PIN-код' in main,
+    "PIN fallback remains available": 'Использовать PIN CarSmartLock' in main and 'PIN-код' in main,
     "lock after app leaves foreground": 'Lifecycle.Event.ON_STOP' in main,
     "settings include PIN and biometric management": 'Сменить PIN-код' in main and 'onBiometricSettingChanged' in main,
     "forgot-PIN recovery uses Android device verification": 'Подтверждение владельца телефона' in main and 'resetAfterDeviceCredential' in main,

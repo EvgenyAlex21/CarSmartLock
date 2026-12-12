@@ -282,7 +282,7 @@ fun StarLineTrackReplayScreen(
                     "Конец периода" to formatAdvancedTime(track.endEpochSeconds),
                     "Длина маршрута" to track.distanceKm?.let { "${"%.2f".format(it)} км" },
                     "Длительность" to track.durationSeconds?.let(::formatDuration),
-                    "Максимальная скорость (как передал StarLine)" to maxSpeed?.let { value ->
+                    "Максимальная скорость" to maxSpeed?.let { value ->
                         "${"%.0f".format(value)}${points.firstNotNullOfOrNull { it.speedUnit }?.let { " $it" }.orEmpty()}"
                     },
                     "Получено" to formatAdvancedTime(track.fetchedAtEpochSeconds)
@@ -378,7 +378,7 @@ fun StarLineTrackReplayScreen(
                     }
                 }
             } else {
-                item { AdvancedEmpty("Точки маршрута не распознаны", "Запрос завершился, но ответ StarLine не содержит координат в известных форматах. Я не буду рисовать фиктивный маршрут. Нужен обезличенный пример ответа A97, чтобы расширить сопоставление.") }
+                item { AdvancedEmpty("Точки маршрута не распознаны", "Запрос завершился, но ответ StarLine не содержит координат в известных форматах. Я не буду рисовать фиктивный маршрут. Нужен обезличенный пример ответа StarLine, чтобы расширить сопоставление.") }
             }
         } else {
             item { AdvancedEmpty("Маршрут ещё не загружен", "Выбери дату и запроси GPS-трек. После загрузки появится линия движения и ползунок воспроизведения по точкам.") }
@@ -491,7 +491,7 @@ fun SimManagementOverviewScreen(
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("СПРАВОЧНИК ТАРИФОВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Каталог тарифов недоступен через используемый метод StarLine Open API: сервер отвечает, что действие tariffs не найдено. Чтобы не показывать фиктивные предложения и не отправлять повторные ошибочные запросы, актуальные условия открываются в официальном справочнике StarLine.",
+                        "Каталог тарифов недоступен через метод StarLine API. Чтобы не показывать фиктивные предложения и не отправлять повторные ошибочные запросы, актуальные условия открываются в официальном справочнике StarLine.",
                         fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(
@@ -570,9 +570,9 @@ private fun TrackPointDetails(point: StarLineTrackPoint, isStart: Boolean, isEnd
         "Скорость" to point.speedValue?.let { value ->
             "${"%.0f".format(value)}${point.speedUnit?.let { " $it" }.orEmpty()}"
         },
-        "Индекс скорости (raw)" to point.speedIndex?.toString(),
+        "Индекс скорости" to point.speedIndex?.toString(),
         "Тип точки" to point.nodeType,
-        "Ожидание (waiting_time, raw)" to point.waitingTimeRaw?.toString(),
+        "Ожидание" to point.waitingTimeRaw?.toString(),
         "Метка" to when { point.nodeType == "STOP" -> "Остановка"; isStart -> "Начало маршрута"; isEnd -> "Конец маршрута"; else -> "В пути" }
     ))
 }

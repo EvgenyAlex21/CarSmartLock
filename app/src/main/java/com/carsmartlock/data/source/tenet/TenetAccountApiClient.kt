@@ -12,16 +12,16 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Public TENET Gateway account client.
- *
- * The documented LoginByPassword operation is GET /garage/v1/Auth/LoginByPassword
- * with query parameters `l` and `p`, returning AccessToken, RefreshToken and UserId.
- * Passwords are never persisted. Returned session tokens are encrypted by Android Keystore.
- *
- * IMPORTANT: this is only the TENET garage/account session. It does NOT create an IOV
- * telematics token and must never be treated as an initialized IovTelematics session.
- */
+   
+                                       
+  
+                                                                                  
+                                                                                     
+                                                                                            
+  
+                                                                                      
+                                                                                      
+   
 class TenetAccountApiClient(
     private val vault: AndroidSecretVault,
     private val http: OkHttpClient = OkHttpClient.Builder()
@@ -29,8 +29,8 @@ class TenetAccountApiClient(
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.SECONDS)
-        // Login credentials are placed in query parameters by the published API contract.
-        // Disable redirects so credentials cannot be forwarded to another host.
+                                                                                          
+                                                                                
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
@@ -45,8 +45,8 @@ class TenetAccountApiClient(
             require(password.isNotEmpty()) { "Укажи пароль TENET." }
             require(VIN_PATTERN.matches(vin.trim().uppercase())) { "VIN должен содержать 17 допустимых символов." }
 
-            // The public TENET contract defines LoginByPassword as GET with `l` and `p`.
-            // String is required by OkHttp's URL builder; it is not persisted or logged.
+                                                                                         
+                                                                                         
             val passwordValue = String(password)
             val url = HttpUrl.Builder()
                 .scheme("https")
@@ -73,13 +73,13 @@ class TenetAccountApiClient(
             val refreshToken = loginJson.optString("RefreshToken").takeUnless { it.isBlank() || it == "null" }
             val userId = loginJson.optLong("UserId").takeIf { it > 0L }
 
-            // Commit the new session only after a successful login response.
+                                                                             
             vault.put(KEY_ACCESS_TOKEN, accessToken)
             if (refreshToken != null) vault.put(KEY_REFRESH_TOKEN, refreshToken) else vault.remove(KEY_REFRESH_TOKEN)
             userId?.let { vault.put(KEY_USER_ID, it.toString()) } ?: vault.remove(KEY_USER_ID)
             vault.put(KEY_LOGIN_AT_EPOCH_SECONDS, (System.currentTimeMillis() / 1000L).toString())
-            // Encrypted locally so the garage request can be retried without asking for
-            // the TENET password or repeating LoginByPassword.
+                                                                                        
+                                                               
             vault.put(KEY_LAST_VIN, normalizedVin)
 
             val cars = try {
@@ -87,7 +87,7 @@ class TenetAccountApiClient(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                // Account authentication can succeed while the garage read is unavailable.
+                                                                                           
                 return@withContext TenetAccountConnectResult(
                     authenticated = true,
                     userId = userId,
@@ -129,10 +129,10 @@ class TenetAccountApiClient(
         loadCarsWithToken(token)
     }
 
-    /**
-     * Repeats only GET /garage/v1/Cars using the encrypted saved account token.
-     * It never asks for or resends the password.
-     */
+       
+                                                                                
+                                                 
+       
     suspend fun retryGarageCheck(): TenetAccountConnectResult = withContext(Dispatchers.IO) {
         val token = vault.get(KEY_ACCESS_TOKEN)
             ?: throw TenetAccountApiException("Сначала войди в аккаунт TENET.")
@@ -179,8 +179,8 @@ class TenetAccountApiClient(
         } catch (failure: TenetAccountApiException) {
             if (failure.httpStatus != 503) throw failure
 
-            // Use one additional, read-only public endpoint to distinguish a Cars-service
-            // outage from a token/account-context problem. Never retain ClientInfo content.
+                                                                                          
+                                                                                            
             val clientInfoProbe = probeClientInfo(accessToken)
             val carsProbe = TenetEndpointProbe(
                 statusCode = failure.httpStatus,
@@ -226,10 +226,10 @@ class TenetAccountApiClient(
         }
     }
 
-    /**
-     * Probes the public profile-read endpoint with the same account token.
-     * The response body (which may contain personal data) is deliberately discarded.
-     */
+       
+                                                                           
+                                                                                     
+       
     private fun probeClientInfo(accessToken: String): TenetEndpointProbe {
         val url = HttpUrl.Builder()
             .scheme("https")
@@ -246,8 +246,8 @@ class TenetAccountApiClient(
             .build()
 
         return try {
-            // Keep the diagnostic bounded; a failed health probe must not look like a
-            // permanently spinning retry in the UI.
+                                                                                      
+                                                    
             val diagnosticHttp = http.newBuilder()
                 .callTimeout(8, TimeUnit.SECONDS)
                 .build()

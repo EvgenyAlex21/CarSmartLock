@@ -5,10 +5,10 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-main = (root / 'app/src/main/java/com/novadrive/MainActivity.kt').read_text()
-api = (root / 'app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt').read_text()
-vis = (root / 'app/src/main/java/com/novadrive/ui/TenetT7Visualization.kt').read_text()
-tools = (root / 'app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt').read_text()
+main = (root / 'app/src/main/java/com/carsmartlock/MainActivity.kt').read_text()
+api = (root / 'app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt').read_text()
+vis = (root / 'app/src/main/java/com/carsmartlock/ui/TenetT7Visualization.kt').read_text()
+tools = (root / 'app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt').read_text()
 build = (root / 'app/build.gradle.kts').read_text()
 control = main[main.index('private fun StarLineControlScreen('):main.index('private fun toFriendlyCommandMessage')]
 home = main[main.index('private fun HomeScreen('):main.index('@Composable\nprivate fun VehicleHeroCard')]
@@ -29,5 +29,5 @@ for label, ok in checks.items():
     if not ok:
         raise SystemExit('FAILED: ' + label)
     print('OK: ' + label)
-print('NOVADRIVE_0_9_16_PHASE_1_5_SMOKE_OK')
+print('CARSMARTLOCK_0_9_16_PHASE_1_5_SMOKE_OK')
 PY

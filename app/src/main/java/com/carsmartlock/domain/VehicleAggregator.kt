@@ -4,11 +4,11 @@ import com.carsmartlock.data.model.SourcedValue
 import java.time.Duration
 import java.time.Instant
 
-/**
- * Selects the freshest real observation. It never substitutes a demo/default
- * value for missing telemetry. A caller may mark the selected value stale
- * using the provided freshness window.
- */
+   
+                                                                             
+                                                                          
+                                       
+   
 class VehicleAggregator(
     private val freshnessWindow: Duration = Duration.ofMinutes(5)
 ) {

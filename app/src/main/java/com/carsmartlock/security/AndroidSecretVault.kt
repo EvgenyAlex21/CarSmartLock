@@ -10,11 +10,11 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Small Android Keystore-backed store for future personal API credentials.
- * It stores ciphertext in app-private SharedPreferences; the AES key never
- * leaves Android Keystore. Do not log plaintext values or ciphertext payloads.
- */
+   
+                                                                           
+                                                                           
+                                                                               
+   
 class AndroidSecretVault(context: Context) {
     private val preferences = context.getSharedPreferences("nova_secure_store", Context.MODE_PRIVATE)
     private val keyAlias = "com.carsmartlock.credentials.aes.v1"

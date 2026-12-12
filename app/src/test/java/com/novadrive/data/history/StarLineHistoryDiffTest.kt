@@ -1,7 +1,7 @@
-package com.novadrive.data.history
+package com.carsmartlock.data.history
 
-import com.novadrive.data.source.starline.StarLineAlarmFlags
-import com.novadrive.data.source.starline.StarLineState
+import com.carsmartlock.data.source.starline.StarLineAlarmFlags
+import com.carsmartlock.data.source.starline.StarLineState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

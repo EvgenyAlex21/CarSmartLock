@@ -4,12 +4,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.ArrayDeque
 
-/**
- * Maps the documented StarLine `/ways` response (`way[]` -> TRACK -> nodes[])
- * and retains a legacy compact shape for earlier fixtures. Coordinate order is
- * endpoint-specific: `/ways` nodes use x=latitude/y=longitude, while `/data`
- * position uses a different mapping. Iterative traversal and hard caps bound work.
- */
+   
+                                                                              
+                                                                               
+                                                                             
+                                                                                   
+   
 internal data class StarLineTrackMapping(
     val points: List<StarLineTrackPoint>,
     val truncated: Boolean
@@ -26,10 +26,10 @@ internal object StarLineTrackPayloadMapper {
         val pending = ArrayDeque<Any>()
         pending.addLast(root)
         var visitedNodes = 0
-        // The documented /ways response has a top-level `way` array. In this
-        // endpoint (unlike /data position) x is latitude and y is longitude.
-        // Older StarLine 2 compact fixtures used x=longitude/y=latitude; keep
-        // that legacy mapping only for responses without the documented `way`.
+                                                                             
+                                                                             
+                                                                              
+                                                                               
         val documentedWaysSchema = root.optJSONArray("way") != null
 
         while (pending.isNotEmpty() && visitedNodes < MAX_VISITED_NODES && points.size < MAX_TRACK_POINTS) {
@@ -52,9 +52,9 @@ internal object StarLineTrackPayloadMapper {
                     } else {
                         firstDouble(value, "x", "longitude", "lng", "lon")
                     }
-                    // A TRACK object wraps its `nodes`; do not insert its summary
-                    // coordinate as a fake movement sample. STOP entries are real
-                    // route markers and are retained as a point in the route.
+                                                                                  
+                                                                                  
+                                                                              
                     val isPointCandidate = !isTrackContainer && !isTimezoneMarker && !isNoSignalMarker &&
                         latitude != null && longitude != null &&
                         latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
@@ -80,7 +80,7 @@ internal object StarLineTrackPayloadMapper {
                         )
                     }
 
-                    // Preserve source order by pushing child containers in reverse.
+                                                                                    
                     val children = ArrayList<Any>()
                     val keys = value.keys()
                     while (keys.hasNext()) {

@@ -5,13 +5,13 @@ python3 - "$ROOT" <<'PYCODE'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-vehicle = (root / "app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt").read_text()
-advanced = (root / "app/src/main/java/com/novadrive/ui/StarLineAdvancedScreens.kt").read_text()
-osm = (root / "app/src/main/java/com/novadrive/ui/OsmTileMapView.kt").read_text()
-vehicle_map = (root / "app/src/main/java/com/novadrive/ui/VehicleMapView.kt").read_text()
-track_map = (root / "app/src/main/java/com/novadrive/ui/StarLineTrackMapView.kt").read_text()
-mapper = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineTrackPayloadMapper.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+vehicle = (root / "app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt").read_text()
+advanced = (root / "app/src/main/java/com/carsmartlock/ui/StarLineAdvancedScreens.kt").read_text()
+osm = (root / "app/src/main/java/com/carsmartlock/ui/OsmTileMapView.kt").read_text()
+vehicle_map = (root / "app/src/main/java/com/carsmartlock/ui/VehicleMapView.kt").read_text()
+track_map = (root / "app/src/main/java/com/carsmartlock/ui/StarLineTrackMapView.kt").read_text()
+mapper = (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineTrackPayloadMapper.kt").read_text()
 build = (root / "app/build.gradle.kts").read_text()
 checks = {
     "release is version 0.9.20 / code 51": 'versionName = "0.9.20"' in build and 'versionCode = 51' in build,
@@ -28,10 +28,10 @@ checks = {
     "settings screen removes timestamp and manual refresh action": 'Данные от ${formatTimestamp(deviceSettings.fetchedAtEpochSeconds)}' not in vehicle and 'onRefresh: () -> Unit' not in vehicle and 'Обновить' not in vehicle[vehicle.index('fun DeviceSettingsOverviewScreen'):vehicle.index('fun NotificationSettingsScreen')],
     "settings refresh automatically on visible screen at a restrained interval": 'profileToolRoute != ProfileToolRoute.SMART_COMFORT && profileToolRoute != ProfileToolRoute.DEVICE_SETTINGS' in main and 'delay(600_000L)' in main and 'System.currentTimeMillis() / 1000L - fetchedAt < 600L' in main,
     "settings search updates immediately and includes raw API fields": 'rememberSaveable { mutableStateOf("") }' in vehicle and 'onValueChange = { settingsSearchQuery = it.take(80) }' in vehicle and 'matchingApiSettings' in vehicle and 'НАЙДЕННЫЕ ПОЛЯ STARLINE' in vehicle,
-    "undocumented tariff endpoint and unused tariff API methods are removed": 'onLoadTariffs' not in advanced and 'tariffCatalog:' not in advanced and 'refreshStarLineSimTariffs' not in main and 'connectStarLineTariff' not in main and 'loadSimTariffs' not in (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt").read_text() and '/tariffs' not in (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt").read_text(),
+    "undocumented tariff endpoint and unused tariff API methods are removed": 'onLoadTariffs' not in advanced and 'tariffCatalog:' not in advanced and 'refreshStarLineSimTariffs' not in main and 'connectStarLineTariff' not in main and 'loadSimTariffs' not in (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt").read_text() and '/tariffs' not in (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt").read_text(),
     "official tariff guide button is centered and uses the requested title": 'Открыть справочник тарифов' in advanced and 'TextAlign.Center' in advanced and 'starline.ru/tariffs/' in advanced,
-    "brand image is used by app header and launcher": 'novadrive_brand_mark' in main and 'android:icon="@drawable/novadrive_brand_mark"' in (root / "app/src/main/AndroidManifest.xml").read_text(),
-    "notifications use NovaDrive monochrome icon": 'ic_notification_novadrive' in (root / "app/src/main/java/com/novadrive/data/local/LocalVehicleNotificationManager.kt").read_text(),
+    "brand image is used by app header and launcher": 'carsmartlock_brand_mark' in main and 'android:icon="@drawable/carsmartlock_brand_mark"' in (root / "app/src/main/AndroidManifest.xml").read_text(),
+    "notifications use CarSmartLock monochrome icon": 'ic_notification_carsmartlock' in (root / "app/src/main/java/com/carsmartlock/data/local/LocalVehicleNotificationManager.kt").read_text(),
     "large running-engine countdown is shown on dashboard": 'EngineRuntimeCard(deadlineEpochSeconds' in main and 'До автоматической остановки' in main,
     "SIM and DTC explanatory paragraphs are removed": 'Второй слот SIM2 не подтверждён ответом устройства' not in advanced and 'Основной номер сохраняется в поле tel' not in advanced and 'Как обновляются DTC:' not in advanced,
 }
@@ -39,5 +39,5 @@ for label, ok in checks.items():
     if not ok:
         raise SystemExit("FAILED: " + label)
     print("OK: " + label)
-print(f"NOVADRIVE_0_9_20_SMOKE_OK ({len(checks)} checks)")
+print(f"CARSMARTLOCK_0_9_20_SMOKE_OK ({len(checks)} checks)")
 PYCODE

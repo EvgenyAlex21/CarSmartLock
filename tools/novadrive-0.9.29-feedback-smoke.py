@@ -1,12 +1,12 @@
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 gradle = (root / "app/build.gradle.kts").read_text()
-helper = (root / "app/src/main/java/com/novadrive/ui/TransientMessage.kt").read_text()
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-advanced = (root / "app/src/main/java/com/novadrive/ui/StarLineAdvancedScreens.kt").read_text()
-vehicle = (root / "app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt").read_text()
-setup = (root / "app/src/main/java/com/novadrive/ui/StarLineSetupDialog.kt").read_text()
-tenet = (root / "app/src/main/java/com/novadrive/ui/TenetAccountSetupDialog.kt").read_text()
+helper = (root / "app/src/main/java/com/carsmartlock/ui/TransientMessage.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+advanced = (root / "app/src/main/java/com/carsmartlock/ui/StarLineAdvancedScreens.kt").read_text()
+vehicle = (root / "app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt").read_text()
+setup = (root / "app/src/main/java/com/carsmartlock/ui/StarLineSetupDialog.kt").read_text()
+tenet = (root / "app/src/main/java/com/carsmartlock/ui/TenetAccountSetupDialog.kt").read_text()
 checks = {
     "version 0.9.29 / code 60": 'versionName = "0.9.29"' in gradle and "versionCode = 60" in gradle,
     "shared transient feedback helper": "delay(timeoutMillis)" in helper and "LaunchedEffect(message)" in helper,

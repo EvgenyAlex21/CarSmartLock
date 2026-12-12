@@ -198,7 +198,7 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
 
 private enum class ProfileToolRoute { APP_SETTINGS, NOTIFICATION_CENTER, VEHICLE_PROFILE, REMINDERS, GEOFENCES, NOTIFICATIONS, PERMISSIONS, DEVICE_SETTINGS, SMART_COMFORT, OBD, TRACKS, SIM }
 
-private const val AUTO_STATE_REFRESH_INTERVAL_MS = 180_000L
+private const val AUTO_STATE_REFRESH_INTERVAL_MS = 60_000L
 private const val AUTO_GPS_STALE_AFTER_SECONDS = 600L
 private const val AUTO_GPS_REQUEST_INTERVAL_SECONDS = 1_800L
 private const val AUTO_GPS_LAST_REQUEST_VAULT_PREFIX = "starline.auto_gps_last_request."
@@ -842,6 +842,7 @@ private fun CarSmartLockMainApp(
     var starLineComfortDeviceId by remember { mutableStateOf<String?>(null) }
     var starLineComfortLoading by remember { mutableStateOf(false) }
     var starLineComfortError by remember { mutableStateOf<String?>(null) }
+    var starLineComfortSavedMessage by remember { mutableStateOf<String?>(null) }
     var starLineSettingsLoading by remember { mutableStateOf(false) }
     var starLineSettingsSaving by remember { mutableStateOf(false) }
     var starLineSettingsError by remember { mutableStateOf<String?>(null) }
@@ -871,6 +872,7 @@ private fun CarSmartLockMainApp(
     AutoClearTransientMessage(starLineRefreshMessage) { starLineRefreshMessage = null }
     AutoClearTransientMessage(starLineControlsError) { starLineControlsError = null }
     AutoClearTransientMessage(starLineComfortError) { starLineComfortError = null }
+    AutoClearTransientMessage(starLineComfortSavedMessage) { starLineComfortSavedMessage = null }
     AutoClearTransientMessage(starLineSettingsError) { starLineSettingsError = null }
     AutoClearTransientMessage(starLinePushError) { starLinePushError = null }
     AutoClearTransientMessage(vehicleProfileSaveMessage) { vehicleProfileSaveMessage = null }
@@ -886,6 +888,7 @@ private fun CarSmartLockMainApp(
         starLineRefreshMessage = null
         starLineControlsError = null
         starLineComfortError = null
+        starLineComfortSavedMessage = null
         starLineSettingsError = null
         starLinePushError = null
         vehicleProfileSaveMessage = null
@@ -990,6 +993,7 @@ private fun CarSmartLockMainApp(
 
         starLineComfortLoading = true
         starLineComfortError = null
+        starLineComfortSavedMessage = null
         try {
             starLineComfortDetails = starLineApi.loadSmartComfortOptions(deviceId)
             starLineComfortOptions = starLineComfortDetails.mapNotNull { it.name }.distinct()
@@ -1526,10 +1530,12 @@ private fun CarSmartLockMainApp(
                 starLineComfortDetails = starLineApi.saveSmartComfortOptions(deviceId, options)
                 starLineComfortOptions = starLineComfortDetails.mapNotNull { it.name }.distinct()
                 starLineComfortError = null
+                starLineComfortSavedMessage = "Настройки переданы в StarLine и подтверждены повторным чтением."
                 starLineSettingsError = null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                starLineComfortSavedMessage = null
                 starLineSettingsError = failure.message ?: "StarLine не подтвердил изменение умного комфорта."
             } finally {
                 starLineSettingsSaving = false
@@ -1729,7 +1735,7 @@ private fun CarSmartLockMainApp(
         if (securityCommandBusy) return
         val device = starLineDevice ?: return
         securityCommandBusy = true
-        securityCommandMessage = "Отправляем запрос запуска на $minutes минут и ожидаем подтверждение A97…"
+        securityCommandMessage = "Отправляем запрос запуска на $minutes минут и ожидаем подтверждение StarLine…"
         scope.launch {
             try {
                 val startedAtEpochSeconds = Instant.now().epochSecond
@@ -1776,7 +1782,7 @@ private fun CarSmartLockMainApp(
                         occurredAtEpochSeconds = Instant.now().epochSecond,
                         source = "StarLine · CarSmartLock",
                         title = if (result.confirmed) "Двигатель запущен на $minutes мин." else "Запрос запуска на $minutes мин. отправлен",
-                        detail = if (result.confirmed) "Состояние двигателя подтверждено повторным чтением A97." else "StarLine принял запрос; физическое выполнение пока не подтверждено. Повторно не отправлять."
+                        detail = if (result.confirmed) "Состояние двигателя подтверждено повторным чтением StarLine." else "StarLine принял запрос; физическое выполнение пока не подтверждено. Повторно не отправлять."
                     )))
                 }
 
@@ -1810,7 +1816,7 @@ private fun CarSmartLockMainApp(
         if (isQuickTelemetryRequest) quickTelemetryCommandBusy = true else securityCommandBusy = true
         securityCommandMessage = when {
             isQuickTelemetryRequest -> "Запрашиваем новые данные StarLine…"
-            command == StarLineCommand.START_ENGINE -> "Проверяем доступность команды и актуальное состояние A97…"
+            command == StarLineCommand.START_ENGINE -> "Проверяем доступность команды и актуальное состояние StarLine…"
             command == StarLineCommand.STOP_ENGINE -> "Проверяем состояние двигателя и условия безопасной остановки…"
             command == StarLineCommand.ARM -> "Проверяем состояние автомобиля перед постановкой на охрану…"
             command == StarLineCommand.DISARM -> "Проверяем состояние охраны перед снятием…"
@@ -1916,9 +1922,9 @@ private fun CarSmartLockMainApp(
                                 }
                             },
                             detail = if (result.confirmed) {
-                                "Изменение подтверждено повторным чтением состояния A97."
+                                "Изменение подтверждено повторным чтением состояния StarLine."
                             } else {
-                                "Запрос принят StarLine; физическое выполнение пока не подтверждено данными A97."
+                                "Запрос принят StarLine; физическое выполнение пока не подтверждено данными StarLine."
                             }
                         ))
                     )
@@ -2008,6 +2014,7 @@ private fun CarSmartLockMainApp(
                         readOnly = starLineDevice?.isShared == true,
                         webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }),
                         onWebastoCommand = { command -> pendingSecurityCommand = command },
+                        saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) }
                     )
                 } else StarLineControlScreen(
@@ -2119,7 +2126,7 @@ private fun CarSmartLockMainApp(
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (failure: Exception) {
-                                        vehicleProfileSaveMessage = "Привод и объём бака сохранены локально в CarSmartLock. Данные профиля StarLine не обновлены: ${failure.message ?: "ошибка API"}"
+                                        vehicleProfileSaveMessage = "Данные сохранены локально в CarSmartLock. Данные профиля StarLine не обновлены: ${failure.message ?: "ошибка API"}"
                                     } finally {
                                         vehicleProfileSaving = false
                                     }
@@ -2199,6 +2206,7 @@ private fun CarSmartLockMainApp(
                         readOnly = starLineDevice?.isShared == true,
                         webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }),
                         onWebastoCommand = { command -> pendingSecurityCommand = command },
+                        saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) }
                     )
                     ProfileToolRoute.OBD -> StarLineObdScreen(
@@ -2364,22 +2372,22 @@ private fun CarSmartLockMainApp(
             StarLineCommand.DISARM -> "Охрана автомобиля будет выключена."
             StarLineCommand.ARM_QUIET -> "Автомобиль будет поставлен на охрану без звукового подтверждения."
             StarLineCommand.DISARM_QUIET -> "Автомобиль будет снят с охраны без звукового подтверждения."
-            StarLineCommand.START_ENGINE -> "CarSmartLock отправит команду удалённого запуска двигателя через StarLine A97. Запускай двигатель только на открытом воздухе или в хорошо проветриваемом месте — не в закрытом гараже."
+            StarLineCommand.START_ENGINE -> "CarSmartLock отправит команду удалённого запуска двигателя через StarLine StarLine. Запускай двигатель только на открытом воздухе или в хорошо проветриваемом месте — не в закрытом гараже."
             StarLineCommand.STOP_ENGINE -> "CarSmartLock отправит команду остановки только активного дистанционного запуска. Команда блокируется, если автомобиль движется."
-            StarLineCommand.HORN_AND_LIGHTS -> "A97 подаст звуковой сигнал. Фактическое звучание не подтверждается телеметрией."
-            StarLineCommand.UPDATE_POSITION -> "Попросить A97 обновить координаты. Новая точка появится после ответа GPS-модуля."
+            StarLineCommand.HORN_AND_LIGHTS -> "StarLine подаст звуковой сигнал. Фактическое звучание не подтверждается телеметрией."
+            StarLineCommand.UPDATE_POSITION -> "Попросить StarLine обновить координаты. Новая точка появится после ответа GPS-модуля."
             StarLineCommand.SERVICE_MODE_ENABLE -> "Включить сервисный режим охранного комплекса."
             StarLineCommand.SERVICE_MODE_DISABLE -> "Выключить сервисный режим охранного комплекса."
             StarLineCommand.HANDS_FREE_ENABLE -> "Включить режим автоматического управления охраной по близости метки."
             StarLineCommand.HANDS_FREE_DISABLE -> "Выключить режим «Свободные руки»."
             StarLineCommand.DISARM_TRUNK -> "Снять багажник с охраны. Остальная охрана автомобиля остаётся включённой, если так настроен комплекс."
-            StarLineCommand.PANIC -> "Включить тревожную команду A97 на 15 секунд. Используй только при необходимости: сирена может привлечь внимание окружающих."
+            StarLineCommand.PANIC -> "Включить тревожную команду StarLine на 15 секунд. Используй только при необходимости: сирена может привлечь внимание окружающих."
             StarLineCommand.GET_SIM_BALANCE -> "Запросить баланс SIM1 охранного комплекса."
             StarLineCommand.GET_SIM_BALANCE_2 -> "Запросить баланс SIM2 охранного комплекса. Действие доступно только если устройство действительно поддерживает второй слот."
             StarLineCommand.CALL_DEVICE -> "StarLine инициирует звонок на устройство. Возможна тарификация мобильной сетью; убедись, что номер и тариф известны."
             StarLineCommand.RESET_MOTOR_HOURS -> "Счётчик моточасов будет сброшен. Это действие нельзя отменить. CarSmartLock проверит, что автомобиль стоит, двигатель выключен и текущее значение счётчика получено."
-            StarLineCommand.WEBASTO_ENABLE -> "Включить штатную команду Webasto через A97. Убедись, что автомобиль припаркован в безопасном и проветриваемом месте и подогреватель исправен."
-            StarLineCommand.WEBASTO_DISABLE -> "Выключить предпусковой подогреватель через A97."
+            StarLineCommand.WEBASTO_ENABLE -> "Включить штатную команду Webasto через StarLine. Убедись, что автомобиль припаркован в безопасном и проветриваемом месте и подогреватель исправен."
+            StarLineCommand.WEBASTO_DISABLE -> "Выключить предпусковой подогреватель через StarLine."
         }
         AlertDialog(
             onDismissRequest = { if (!securityCommandBusy) pendingSecurityCommand = null },
@@ -2389,7 +2397,7 @@ private fun CarSmartLockMainApp(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(description)
                     Text(
-                        "Перед отправкой CarSmartLock заново читает состояние A97. После запроса приложение ждёт подтверждения от автомобиля и не отправляет команду повторно автоматически.",
+                        "Перед отправкой CarSmartLock заново читает состояние StarLine. После запроса приложение ждёт подтверждения от автомобиля и не отправляет команду повторно автоматически.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -2439,7 +2447,7 @@ private fun AppTopBar(onNotifications: () -> Unit, onSettings: () -> Unit) {
         )
         Spacer(Modifier.width(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            Text("NOVA DRIVE", fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = 1.8.sp)
+            Text("CarSmartLock", fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = 1.8.sp)
             Text("CONNECTED MOBILITY", fontSize = 8.sp, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.weight(1f))
@@ -2626,6 +2634,31 @@ private fun HomeScreen(
     }
 }
 
+private fun vehicleSecurityIndicatorColor(state: StarLineState?): Color = when {
+    state?.alarmTriggered == true -> Color(0xFFFF6975)
+    state?.isArmed == true -> Color(0xFF72E6C2)
+    state?.isArmed == false -> Color(0xFFFF6975)
+    else -> Color(0xFFFFC56B)
+}
+
+private fun alarmCauseLabel(state: StarLineState?): String? {
+    val flags = state?.alarmFlags ?: return null
+    return when {
+        flags.hijack == true -> "АНТИОГРАБЛЕНИЕ"
+        flags.shockHigh == true -> "СИЛЬНЫЙ УДАР"
+        flags.shockLow == true -> "УДАР"
+        flags.tilt == true -> "НАКЛОН"
+        flags.door == true -> "ДВЕРЬ"
+        flags.hood == true -> "КАПОТ"
+        flags.trunk == true -> "БАГАЖНИК"
+        flags.moving == true -> "ДВИЖЕНИЕ"
+        flags.ignition == true -> "ЗАЖИГАНИЕ"
+        flags.additionalHigh == true || flags.additionalLow == true -> "ДОПОЛНИТЕЛЬНЫЙ ДАТЧИК"
+        flags.hbrakeFlag == true || flags.pbrakeFlag == true -> "ТОРМОЗ"
+        else -> null
+    }
+}
+
 @Composable
 private fun VehicleHeroCard(
     onConnections: () -> Unit,
@@ -2682,6 +2715,7 @@ private fun VehicleHeroCard(
                     anyDoorOpen = state?.anyDoorOpen,
                     armed = state?.isArmed,
                     alarmTriggered = state?.alarmTriggered,
+                    alarmCause = if (state?.alarmTriggered == true) alarmCauseLabel(state) else null,
                     engineRunning = resolveEngineRunningState(state, engineRunningConfirmed),
                     engineRuntimeEndsAtEpochSeconds = engineRuntimeEndsAtEpochSeconds,
                     heaterActive = heaterActive,
@@ -2689,10 +2723,9 @@ private fun VehicleHeroCard(
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val securityIndicatorColor = vehicleSecurityIndicatorColor(state)
                 Box(
-                    Modifier.size(7.dp).clip(CircleShape).background(
-                        when { state?.alarmTriggered == true -> Color(0xFFFF6975); state != null -> Color(0xFF72E6C2); else -> Color(0xFFFFC56B) }
-                    )
+                    Modifier.size(7.dp).clip(CircleShape).background(securityIndicatorColor)
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     val securityLabel = when (state?.isArmed) {
@@ -2700,7 +2733,7 @@ private fun VehicleHeroCard(
                         false -> "ОХРАНА СНЯТА"
                         null -> if (state != null) "ОХРАНА: НЕТ ДАННЫХ" else "НЕТ СВЯЗИ СО STARLINE"
                     }
-                    Text(securityLabel, color = if (state?.alarmTriggered == true) Color(0xFFFF9AA3) else Color(0xFFE0EAF0), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(securityLabel, color = securityIndicatorColor, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     if (state?.alarmTriggered == true) Text("ТРЕВОГА · ПРОВЕРЬ АВТОМОБИЛЬ", color = Color(0xFFFF9AA3), fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
                 Spacer(Modifier.width(4.dp))
@@ -2936,7 +2969,7 @@ private fun StarLineControlScreen(
                 Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                        Text("Подключи StarLine A97", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Подключи StarLine StarLine", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text("После подключения появятся только команды, которые объявлены именно твоим блоком.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text("Подключить StarLine")
@@ -3086,7 +3119,7 @@ private fun StarLineControlScreen(
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Позвонить на устройство", fontSize = 11.sp) }
                                 if (!commandBusy && state == null) {
-                                    Text("Звонок станет доступен после первого успешного чтения A97.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Звонок станет доступен после первого успешного чтения StarLine.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (has("motohours_reset")) {
@@ -3127,9 +3160,9 @@ private fun StarLineControlScreen(
                             }
                         }
                         when {
-                            smartComfortLoading -> Text("Загружаем настройки комфорта A97…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            smartComfortLoading -> Text("Загружаем настройки комфорта StarLine…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             !smartComfortError.isNullOrBlank() -> Text("Не удалось загрузить список функций: $smartComfortError", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.error)
-                            smartComfortOptions.isEmpty() -> Text("A97 пока не вернул список опций комфорта.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            smartComfortOptions.isEmpty() -> Text("StarLine пока не вернул список опций комфорта.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             else -> Unit
                         }
                         OutlinedButton(
@@ -3206,7 +3239,7 @@ private fun StarLineControlScreen(
                             when {
                                 commandBusy -> "Выполняем команду автомобиля и проверяем результат…"
                                 quickTelemetryBusy -> "Обновляем GPS / баланс SIM. Управление двигателем остаётся доступным…"
-                                else -> "Обновляем возможности A97…"
+                                else -> "Обновляем возможности StarLine…"
                             },
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -3227,9 +3260,9 @@ private fun StarLineControlScreen(
             title = { Text("Запуск двигателя на время") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Выбери продолжительность. Этот режим доступен только при наличии ign_start_nn в каталоге выбранного A97.", fontSize = 12.sp, lineHeight = 17.sp)
+                    Text("Выбери продолжительность. Этот режим доступен только при наличии ign_start_nn в каталоге выбранного StarLine.", fontSize = 12.sp, lineHeight = 17.sp)
                     Text("$selectedTimedStartMinutes минут", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Для A97 минимальная продолжительность дистанционного запуска по документации StarLine — 10 минут.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Для StarLine минимальная продолжительность дистанционного запуска по документации StarLine — 10 минут.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(10, 15, 20).forEach { value ->
                             OutlinedButton(onClick = { selectedTimedStartMinutes = value }, enabled = !commandBusy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
@@ -3244,7 +3277,7 @@ private fun StarLineControlScreen(
                             }
                         }
                     }
-                    Text("A97 сохраняет собственные аппаратные блокировки запуска. Не запускай двигатель в закрытом гараже; автомобиль должен быть безопасно припаркован.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
+                    Text("StarLine сохраняет собственные аппаратные блокировки запуска. Не запускай двигатель в закрытом гараже; автомобиль должен быть безопасно припаркован.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -3355,7 +3388,7 @@ private fun SecurityScreen(
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
                         Text("Данные охраны пока недоступны", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("Подключи StarLine A97. Состояние будет обновляться автоматически, пока CarSmartLock открыта.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
+                        Text("Подключи StarLine StarLine. Состояние будет обновляться автоматически, пока CarSmartLock открыта.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
                         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text("Подключить StarLine")
                         }
@@ -3366,14 +3399,20 @@ private fun SecurityScreen(
             item {
                 Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        val securityStatusColor = when {
+                            state.alarmTriggered == true -> MaterialTheme.colorScheme.error
+                            state.isArmed == true -> MaterialTheme.colorScheme.primary
+                            state.isArmed == false -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.tertiary
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(48.dp).clip(CircleShape).background(
-                                (if (state.alarmTriggered == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary).copy(alpha = 0.12f)
+                                securityStatusColor.copy(alpha = 0.12f)
                             ), contentAlignment = Alignment.Center) {
                                 Icon(
                                     if (state.alarmTriggered == true) Icons.Outlined.WarningAmber else Icons.Outlined.Shield,
                                     null,
-                                    tint = if (state.alarmTriggered == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    tint = securityStatusColor,
                                     modifier = Modifier.size(27.dp)
                                 )
                             }
@@ -3387,24 +3426,17 @@ private fun SecurityScreen(
                                         null -> "Состояние охраны не получено"
                                     },
                                     fontSize = 17.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    color = securityStatusColor
                                 )
                             }
-                            Box(
-                                Modifier.size(9.dp).clip(CircleShape).background(
-                                    when {
-                                        state.alarmTriggered == true -> MaterialTheme.colorScheme.error
-                                        state.isArmed == true || state.isArmed == false -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.tertiary
-                                    }
-                                )
-                            )
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(securityStatusColor))
                         }
                         Text(
                             when (state.alarmTriggered) {
                                 true -> "Обнаружено срабатывание тревоги. Проверь последние события ниже."
                                 false -> "Активных тревог нет."
-                                null -> "Статус тревоги не передан текущим ответом A97."
+                                null -> "Статус тревоги не передан текущим ответом StarLine."
                             },
                             fontSize = 12.sp,
                             color = if (state.alarmTriggered == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3463,14 +3495,14 @@ private fun SecurityScreen(
                         }
                         if (state.alarmTriggered == true || eventSensorFlags.isNotEmpty()) {
                             Text(
-                                (listOfNotNull(if (state.alarmTriggered == true) "Текущий флаг тревоги" else null) + eventSensorFlags).distinct().joinToString(" · ").let { "В последнем отчёте A97 отмечено: $it" },
+                                (listOfNotNull(if (state.alarmTriggered == true) "Текущий флаг тревоги" else null) + eventSensorFlags).distinct().joinToString(" · ").let { "В последнем отчёте StarLine отмечено: $it" },
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.error,
                                 lineHeight = 17.sp
                             )
                         } else {
                             Text(
-                                if (state.alarmFlags == null && state.alarmTriggered == null) "A97 пока не передал флаги тревожных датчиков." else "В последнем отчёте A97 нет отмеченных тревожных флагов. Поля alarm_state описывают флаги события, а не постоянное включённое состояние датчика.",
+                                if (state.alarmFlags == null && state.alarmTriggered == null) "StarLine пока не передал флаги тревожных датчиков." else "В последнем отчёте StarLine нет отмеченных тревожных флагов.",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 lineHeight = 16.sp
@@ -3486,20 +3518,20 @@ private fun SecurityScreen(
                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 7.dp)) {
                         Text("РЕЖИМЫ И НАСТРОЙКИ ДАТЧИКОВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 7.dp))
-                        FeatureRow(Icons.Outlined.Security, "Антиограбление", state.hijackMode?.let { if (it) "Включено" else "Выключено" } ?: "Нет данных от A97")
+                        FeatureRow(Icons.Outlined.Security, "Антиограбление", state.hijackMode?.let { if (it) "Включено" else "Выключено" } ?: "Нет данных от StarLine")
                         FeatureRow(Icons.Outlined.WarningAmber, "Датчик удара", state.shockSensorBypassed?.let { if (it) "Отключён (bypass)" else "Включён" } ?: "Состояние не передано")
                         FeatureRow(Icons.Outlined.WarningAmber, "Датчик наклона", state.tiltSensorBypassed?.let { if (it) "Отключён (bypass)" else "Включён" } ?: "Состояние не передано")
                         val sensorSettings = deviceSettings?.sensorSettings
                         if (settingsLoading) {
-                            Text("Загружаем настройки датчиков A97…", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Загружаем настройки датчиков StarLine…", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else if (sensorSettings != null) {
                             FeatureRow(Icons.Outlined.Tune, "Удар · предупредительный уровень", sensorSettings.shockLight?.let { "$it / 14" } ?: "Не передан")
                             FeatureRow(Icons.Outlined.Tune, "Удар · тревожный уровень", sensorSettings.shockHeavy?.let { "$it / 14" } ?: "Не передан")
                             FeatureRow(Icons.Outlined.Tune, "Наклон · чувствительность", sensorSettings.tiltSensitivity?.let { "$it / 14" } ?: "Не передана")
                         } else {
-                            Text("Пороговые значения не получены. Открой настройки A97: доступна запись только подтверждённых полей shock_light, shock_heavy и tilt_sens.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Пороговые значения не получены. Открой настройки StarLine: доступна запись только подтверждённых полей shock_light, shock_heavy и tilt_sens.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("Пороги можно изменить в Профиль → Настройки StarLine A97 → Датчики удара. Антиограбление отображается по фактическому флагу A97; неподтверждённую запись этого режима CarSmartLock не предлагает.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+                        Text("Пороги и антиограбление можно изменить в Профиль → Настройки StarLine. Неподтверждённую запись этих режимов CarSmartLock не предлагает.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
                     }
                 }
             }
@@ -3786,7 +3818,7 @@ private fun ProfileScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(starLineDevice?.name ?: "Автомобиль не подключён", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(starLineDevice?.model ?: starLineState?.deviceTypeName ?: "StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Text(starLineDevice?.model ?: starLineState?.deviceTypeName ?: "StarLine StarLine", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             if (starLineDevice?.isShared == true) Text("Общий доступ · только просмотр", color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Text(
@@ -3821,7 +3853,7 @@ private fun ProfileScreen(
                     ProfileInfoRow("ID устройства", starLineDevice?.id)
                     ProfileInfoRow("Последние данные", starLineState?.updatedAtEpochSeconds?.let(::formatUiTimestamp))
                     Text(
-                        if (starLineSettings == null) "Профиль автомобиля, SIM и прошивку можно загрузить из StarLine. Значения, которые сервер не вернул, CarSmartLock оставляет пустыми." else "Данные профиля и SIM получаются из StarLine Info. VIN автоматически заполняется, если блок передаёт его в открытом ответе API.",
+                        if (starLineSettings == null) "Профиль автомобиля, SIM и прошивку можно загрузить из StarLine. Значения, которые сервер не вернул, CarSmartLock оставляет пустыми." else "Данные профиля и SIM получаются из StarLine. VIN автоматически заполняется, если блок передаёт его в открытом ответе API.",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 15.sp
@@ -3885,15 +3917,6 @@ private fun ProfileScreen(
                     }
                 }
             }
-        }
-        item {
-            Text(
-                "Команды управления находятся во вкладке «Управление». Колокольчик открывает ленту событий, шестерёнка вверху — настройки.",
-                fontSize = 10.sp,
-                lineHeight = 15.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-            )
         }
     }
 }
@@ -3969,7 +3992,7 @@ private fun AppSettingsScreen(
         }
         item { SettingsGroupTitle("АВТОМОБИЛЬ И УСТРОЙСТВО") }
         item { SettingsAction("Данные автомобиля", "Название, госномер, VIN и категория", Icons.Outlined.DirectionsCar) { onOpen(ProfileToolRoute.VEHICLE_PROFILE) } }
-        item { SettingsAction("Настройки StarLine A97", "Автозапуск, датчики и параметры, подтверждённые API", Icons.Outlined.Tune) { onOpen(ProfileToolRoute.DEVICE_SETTINGS) } }
+        item { SettingsAction("Настройки StarLine StarLine", "Автозапуск, датчики и параметры, подтверждённые API", Icons.Outlined.Tune) { onOpen(ProfileToolRoute.DEVICE_SETTINGS) } }
         item { SettingsAction("SIM-карта и баланс", "Номера, слоты SIM, баланс и каталог тарифов", Icons.Outlined.SimCard) { onOpen(ProfileToolRoute.SIM) } }
         item { SettingsGroupTitle("УВЕДОМЛЕНИЯ И ПЛАНИРОВАНИЕ") }
         item { SettingsAction("Уведомления", "Локальные события CarSmartLock и push-подписки StarLine", Icons.Outlined.NotificationsNone) { onOpen(ProfileToolRoute.NOTIFICATIONS) } }

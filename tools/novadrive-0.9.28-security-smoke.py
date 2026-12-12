@@ -1,8 +1,8 @@
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-manager = (root / "app/src/main/java/com/novadrive/security/AppLockManager.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+manager = (root / "app/src/main/java/com/carsmartlock/security/AppLockManager.kt").read_text()
 gradle = (root / "app/build.gradle.kts").read_text()
 
 checks = {
@@ -13,7 +13,7 @@ checks = {
     "expired background period relocks": "elapsed >= AppLockManager.BACKGROUND_GRACE_MILLIS" in main and "unlocked = false" in main,
     "cold start remains locked unless grace timestamp is valid": "!lockManager.isConfigured || lockManager.restoreSessionWithinGrace()" in main,
     "biometric prompt automatically retries after foreground return, including locked-screen return": "biometricPromptToken += 1" in main and "!backgroundSession.wasUnlocked" in main and "LaunchedEffect(mode, biometricEnabled, biometricAvailable, biometricPromptToken)" in main,
-    "PIN fallback remains available after biometric error": "Отпечаток не подтверждён. Введи PIN-код для входа." in main and 'Использовать PIN NovaDrive' in main,
+    "PIN fallback remains available after biometric error": "Отпечаток не подтверждён. Введи PIN-код для входа." in main and 'Использовать PIN CarSmartLock' in main,
     "lockout triggers after three attempts": "FAILED_ATTEMPTS_BEFORE_LOCKOUT = 3" in manager,
     "progressive lockouts are 30s, 60s, 5min": "longArrayOf(30_000L, 60_000L, 300_000L)" in manager,
     "lockout level survives process recreation": "KEY_LOCKOUT_LEVEL" in manager and "putInt(KEY_LOCKOUT_LEVEL" in manager,

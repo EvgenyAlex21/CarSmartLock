@@ -72,7 +72,7 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                 devices.firstOrNull { it.id == deviceId }?.let { device ->
                     selectedState?.let { state -> onConnected(device, state) }
                 }
-                info = "Получено реальное состояние устройства через StarLine Open API."
+                info = "Получено реальное состояние устройства через StarLine API."
             } catch (failure: Exception) {
                 error = "Не удалось обновить состояние автомобиля. Проверь подключение StarLine и попробуй ещё раз."
             } finally {

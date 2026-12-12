@@ -1,7 +1,7 @@
-package com.novadrive.domain
+package com.carsmartlock.domain
 
-import com.novadrive.data.model.SourcedValue
-import com.novadrive.data.model.VehicleSource
+import com.carsmartlock.data.model.SourcedValue
+import com.carsmartlock.data.model.VehicleSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

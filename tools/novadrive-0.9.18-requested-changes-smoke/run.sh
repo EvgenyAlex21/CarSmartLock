@@ -5,11 +5,11 @@ python3 - "$ROOT" <<'PYCODE'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-setup = (root / "app/src/main/java/com/novadrive/ui/StarLineSetupDialog.kt").read_text()
-vehicle = (root / "app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt").read_text()
-advanced = (root / "app/src/main/java/com/novadrive/ui/StarLineAdvancedScreens.kt").read_text()
-api = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+setup = (root / "app/src/main/java/com/carsmartlock/ui/StarLineSetupDialog.kt").read_text()
+vehicle = (root / "app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt").read_text()
+advanced = (root / "app/src/main/java/com/carsmartlock/ui/StarLineAdvancedScreens.kt").read_text()
+api = (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt").read_text()
 manifest = (root / "app/src/main/AndroidManifest.xml").read_text()
 build = (root / "app/build.gradle.kts").read_text()
 checks = {
@@ -26,17 +26,17 @@ checks = {
     "service/emergency access-code screen and route are removed": 'DeviceAccessCodesScreen' not in main + setup + vehicle + advanced and 'ProfileToolRoute.DEVICE_CODES' not in main and 'Сервисный код' not in main + setup + vehicle + advanced,
     "reminder dates are displayed and accepted as DD.MM.YYYY": 'DateTimeFormatter.ofPattern("dd.MM.uuuu")' in vehicle and 'ДД.ММ.ГГГГ' in vehicle and 'LocalDate.parse(target.trim(), dateFormatter)' in vehicle,
     "reminder editor is a scrollable custom dialog with calendar": 'DialogProperties(usePlatformDefaultWidth = false)' in vehicle and 'rememberScrollState()' in vehicle and 'DatePickerDialog(' in vehicle,
-    "local notifications and StarLine push are on one page": 'ProfileToolRoute.NOTIFICATIONS -> NotificationSettingsScreen(' in main and 'onSaveStarLine' in main and 'ЛОКАЛЬНЫЕ УВЕДОМЛЕНИЯ NOVADRIVE' in vehicle and 'СОБЫТИЯ ОХРАНЫ' in vehicle,
+    "local notifications and StarLine push are on one page": 'ProfileToolRoute.NOTIFICATIONS -> NotificationSettingsScreen(' in main and 'onSaveStarLine' in main and 'ЛОКАЛЬНЫЕ УВЕДОМЛЕНИЯ CARSMARTLOCK' in vehicle and 'СОБЫТИЯ ОХРАНЫ' in vehicle,
     "permissions route and first-launch notification prompt exist": 'ProfileToolRoute.PERMISSIONS -> AppPermissionsScreen(' in main and 'notifications_prompted_on_first_launch' in main and 'NotificationManagerCompat.from(appContext).areNotificationsEnabled()' in main,
     "notification permission is declared and system app settings are reachable": 'android.permission.POST_NOTIFICATIONS' in manifest and 'Settings.ACTION_APP_NOTIFICATION_SETTINGS' in main and 'Открыть настройки приложения Android' in vehicle,
     "tariff failure remains associated with selected device and is visible": 'starLineSimTariffsDeviceId = deviceId' in main and 'tariffError = starLineSimTariffsError.takeIf' in main and 'tariffError: String? = null' in advanced,
     "HTTP 500 detail is surfaced without faking a tariff catalog": 'StarLine не смог загрузить каталог тарифов' in api and 'не будет подменять его вымышленным каталогом' in api and 'Открыть официальный справочник тарифов' in advanced,
-    "A97 settings include grouped sections, search and safe typed editor counts": 'Поиск по настройкам' in vehicle and 'СОСТОЯНИЕ НАСТРОЕК' in vehicle and 'поля редактируются' in vehicle and 'РЕДАКТОРЫ ПОДТВЕРЖДЁННЫХ НАСТРОЕК' in vehicle,
+    "StarLine settings include grouped sections, search and safe typed editor counts": 'Поиск по настройкам' in vehicle and 'СОСТОЯНИЕ НАСТРОЕК' in vehicle and 'поля редактируются' in vehicle and 'РЕДАКТОРЫ ПОДТВЕРЖДЁННЫХ НАСТРОЕК' in vehicle,
     "old standalone push screen is removed": 'StarLinePushNotificationsScreen' not in advanced and 'ProfileToolRoute.STARLINE_PUSH' not in main,
 }
 for label, ok in checks.items():
     if not ok:
         raise SystemExit("FAILED: " + label)
     print("OK: " + label)
-print(f"NOVADRIVE_0_9_18_REQUESTED_CHANGES_OK ({len(checks)} checks)")
+print(f"CARSMARTLOCK_0_9_18_REQUESTED_CHANGES_OK ({len(checks)} checks)")
 PYCODE

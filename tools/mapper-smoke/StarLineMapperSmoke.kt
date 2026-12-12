@@ -5,7 +5,6 @@ import com.carsmartlock.data.history.StarLineHistoryDiff
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Synthetic test-only fixture. All values and coordinates are invented. */
 fun main() {
     val state = JSONObject(mapOf(
         "arm" to true, "alarm" to false, "run" to false, "ign" to false,
@@ -51,8 +50,8 @@ fun main() {
         "wakeup_ts" to 1796850000L
     ))
     val root = JSONObject(mapOf("data" to JSONObject(mapOf(
-        "status" to 3, "alias" to "Synthetic A97", "category" to "alarm", "type" to 7,
-        "typename" to "StarLine A97", "firmware_version" to "synthetic-test", "battery_type" to "volt",
+        "status" to 3, "alias" to "Synthetic StarLine", "category" to "alarm", "type" to 7,
+        "typename" to "StarLine StarLine", "firmware_version" to "synthetic-test", "battery_type" to "volt",
         "slm_mode" to false, "activity_ts" to 1796848700L,
         "state" to state, "common" to common, "position" to position,
         "obd" to obd, "alarm_state" to alarm, "r_start" to remoteStart,
@@ -69,7 +68,7 @@ fun main() {
 
     val mapped = StarLinePayloadMapper.map(root)
     check(mapped.dataStatusCode == 3)
-    check(mapped.isOnline == null) // status code is intentionally not guessed as online/offline
+    check(mapped.isOnline == null) 
     check(mapped.isArmed == true && mapped.alarmTriggered == false)
     check(mapped.remoteStartActive == true && mapped.remoteStartTimerRaw == 17)
     check(mapped.hijackMode == false)
@@ -78,7 +77,6 @@ fun main() {
     check(mapped.latitude == 40.7484 && mapped.longitude == -73.9857)
     check(mapped.anyDoorOpen == true && mapped.driverDoorOpen == true)
 
-    // Individual door flags must override an inconsistent aggregate `door=false`.
     val inconsistentDoorState = StarLinePayloadMapper.map(JSONObject(mapOf("data" to JSONObject(mapOf(
         "state" to JSONObject(mapOf(
             "door" to false, "driver_door" to true, "front_pass_door" to false,
@@ -119,8 +117,6 @@ fun main() {
     check(historyEvents.any { it.title == "Датчик удара · высокий уровень" })
     check(historyEvents.any { it.title == "Датчик наклона" })
     check(StarLineHistoryDiff.between(previousSnapshot, nextSnapshot.copy(isCachedResponse = true)).isEmpty())
-    // Official StarLine 3.9.2692 track node schema (DataNode / StopNode):
-    // t=time, y=latitude, x=longitude, s=speed, i=speed index; STOP adds waiting_time.
     val movementNode = JSONObject(mapOf("t" to 1_795_000_000L, "y" to 55.75, "x" to 37.61, "s" to 21, "i" to 2))
     val stopNode = JSONObject(mapOf("t" to 1_795_000_060L, "y" to 55.751, "x" to 37.611, "s" to 0, "i" to 0, "type" to "STOP", "waiting_time" to 300))
     val trackNodes = JSONArray(listOf(movementNode, stopNode))
@@ -134,8 +130,6 @@ fun main() {
     check(trackPoints[0].speedIndex == 2)
     check(trackPoints[1].nodeType == "STOP" && trackPoints[1].waitingTimeRaw == 300)
 
-    // Documented POST /json/v1/device/{id}/ways schema: root `way[]`,
-    // TRACK contains `nodes[]`, and for this endpoint x=latitude/y=longitude.
     val officialNodeA = JSONObject(mapOf(
         "type" to "POINT", "t" to 1_795_100_000L,
         "x" to 56.14482, "y" to 47.17119, "s" to 34.0, "d" to 92.0,
@@ -170,5 +164,5 @@ fun main() {
     check(officialMapped.points[0].directionDegrees == 92.0)
     check(officialMapped.points.last().nodeType == "STOP" && officialMapped.points.last().waitingTimeRaw == 120)
 
-    println("STARLINE_A97_STATE_HISTORY_AND_OFFICIAL_TRACK_SCHEMA_SMOKE_OK")
+    println("STARLINE_StarLine_STATE_HISTORY_AND_OFFICIAL_TRACK_SCHEMA_SMOKE_OK")
 }

@@ -16,7 +16,7 @@ order = [
     control.index('Text("БЫСТРЫЕ ДЕЙСТВИЯ"'),
     control.index('Text("УПРАВЛЕНИЕ КЛИМАТОМ"'),
     control.index('Text("РЕЖИМЫ АВТОМОБИЛЯ"'),
-    control.index('Text("ВОЗМОЖНОСТИ ЭТОГО A97"'),
+    control.index('Text("ВОЗМОЖНОСТИ ЭТОГО StarLine"'),
 ]
 checks = {
     "release version is 1.0.0 / versionCode 1": 'versionCode = 1' in build and 'versionName = "1.0.0"' in build,

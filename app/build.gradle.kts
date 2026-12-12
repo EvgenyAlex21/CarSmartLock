@@ -44,8 +44,6 @@ dependencies {
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
-    // Compose 1.11.x is the last Compose train before the API 37 compileSdk bump.
-    // Keep Core at 1.17.0: Core 1.18+ moves to API 36.1 / 37 metadata.
     implementation("androidx.core:core:1.17.0")
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.12.4")

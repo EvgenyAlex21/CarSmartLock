@@ -86,9 +86,7 @@ fun main() {
     )
     check(StarLineCommandSafety.stopBlockReason(remoteStarted) == null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isOnline = null)) == null)
-    // A stale true is_move bit must not veto an explicit active remote-start state.
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true, positionUpdatedAtEpochSeconds = nowEpochSeconds - 900L)) != null)
-    // A fresh positive speed still blocks STOP, even if r_start is active.
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = false, positionSpeedRaw = 4.0)) != null)
     val appOwnedRun = safe.copy(
         engineRunning = true,
@@ -97,11 +95,8 @@ fun main() {
         positionUpdatedAtEpochSeconds = nowEpochSeconds,
         positionSpeedRaw = 0.0
     )
-    // A97 engine-running telemetry plus fresh standstill is enough for the user's explicit STOP.
-    // The local CarSmartLock ownership marker must not be required after app upgrades.
     check(StarLineCommandSafety.stopBlockReason(appOwnedRun) == null)
     check(StarLineCommandSafety.stopBlockReason(appOwnedRun.copy(positionUpdatedAtEpochSeconds = nowEpochSeconds - 900L)) != null)
-    // A local history marker cannot authorize stopping an engine the A97 says is off.
     check(StarLineCommandSafety.stopBlockReason(safe) != null)
     val remoteFlagOnly = safe.copy(remoteStartActive = true, engineRunning = false, isMoving = false,
         positionUpdatedAtEpochSeconds = nowEpochSeconds, positionSpeedRaw = 0.0)
@@ -120,7 +115,6 @@ fun main() {
     check(StarLinePositionFreshness.currentMovement(movingBySpeed, 1_100L) == true)
     val fallbackToFlag = parkedFresh.copy(positionSpeedRaw = null, isMoving = false)
     check(StarLinePositionFreshness.currentMovement(fallbackToFlag, 1_100L) == false)
-    // A positively observed current movement state remains a hard local safety block.
     check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = true)) != null)
 
     println("STARLINE_ACTIVE_COMMAND_PROTOCOL_AND_SAFETY_OK")

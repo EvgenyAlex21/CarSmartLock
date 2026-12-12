@@ -140,8 +140,12 @@ fun OsmTileMapView(
                     configuration.osmdroidTileCache = tileCache
 
                     configuration.tileDownloadThreads = 2.toShort()
-                    configuration.userAgentValue = configuration.normalizedUserAgent
-                        ?: "${context.packageName}/40"
+                    val appVersion = runCatching {
+                        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                    configuration.userAgentValue = appVersion?.let {
+                        "${context.packageName}/$it (Android)"
+                    } ?: "${context.packageName}/${configuration.normalizedUserAgent} (Android)"
 
                     MapView(context).apply {
                         mapView = this

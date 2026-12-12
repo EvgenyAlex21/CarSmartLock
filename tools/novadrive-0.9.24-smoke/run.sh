@@ -5,11 +5,11 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-map_view = (root / "app/src/main/java/com/novadrive/ui/OsmTileMapView.kt").read_text()
-track_map = (root / "app/src/main/java/com/novadrive/ui/StarLineTrackMapView.kt").read_text()
-comfort_api = (root / "app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt").read_text()
-comfort_ui = (root / "app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+map_view = (root / "app/src/main/java/com/carsmartlock/ui/OsmTileMapView.kt").read_text()
+track_map = (root / "app/src/main/java/com/carsmartlock/ui/StarLineTrackMapView.kt").read_text()
+comfort_api = (root / "app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt").read_text()
+comfort_ui = (root / "app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt").read_text()
 build = (root / "app/build.gradle.kts").read_text()
 
 control = main[main.index("private fun StarLineControlScreen"): ]
@@ -29,5 +29,5 @@ for label, ok in checks.items():
     if not ok:
         raise SystemExit("FAILED: " + label)
     print("OK: " + label)
-print(f"NOVADRIVE_0_9_24_SMOKE_OK ({len(checks)} checks)")
+print(f"CARSMARTLOCK_0_9_24_SMOKE_OK ({len(checks)} checks)")
 PY

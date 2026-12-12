@@ -5,8 +5,8 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root=Path(sys.argv[1])
-main=(root/'app/src/main/java/com/novadrive/MainActivity.kt').read_text()
-api=(root/'app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt').read_text()
+main=(root/'app/src/main/java/com/carsmartlock/MainActivity.kt').read_text()
+api=(root/'app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt').read_text()
 gradle=(root/'app/build.gradle.kts').read_text()
 checks={
  'release version is 0.9.11 / 42': 'versionName = "0.9.11"' in gradle and 'versionCode = 42' in gradle,
@@ -23,5 +23,5 @@ checks={
 for label,ok in checks.items():
     if not ok: raise SystemExit('FAILED: '+label)
     print('OK: '+label)
-print('NOVADRIVE_0_9_11_REGRESSION_SMOKE_OK')
+print('CARSMARTLOCK_0_9_11_REGRESSION_SMOKE_OK')
 PY

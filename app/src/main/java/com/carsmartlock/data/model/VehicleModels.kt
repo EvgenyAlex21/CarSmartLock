@@ -68,7 +68,7 @@ data class VehicleSnapshot(
     val latitude: SourcedValue<Double>? = null,
     val longitude: SourcedValue<Double>? = null,
     val doors: SourcedValue<DoorState>? = null,
-    /** Lock state is distinct from whether the doors are physically closed. */
+                                                                               
     val doorsLocked: SourcedValue<Boolean>? = null,
     val tires: Map<String, SourcedValue<TireState>> = emptyMap(),
     val securityArmed: SourcedValue<Boolean>? = null,
@@ -108,7 +108,7 @@ sealed interface CommandExecution {
         val source: VehicleSource,
         val commandId: String? = null,
         val message: String = "Команда принята системой",
-        /** True only when a fresh post-command state confirms the target value. */
+                                                                                   
         val confirmed: Boolean = false
     ) : CommandExecution
 

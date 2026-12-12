@@ -1,6 +1,6 @@
 package com.carsmartlock.data.source.tenet
 
-/** Minimal, non-sensitive HTTP metadata for a public TENET Gateway probe. */
+                                                                             
 data class TenetEndpointProbe(
     val statusCode: Int?,
     val requestId: String? = null,
@@ -8,10 +8,10 @@ data class TenetEndpointProbe(
     val networkFailure: Boolean = false
 )
 
-/**
- * Interprets a 503 from the documented Cars endpoint using a second, read-only
- * public endpoint. Response bodies and personal profile data are never retained.
- */
+   
+                                                                               
+                                                                                 
+   
 object TenetGarageDiagnosticFormatter {
     fun format(cars: TenetEndpointProbe, clientInfo: TenetEndpointProbe): String {
         val diagnosis = when (clientInfo.statusCode) {

@@ -15,14 +15,14 @@ import com.carsmartlock.security.AndroidSecretVault
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/**
- * Schedules bounded, user-configured background checks for CarSmartLock's local
- * reminders and geofences. It never sends commands to the vehicle.
- *
- * Metric reminders/geofences need a fresh StarLine position/odometer reading;
- * date reminders can be evaluated offline. WorkManager execution is periodic
- * and best-effort, not an exact alarm.
- */
+   
+                                                                                
+                                                                   
+  
+                                                                              
+                                                                             
+                                       
+   
 object VehicleFeatureBackgroundMonitor {
     private const val UNIQUE_WORK_NAME = "carsmartlock_vehicle_feature_monitor"
     private const val TELEMETRY_INTERVAL_MINUTES = 30L
@@ -62,7 +62,7 @@ class VehicleFeatureMonitorWorker(
         val featureStore = LocalVehicleFeaturesStore(context)
         val historyStore = VehicleHistoryStore(context)
 
-        // Date reminders do not depend on network availability.
+                                                                
         processReminders(featureStore, historyStore, mileageKm = null, motorHours = null)
 
         val activeReminders = featureStore.reminders().filterNot { it.archived || it.notified }
@@ -107,8 +107,8 @@ class VehicleFeatureMonitorWorker(
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // A periodic task will run again on its next interval. No command is
-            // replayed and the worker deliberately does not spam notifications.
+                                                                                 
+                                                                                
             Result.success()
         }
     }

@@ -5,9 +5,9 @@ python3 - "$ROOT" <<'PYTHON'
 from pathlib import Path
 import sys
 root = Path(sys.argv[1])
-main = (root / "app/src/main/java/com/novadrive/MainActivity.kt").read_text()
-vis = (root / "app/src/main/java/com/novadrive/ui/TenetT7Visualization.kt").read_text()
-settings = (root / "app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt").read_text()
+main = (root / "app/src/main/java/com/carsmartlock/MainActivity.kt").read_text()
+vis = (root / "app/src/main/java/com/carsmartlock/ui/TenetT7Visualization.kt").read_text()
+settings = (root / "app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt").read_text()
 build = (root / "app/build.gradle.kts").read_text()
 control = main[main.index("private fun StarLineControlScreen("):]
 order = [
@@ -16,7 +16,7 @@ order = [
     control.index('Text("БЫСТРЫЕ ДЕЙСТВИЯ"'),
     control.index('Text("УПРАВЛЕНИЕ КЛИМАТОМ"'),
     control.index('Text("РЕЖИМЫ АВТОМОБИЛЯ"'),
-    control.index('Text("ВОЗМОЖНОСТИ ЭТОГО A97"'),
+    control.index('Text("ВОЗМОЖНОСТИ ЭТОГО StarLine"'),
 ]
 checks = {
     "release version is 0.9.12 / versionCode 43": 'versionCode = 43' in build and 'versionName = "0.9.12"' in build,
@@ -35,5 +35,5 @@ for label, ok in checks.items():
     if not ok:
         raise SystemExit('FAILED: ' + label)
     print('OK: ' + label)
-print('NOVADRIVE_0_9_12_CONTROL_AND_ENGINE_UI_SMOKE_OK')
+print('CARSMARTLOCK_0_9_12_CONTROL_AND_ENGINE_UI_SMOKE_OK')
 PYTHON

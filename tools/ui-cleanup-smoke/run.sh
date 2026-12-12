@@ -20,7 +20,7 @@ checks = {
     "T7 visual and StarLine map remain on home": "TenetT7Visualization(" in main and "VehicleMapView(latitude = latitude, longitude = longitude)" in main,
     "TENET account form is not reachable in standard navigation": "TenetAccountSetupDialog" not in main and "TenetAccountApiClient" not in main,
     "raw API dumps are absent from UI": all(x not in main for x in ("29 функций", "20 ролей", "СВЕРКА СО СПИСКОМ")),
-    "StarLine setup no longer exposes raw A97 dump or schema export": all(x not in setup for x in ("position.s", "battery_wt", "dataStatusCode", "lastSanitizedResponseSchema", "Скопировать безопасную структуру ответа", "Проверить доступные возможности")),
+    "StarLine setup no longer exposes raw StarLine dump or schema export": all(x not in setup for x in ("position.s", "battery_wt", "dataStatusCode", "lastSanitizedResponseSchema", "Скопировать безопасную структуру ответа", "Проверить доступные возможности")),
     "StarLine connection dialog keeps concise vehicle status": "Text(device.name" in setup and "device.model ?: \"StarLine\"" in setup and "· на связи" in setup,
     "map uses shared tile-rendering component": "OsmTileMapView(" in map_view,
     "map uses native OSMdroid tile provider and no WebView blank canvas": "TileSourceFactory.MAPNIK" in (root / "app/src/main/java/com/carsmartlock/ui/OsmTileMapView.kt").read_text() and "android.webkit.WebView" not in (root / "app/src/main/java/com/carsmartlock/ui/OsmTileMapView.kt").read_text(),

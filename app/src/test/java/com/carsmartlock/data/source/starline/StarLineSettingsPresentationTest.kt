@@ -46,6 +46,24 @@ class StarLineSettingsPresentationTest {
         assertEquals("Только чтение", enabled.editorState)
     }
 
+
+    @Test
+    fun vinFromGeneralSettingsIsAvailableForVehicleProfile() {
+        val vin = "EDEFB32B4TE112710"
+        val values = listOf(
+            StarLineSettingValue("Основные параметры", "vehicle.vin", vin, StarLineSettingValueType.TEXT)
+        )
+        assertEquals(vin, StarLineSettingsPresentation.extractVehicleVin(values))
+    }
+
+    @Test
+    fun invalidVinFromSettingsIsIgnored() {
+        val values = listOf(
+            StarLineSettingValue("Основные параметры", "vin", "INVALID", StarLineSettingValueType.TEXT)
+        )
+        assertEquals(null, StarLineSettingsPresentation.extractVehicleVin(values))
+    }
+
     @Test
     fun onlyExactSectionAndKeyPairsAreClassifiedEditable() {
         val wrongSection = StarLineSettingsPresentation.present(

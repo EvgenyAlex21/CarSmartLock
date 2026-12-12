@@ -12,11 +12,11 @@ enum class TenetIovFeatureGroup {
 }
 
 enum class TenetIovEvidence {
-    /** The user confirmed that this capability is already available in their official TENET app. */
+                                                                                                    
     CONFIRMED_BY_OWNER_IN_OFFICIAL_APP,
-    /** A method/property was found in the decompiled TENET 2.0.1 IOV bridge. */
+                                                                                
     METHOD_FOUND_IN_DECOMPILED_BRIDGE,
-    /** SDK method exists, but this particular vehicle/trim/region permission is not yet known. */
+                                                                                                  
     VEHICLE_SUPPORT_UNVERIFIED
 }
 
@@ -29,11 +29,11 @@ data class TenetIovFeature(
     val note: String? = null
 )
 
-/**
- * Evidence-based catalog from TENET 2.0.1. The owner previously confirmed remote start,
- * door control and climate control in the official application. Other rows are SDK evidence,
- * not a promise that every T7 configuration exposes or permits the feature.
- */
+   
+                                                                                        
+                                                                                             
+                                                                            
+   
 object TenetIovFeatureCatalog {
     val features = listOf(
         TenetIovFeature("vehicle_state", "Состояние автомобиля", TenetIovFeatureGroup.VEHICLE_STATE,

@@ -6,7 +6,7 @@ import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-/** Local app-entry lock. It is independent from StarLine/TENET credentials and sessions. */
+                                                                                            
 class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
     private val prefs = context.getSharedPreferences("carsmartlock.app_lock", Context.MODE_PRIVATE)
 
@@ -17,7 +17,7 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
 
     data class BackgroundSession(val atMillis: Long, val wasUnlocked: Boolean)
 
-    /** Store the moment the app leaves foreground and whether it was already locked. */
+                                                                                        
     fun recordBackgrounded(wasUnlocked: Boolean, nowMillis: Long = System.currentTimeMillis()) {
         prefs.edit()
             .putLong(KEY_BACKGROUNDED_AT, nowMillis)
@@ -25,17 +25,17 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
             .commit()
     }
 
-    /**
-     * Restores a running session only if it was unlocked before backgrounding and returned
-     * within the one-minute grace period. A missing timestamp stays locked (cold start).
-     */
+       
+                                                                                           
+                                                                                         
+       
     fun restoreSessionWithinGrace(nowMillis: Long = System.currentTimeMillis()): Boolean {
         val backgroundSession = consumeBackgroundedSession() ?: return false
         val elapsed = nowMillis - backgroundSession.atMillis
         return backgroundSession.wasUnlocked && elapsed in 0 until BACKGROUND_GRACE_MILLIS
     }
 
-    /** Consumes the timestamp on foreground; null means there was no recorded backgrounding. */
+                                                                                                
     fun consumeBackgroundedSession(): BackgroundSession? {
         val timestamp = prefs.getLong(KEY_BACKGROUNDED_AT, 0L)
         val wasUnlocked = prefs.getBoolean(KEY_WAS_UNLOCKED_AT_BACKGROUND, false)

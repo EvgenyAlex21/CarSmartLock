@@ -5,10 +5,10 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root=Path(sys.argv[1])
-api=(root/'app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt').read_text()
-main=(root/'app/src/main/java/com/novadrive/MainActivity.kt').read_text()
-comfort=(root/'app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt').read_text()
-mapview=(root/'app/src/main/java/com/novadrive/ui/OsmTileMapView.kt').read_text()
+api=(root/'app/src/main/java/com/carsmartlock/data/source/starline/StarLineHttpApiClient.kt').read_text()
+main=(root/'app/src/main/java/com/carsmartlock/MainActivity.kt').read_text()
+comfort=(root/'app/src/main/java/com/carsmartlock/ui/VehicleToolsScreens.kt').read_text()
+mapview=(root/'app/src/main/java/com/carsmartlock/ui/OsmTileMapView.kt').read_text()
 checks={
  'debounce is scoped to device and command': 'lastCommandAttemptsByKey' in api and '"$deviceId:${command.name}"' in api,
  'GPS and SIM confirmation is shortened': 'StarLineCommand.UPDATE_POSITION' in api and ')) 1 else COMMAND_CONFIRMATION_ATTEMPTS' in api,
@@ -26,5 +26,5 @@ checks={
 for label,ok in checks.items():
  if not ok: raise SystemExit('FAILED: '+label)
  print('OK: '+label)
-print('NOVADRIVE_0_9_8_REGRESSION_SMOKE_OK')
+print('CARSMARTLOCK_0_9_8_REGRESSION_SMOKE_OK')
 PY

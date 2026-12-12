@@ -6,10 +6,10 @@ import com.carsmartlock.data.model.VehicleSnapshot
 import com.carsmartlock.data.model.VehicleSource
 import java.time.Instant
 
-/**
- * Contract extracted from the TENET 2.0.1 IOV bridge for an eventual provider-approved SDK adapter.
- * This is an application boundary only; it does not implement TENET's private backend protocol.
- */
+   
+                                                                                                    
+                                                                                                
+   
 class TenetSecret private constructor(private var chars: CharArray) : AutoCloseable {
     companion object {
         fun from(value: String): TenetSecret = TenetSecret(value.toCharArray())
@@ -30,10 +30,10 @@ class TenetSecret private constructor(private var chars: CharArray) : AutoClosea
     override fun toString(): String = "[REDACTED]"
 }
 
-/**
- * initialize(vin, token, accountId, environmentKey, channelId, taskId) was observed in the
- * official app's bundled IOV bridge. The two numeric values are deliberately not defaulted.
- */
+   
+                                                                                           
+                                                                                            
+   
 data class TenetIovSessionMaterial(
     val vin: String,
     val token: TenetSecret,
@@ -79,10 +79,10 @@ enum class TenetCommandStage {
     SECONDASYNCTIMEOUT,
     UNKNOWN;
 
-    /**
-     * Conservative interpretation: FIRSTASYNCSUCCESS is not final. Timeout stages are
-     * ambiguous and must never trigger automatic command resubmission.
-     */
+       
+                                                                                      
+                                                                       
+       
     val confirmsCompletion: Boolean
         get() = this == CHECKSUCCESS || this == SYNCSUCCESS || this == SECONDASYNCSUCCESS
 
@@ -105,7 +105,7 @@ data class TenetCommandReason(
     val modelId: String? = null
 )
 
-/** Exact public-facing method family observed on IovTelematics in TENET 2.0.1. */
+                                                                                  
 sealed interface TenetIovAction {
     data class StartEngine(val durationRaw: Double? = null) : TenetIovAction
     data object StopEngine : TenetIovAction
@@ -216,10 +216,10 @@ enum class IovWindowState { CLOSED, OPEN, VENTILATION }
 enum class IovSunroofState { CLOSED, OPEN, TILTED, VENTILATION }
 enum class IovPowerTrunkState { CLOSED, LOCKED, MANUAL, OPEN, STOPPED, UNLOCKED }
 
-/**
- * Normalized subset of VehicleState. Values not represented here stay available to a future
- * SDK mapper; unsupported or unknown values are never invented.
- */
+   
+                                                                                            
+                                                                
+   
 data class TenetIovVehicleState(
     val vin: String? = null,
     val observedAt: Instant = Instant.now(),
@@ -302,11 +302,11 @@ data class TenetIovVehicleState(
     val powerTrunkDoorState: IovPowerTrunkState? = null,
     val sunroofState: IovSunroofState? = null
 ) {
-    /**
-     * Returns true only when the latest IOV state explicitly matches the requested target.
-     * Null/partial state is not treated as success. Raw Double fields are compared only to
-     * the same raw SDK values; no units are inferred here.
-     */
+       
+                                                                                           
+                                                                                           
+                                                           
+       
     fun confirmsTarget(action: TenetIovAction): Boolean? {
         fun sameRaw(actual: Double?, expected: Double): Boolean? = actual?.let { kotlin.math.abs(it - expected) <= 0.05 }
         fun sameLevel(actual: IovClimateLevel?, expected: IovClimateLevel): Boolean? =
@@ -354,8 +354,8 @@ data class TenetIovVehicleState(
                 optionalBoolean(action.settings.windshieldHeating, windshieldHeating),
                 optionalBoolean(action.settings.windshieldDefrost, windshieldAirDefrost),
                 optionalBoolean(action.settings.rearDefrost, rearWindowAirDefrost),
-                // VehicleState has no independent autoConditioner field, so the complete
-                // ClimateControlDto cannot be declared confirmed from state alone.
+                                                                                         
+                                                                                   
                 null
             ))
             is TenetIovAction.ControlSeatsClimate -> allKnown(listOf(
@@ -374,7 +374,7 @@ data class TenetIovVehicleState(
                 optionalBoolean(action.settings.enableSteeringWheelHeating, steeringWheelHeating),
                 optionalBoolean(action.settings.enableWindshieldHeating, windshieldHeating),
                 optionalBoolean(action.settings.rearDefrost, rearWindowAirDefrost),
-                // autoConditioner is part of the DTO but has no corresponding VehicleState field.
+                                                                                                  
                 null,
                 sameLevel(driverSeatHeatingLevel, action.settings.driverSeatHeating),
                 sameLevel(passengerSeatHeatingLevel, action.settings.passengerSeatHeating),
@@ -384,7 +384,7 @@ data class TenetIovVehicleState(
             is TenetIovAction.OnePressCooling -> allKnown(listOf(
                 temperatureTarget(action.settings.temperatureRaw),
                 optionalBoolean(action.settings.enableAirConditioner, frontConditioner),
-                // autoConditioner is sent in the DTO but has no corresponding VehicleState field.
+                                                                                                  
                 null,
                 sameLevel(driverVentilationLevel, action.settings.driverSeatVentilation),
                 sameLevel(passengerVentilationLevel, action.settings.passengerSeatVentilation),
@@ -395,14 +395,14 @@ data class TenetIovVehicleState(
             TenetIovAction.DisableAntiTheft -> antiTheftMode?.not()
             TenetIovAction.EnableSteeringWheelHeating -> steeringWheelHeating
             TenetIovAction.DisableSteeringWheelHeating -> steeringWheelHeating?.not()
-            // The command accepts a numeric level, while VehicleState exposes only an on/off
-            // flag. A boolean cannot confirm that the requested level was applied.
+                                                                                             
+                                                                                   
             is TenetIovAction.EnableWindshieldHeating -> null
             TenetIovAction.DisableWindshieldHeating -> windshieldHeating?.not()
             is TenetIovAction.EnableRearDefrost -> null
             TenetIovAction.DisableRearDefrost -> rearWindowAirDefrost?.not()
-            // These are one-shot or query/configuration actions with no matching stable target
-            // field in VehicleState; command stage alone must not be presented as state-confirmed.
+                                                                                               
+                                                                                                   
             TenetIovAction.GetAntiTheftAlarmState,
             TenetIovAction.HornAndBlink,
             TenetIovAction.GetLocation,
@@ -465,7 +465,7 @@ data class TenetIovVehicleState(
     }
 }
 
-/** Adapter to a provider-approved native IOV SDK. No HTTP emulation is implemented here. */
+                                                                                            
 interface TenetIovSdkPort {
     val isInitialized: Boolean
     suspend fun initialize(session: TenetIovSessionMaterial): String

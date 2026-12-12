@@ -763,7 +763,7 @@ fun NotificationSettingsScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (starLineReadOnly) Text("Устройство предоставлено через общий доступ: push-подписки доступны только для просмотра.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = { confirmPushSave = true }, enabled = pushDirty && !starLineSaving && !starLineReadOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Text(if (starLineSaving) "Сохраняем…" else "Сохранить push-настройки StarLine")
+                    Text(if (starLineSaving) "Сохраняем…" else "Сохранить push-настройки")
                 }
             }
         }
@@ -773,7 +773,7 @@ fun NotificationSettingsScreen(
     if (confirmPushSave) {
         AlertDialog(
             onDismissRequest = { confirmPushSave = false },
-            title = { Text("Сохранить push-настройки StarLine?") },
+            title = { Text("Сохранить push-настройки?") },
             text = { Text("Будут изменены серверные категории уведомлений выбранного устройства. Продолжить?") },
             confirmButton = { Button(onClick = { confirmPushSave = false; onSaveStarLine(pushDraft) }) { Text("Сохранить") } },
             dismissButton = { TextButton(onClick = { confirmPushSave = false }) { Text("Отмена") } }
@@ -812,7 +812,7 @@ fun AppPermissionsScreen(
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Другие разрешения не требуются", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Text("CarSmartLock получает телеметрию, координаты GPS и состояние автомобиля через StarLine Open API. Приложение не запрашивает доступ к геолокации телефона, контактам, звонкам, микрофону или файлам.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("CarSmartLock получает телеметрию, координаты GPS и состояние автомобиля через StarLine API. Приложение не запрашивает доступ к геолокации телефона, контактам, звонкам, микрофону или файлам.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1036,7 +1036,7 @@ fun DeviceSettingsOverviewScreen(
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Настройки автомобиля", "Группы параметров StarLine A97", onBack) }
+        item { ToolsHeader("Настройки автомобиля", "Группы параметров StarLine StarLine", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Настройки доступны только для просмотра.") }
         if (loading) item {
             Text("Автоматически обновляем параметры устройства…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1318,7 +1318,7 @@ fun DeviceSettingsOverviewScreen(
         if (normalizedSearch.isNotEmpty() && visibleOfficialMenuGroups.isEmpty() && settingGroups.isEmpty()) {
             item { Text("По запросу ничего не найдено среди групп и значений, полученных от StarLine.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        item { Text("CarSmartLock показывает подтверждённые значения и весь перечень основных разделов официального StarLine 2. Серверные изменения настроек будут включаться только по проверенному публичному контракту и при наличии соответствующего alias у выбранного A97. Неподдерживаемые параметры не отправляются наугад.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("CarSmartLock показывает подтверждённые значения и весь перечень основных разделов StarLine. Серверные изменения настроек будут включаться только по проверенному публичному контракту и при наличии соответствующего alias у StarLine. Неподдерживаемые параметры не отправляются наугад.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
@@ -1333,7 +1333,8 @@ fun SmartComfortOverviewScreen(
     readOnly: Boolean = false,
     webastoAvailable: Boolean = false,
     onWebastoCommand: (com.carsmartlock.data.source.starline.StarLineCommand) -> Unit = {},
-    error: String?
+    error: String?,
+    saveMessage: String? = null
 ) {
     var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
     var confirmSave by remember { mutableStateOf(false) }
@@ -1348,6 +1349,19 @@ fun SmartComfortOverviewScreen(
             }
         }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Опции комфорта доступны только для просмотра.") }
+        item {
+            Text(
+                "Переключатели передают в StarLine настройки доступных функций комфорта. Фактическое включение подогревов зависит от сценария автозапуска.",
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (!saveMessage.isNullOrBlank()) {
+            item {
+                Text(saveMessage, fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.primary)
+            }
+        }
         item {
             ToolsDataCard("ТЕКУЩИЕ ПАРАМЕТРЫ", listOf(
                 "Температура салона" to state?.cabinTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },

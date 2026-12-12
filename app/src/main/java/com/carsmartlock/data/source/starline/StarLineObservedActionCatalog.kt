@@ -1,18 +1,18 @@
 package com.carsmartlock.data.source.starline
 
-/**
- * Reference list transcribed from the user's three screenshots of
- * StarLine 2 -> "Все команды". It is not a claim that every item is enabled
- * on the selected A97. Only entries with a verified alias that is also
- * returned by the device-scoped API catalogue may be treated as available.
- */
+   
+                                                                  
+                                                                            
+                                                                       
+                                                                           
+   
 data class StarLineObservedAction(
     val title: String,
     val apiAlias: String?,
     val note: String? = null,
-    /** Smart Comfort API option ID; not a set_param command alias. */
+                                                                      
     val comfortOptionId: String? = null,
-    /** Composite capability: remote start plus at least one device-advertised heater. */
+                                                                                         
     val requiresEngineStartAndHeater: Boolean = false
 )
 
@@ -40,9 +40,9 @@ object StarLineObservedActionCatalog {
         StarLineObservedAction("Постановка на охрану бесшумно", "arm_start_quiet"),
         StarLineObservedAction("Снятие с охраны бесшумно", "arm_stop_quiet"),
         StarLineObservedAction("Управление охраной бесшумно", "arm_quiet"),
-        StarLineObservedAction("Подогрев руля", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного A97.", comfortOptionId = "eng_steering_wheel_heater"),
-        StarLineObservedAction("Подогрев сидений", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного A97.", comfortOptionId = "eng_seat_heater"),
-        StarLineObservedAction("Подогрев стёкол и зеркал", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного A97.", comfortOptionId = "eng_window_mirror_heater"),
+        StarLineObservedAction("Подогрев руля", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного StarLine.", comfortOptionId = "eng_steering_wheel_heater"),
+        StarLineObservedAction("Подогрев сидений", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного StarLine.", comfortOptionId = "eng_seat_heater"),
+        StarLineObservedAction("Подогрев стёкол и зеркал", null, "Функция доступна, когда её ID возвращён Smart Comfort API выбранного StarLine.", comfortOptionId = "eng_window_mirror_heater"),
         StarLineObservedAction("Запуск двигателя с подогревами", null, "Требуются дистанционный запуск и хотя бы один подтверждённый Smart Comfort heater.", requiresEngineStartAndHeater = true)
     )
 }

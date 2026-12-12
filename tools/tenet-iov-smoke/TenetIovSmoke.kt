@@ -69,7 +69,7 @@ fun main() = runSuspend {
     check(tokenValue !in sessionText)
     check(runCatching {
         TenetIovSessionMaterial("VIN", secret, "ACCOUNT", 1.5, 24.0)
-    }.isFailure) // the native bridge truncates these Double values to Int; fractional codes are rejected
+    }.isFailure) 
 
     check(TenetIovFeatureCatalog.ownerConfirmed.map { it.id }.toSet() == setOf("engine_start", "door_lock", "door_unlock", "climate"))
     check(TenetIovFeatureCatalog.features.any { it.id == "power_trunk" && it.evidence == TenetIovEvidence.VEHICLE_SUPPORT_UNVERIFIED })
@@ -104,26 +104,25 @@ fun main() = runSuspend {
 
     check(mapped.latitude?.value == 55.75)
     check(mapped.longitude?.value == 37.61)
-    check(mapped.mileageKm == null) // mileage unit is not assumed
-    check(mapped.rangeKm == null) // range unit is not assumed
-    check(mapped.fuelPercent == null) // raw fuel must not be guessed as percent
-    check(mapped.cabinTemperatureCelsius == null) // setpoint is not measured cabin temperature
+    check(mapped.mileageKm == null) 
+    check(mapped.rangeKm == null) 
+    check(mapped.fuelPercent == null) 
+    check(mapped.cabinTemperatureCelsius == null) 
     check(mapped.doors?.value?.frontRightOpen == true)
     check(mapped.doors?.value?.rearLeftOpen == null)
     check(mapped.anyDoorOpen?.value == true)
     check(mapped.updatedAt == observedAt)
 
-    // A boolean ON flag cannot confirm a numeric heater/defrost level requested by the DTO.
     val partialWindshield = TenetIovVehicleState(windshieldHeating = true)
     check(partialWindshield.confirmsTarget(TenetIovAction.EnableWindshieldHeating(levelRaw = 2.0)) == null)
     val partialRearDefrost = TenetIovVehicleState(rearWindowAirDefrost = true)
     check(partialRearDefrost.confirmsTarget(TenetIovAction.EnableRearDefrost(levelRaw = 2.0)) == null)
 
     val partialDoorSnapshot = TenetIovVehicleState(frontLeftDoorOpen = false).toVehicleSnapshot()
-    check(partialDoorSnapshot.anyDoorOpen == null) // an unknown rear door is not assumed closed
+    check(partialDoorSnapshot.anyDoorOpen == null) 
     val partialWindowSnapshot = TenetIovVehicleState(driverWindowState = IovWindowState.CLOSED)
         .toVehicleSnapshot()
-    check(partialWindowSnapshot.doors?.value?.windowsOpen != false) // unknown windows are not assumed closed
+    check(partialWindowSnapshot.doors?.value?.windowsOpen != false) 
 
     val connector = TenetConnector()
     check(!connector.isReady)
@@ -135,7 +134,6 @@ fun main() = runSuspend {
     val trunkRejected = connector.execute(VehicleCommand.OPEN_TRUNK)
     check(trunkRejected is com.carsmartlock.data.model.CommandExecution.Rejected)
 
-    // A terminal command is only confirmed after a fresh VehicleState read-back.
     val commandSdk = FakeTenetIovSdk().apply {
         afterCommandState = TenetIovVehicleState(doorsUnlocked = false)
     }
@@ -145,10 +143,8 @@ fun main() = runSuspend {
     check(commandSdk.executeCalls == 1)
     val duplicateLock = runSuspend { commandConnector.executeAction(TenetIovAction.LockDoors) }
     check(duplicateLock is CommandExecution.Rejected)
-    check(commandSdk.executeCalls == 1) // already in target state; no repeated send
+    check(commandSdk.executeCalls == 1) 
 
-    // First async success is intermediate. A later fresh state clears the pending guard,
-    // and the subsequent attempt is rejected as a no-op because the car is already locked.
     val pendingSdk = FakeTenetIovSdk().apply {
         nextStage = TenetCommandStage.FIRSTASYNCSUCCESS
     }
@@ -165,8 +161,6 @@ fun main() = runSuspend {
     check(confirmedByLaterRead is CommandExecution.Rejected)
     check(pendingSdk.executeCalls == 1)
 
-    // One-shot actions without a stable VehicleState field require explicit manual review
-    // before another action can be sent.
     val oneShotSdk = FakeTenetIovSdk()
     val oneShotConnector = TenetConnector(sdk = oneShotSdk)
     val horn = runSuspend { oneShotConnector.executeAction(TenetIovAction.HornAndBlink) }

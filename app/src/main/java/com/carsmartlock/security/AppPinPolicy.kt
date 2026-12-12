@@ -1,6 +1,6 @@
 package com.carsmartlock.security
 
-/** Shared PIN policy used by setup, PIN changes and the secure storage boundary. */
+                                                                                    
 object AppPinPolicy {
     private val commonPins = setOf(
         "123456", "654321", "000000", "111111", "222222", "333333",

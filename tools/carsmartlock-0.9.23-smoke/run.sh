@@ -9,7 +9,7 @@ REPLAY="$ROOT/app/src/main/java/com/carsmartlock/ui/StarLineAdvancedScreens.kt"
 # The home feed must not reintroduce the old extra status cards or disclaimers.
 ! grep -q 'HomeComfortStatusCard' "$MAIN"
 ! grep -q 'EngineRuntimeCard' "$MAIN"
-! grep -q 'A97 не передал подтверждённое время окончания' "$MAIN"
+! grep -q 'StarLine не передал подтверждённое время окончания' "$MAIN"
 ! grep -q 'ДВИГАТЕЛЬ РАБОТАЕТ' "$MAIN"
 # Start/Stop controls must live in the security card before the next quick-actions section.
 SECURITY_START=$(grep -n 'Text("ОХРАНА"' "$MAIN" | tail -1 | cut -d: -f1)

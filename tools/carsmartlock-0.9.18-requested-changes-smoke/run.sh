@@ -31,7 +31,7 @@ checks = {
     "notification permission is declared and system app settings are reachable": 'android.permission.POST_NOTIFICATIONS' in manifest and 'Settings.ACTION_APP_NOTIFICATION_SETTINGS' in main and 'Открыть настройки приложения Android' in vehicle,
     "tariff failure remains associated with selected device and is visible": 'starLineSimTariffsDeviceId = deviceId' in main and 'tariffError = starLineSimTariffsError.takeIf' in main and 'tariffError: String? = null' in advanced,
     "HTTP 500 detail is surfaced without faking a tariff catalog": 'StarLine не смог загрузить каталог тарифов' in api and 'не будет подменять его вымышленным каталогом' in api and 'Открыть официальный справочник тарифов' in advanced,
-    "A97 settings include grouped sections, search and safe typed editor counts": 'Поиск по настройкам' in vehicle and 'СОСТОЯНИЕ НАСТРОЕК' in vehicle and 'поля редактируются' in vehicle and 'РЕДАКТОРЫ ПОДТВЕРЖДЁННЫХ НАСТРОЕК' in vehicle,
+    "StarLine settings include grouped sections, search and safe typed editor counts": 'Поиск по настройкам' in vehicle and 'СОСТОЯНИЕ НАСТРОЕК' in vehicle and 'поля редактируются' in vehicle and 'РЕДАКТОРЫ ПОДТВЕРЖДЁННЫХ НАСТРОЕК' in vehicle,
     "old standalone push screen is removed": 'StarLinePushNotificationsScreen' not in advanced and 'ProfileToolRoute.STARLINE_PUSH' not in main,
 }
 for label, ok in checks.items():

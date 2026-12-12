@@ -1,12 +1,12 @@
-package com.novadrive.domain
+package com.carsmartlock.domain
 
-import com.novadrive.data.model.CommandExecution
-import com.novadrive.data.model.ConnectionInfo
-import com.novadrive.data.model.ConnectionStatus
-import com.novadrive.data.model.VehicleCommand
-import com.novadrive.data.model.VehicleSnapshot
-import com.novadrive.data.model.VehicleSource
-import com.novadrive.data.source.VehicleConnector
+import com.carsmartlock.data.model.CommandExecution
+import com.carsmartlock.data.model.ConnectionInfo
+import com.carsmartlock.data.model.ConnectionStatus
+import com.carsmartlock.data.model.VehicleCommand
+import com.carsmartlock.data.model.VehicleSnapshot
+import com.carsmartlock.data.model.VehicleSource
+import com.carsmartlock.data.source.VehicleConnector
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

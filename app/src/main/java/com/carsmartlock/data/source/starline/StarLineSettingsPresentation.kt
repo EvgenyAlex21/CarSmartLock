@@ -1,6 +1,6 @@
 package com.carsmartlock.data.source.starline
 
-/** Presentation metadata for values read from the public StarLine settings API. */
+                                                                                   
 data class StarLineSettingPresentation(
     val title: String,
     val value: String,
@@ -66,6 +66,18 @@ object StarLineSettingsPresentation {
             }
         )
     }
+
+    fun extractVehicleVin(values: List<StarLineSettingValue>): String? {
+        val vinKeys = setOf("vin", "vinnumber", "vehiclevin", "vehiclenumbervin", "vehicleidentificationnumber")
+        return values.firstNotNullOfOrNull { setting ->
+            val key = setting.key.substringAfterLast('.').substringBefore('[')
+                .filter(Char::isLetterOrDigit)
+                .lowercase()
+            setting.value.trim().uppercase().takeIf { key in vinKeys && VIN_PATTERN.matches(it) }
+        }
+    }
+
+    private val VIN_PATTERN = Regex("[A-HJ-NPR-Z0-9]{17}")
 
     fun humanize(path: String): String = path
         .substringAfterLast('.')

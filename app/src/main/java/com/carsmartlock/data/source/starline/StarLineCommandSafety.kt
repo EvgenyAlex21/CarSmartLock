@@ -1,11 +1,11 @@
 package com.carsmartlock.data.source.starline
 
-/**
- * Local preflight guard. The Open API command payload does not require door/GPS fields;
- * the A97 firmware remains responsible for its configured neutral/parking interlocks.
- * CarSmartLock blocks only on positively observed unsafe states. Missing optional telemetry
- * is not treated as proof that the vehicle is unsafe and no longer disables START by itself.
- */
+   
+                                                                                        
+                                                                                      
+                                                                                            
+                                                                                             
+   
 object StarLineCommandSafety {
     fun startBlockReason(state: StarLineState): String? = when {
         state.isOnline == false -> "Запуск заблокирован: StarLine сообщил, что блок не в сети."
@@ -19,11 +19,11 @@ object StarLineCommandSafety {
     }
 
     fun stopBlockReason(state: StarLineState): String? {
-        // `run` and `r_start` are independent A97 fields. Either can confirm
-        // that an engine/remote-start session is active. The user explicitly
-        // requested STOP, so a local provenance marker must not disable it
-        // after an app upgrade or lost local marker. Fresh GPS standstill is
-        // the safety gate that prevents stopping the engine while moving.
+                                                                             
+                                                                             
+                                                                           
+                                                                             
+                                                                          
         val engineActive = state.engineRunning == true || state.remoteStartActive == true
         val currentMovement = StarLinePositionFreshness.currentMovement(
             state,
@@ -31,8 +31,8 @@ object StarLineCommandSafety {
         )
         return when {
             state.isOnline == false -> "Остановка заблокирована: StarLine сообщил, что блок не в сети."
-            !engineActive -> "Остановка заблокирована: A97 не подтвердил работающий двигатель или активный дистанционный запуск."
-            currentMovement == true -> "Остановка заблокирована: свежие GPS-данные A97 показывают движение автомобиля."
+            !engineActive -> "Остановка заблокирована: StarLine не подтвердил работающий двигатель или активный дистанционный запуск."
+            currentMovement == true -> "Остановка заблокирована: свежие GPS-данные StarLine показывают движение автомобиля."
             currentMovement != false -> "Остановка заблокирована: требуется свежая GPS-точка с подтверждением стоянки."
             else -> null
         }
@@ -64,8 +64,8 @@ object StarLineCommandSafety {
         StarLineCommand.HANDS_FREE_DISABLE -> state.handsFreeMode == false
         StarLineCommand.WEBASTO_ENABLE -> state.webastoActive == true
         StarLineCommand.WEBASTO_DISABLE -> state.webastoActive == false
-        StarLineCommand.UPDATE_POSITION -> false // Requires comparing before/after timestamps in the API client.
-        StarLineCommand.RESET_MOTOR_HOURS -> false // Requires comparing the counter before/after in the API client.
+        StarLineCommand.UPDATE_POSITION -> false                                                                 
+        StarLineCommand.RESET_MOTOR_HOURS -> false                                                                  
         else -> false
     }
 }

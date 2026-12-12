@@ -11,43 +11,43 @@ import com.carsmartlock.data.source.ConnectorNotReadyException
 import com.carsmartlock.data.source.VehicleConnector
 import java.time.Instant
 
-/** Boundary for the personal StarLine Open API integration. */
+                                                               
 interface StarLineOpenApiClient {
     suspend fun authenticate(appId: String, appSecret: String, login: String, password: String)
     suspend fun restoreSession(): Boolean
     suspend fun isSessionReady(): Boolean
     suspend fun loadDevices(): List<StarLineDevice>
     suspend fun loadState(deviceId: String, forceFresh: Boolean = false): StarLineState
-    /** Read-only list of controls advertised for this device model. */
+                                                                       
     suspend fun loadControls(deviceId: String): List<StarLineControl> = emptyList()
-    /** Manufacturer event archive; requested only when the user opens a time period. */
+                                                                                        
     suspend fun loadEvents(deviceId: String, periodStartEpochSeconds: Long, periodEndEpochSeconds: Long): List<StarLineRemoteEvent> = emptyList()
-    /** Read-only device profile/settings data; never includes credentials or session tokens. */
+                                                                                                
     suspend fun loadDeviceSettings(deviceId: String): StarLineDeviceSettings? = null
-    /** Read/write Smart Comfort options advertised by this device; each write is read-back verified. */
+                                                                                                        
     suspend fun loadComfortOptions(deviceId: String): List<String> = emptyList()
-    /** Full supported smart-comfort options, including enabled state and device-defined modifier bounds. */
+                                                                                                            
     suspend fun loadSmartComfortOptions(deviceId: String): List<StarLineSmartComfortOption> = emptyList()
-    /** Saves only the supported option fields returned by StarLine and verifies by reading them again. */
+                                                                                                          
     suspend fun saveSmartComfortOptions(deviceId: String, options: List<StarLineSmartComfortOption>): List<StarLineSmartComfortOption> = emptyList()
-    /** Saves the complete known remote-start DTO and verifies it through settings v4. */
+                                                                                         
     suspend fun saveRemoteStartSettings(deviceId: String, settings: StarLineRemoteStartSettings): StarLineRemoteStartSettings? = null
-    /** Saves the three official shock/tilt sensitivity parameters and verifies by reading settings v4. */
+                                                                                                          
     suspend fun saveSensorSettings(deviceId: String, settings: StarLineSensorSettings): StarLineSensorSettings? = null
-    /** Server-side push categories for the selected device. */
+                                                               
     suspend fun loadPushConfig(deviceId: String): StarLinePushConfig? = null
-    /** Saves the selected device's server-side push categories and returns a read-back snapshot. */
+                                                                                                    
     suspend fun savePushConfig(deviceId: String, config: StarLinePushConfig): StarLinePushConfig? = null
-    /** Device profile fields exposed by StarLine info endpoint. */
+                                                                   
     suspend fun loadVehicleInfo(deviceId: String): StarLineVehicleInfo? = null
-    /** Saves supported non-secret vehicle fields and returns a read-back snapshot. */
+                                                                                      
     suspend fun saveVehicleInfo(deviceId: String, info: StarLineVehicleInfo): StarLineVehicleInfo? = null
-    /** OBD metrics and DTC list. Called only after an explicit user action. */
+                                                                               
     suspend fun loadObdReport(deviceId: String, forceRefresh: Boolean = false): StarLineObdReport? = null
-    /** GPS track for one explicitly selected day; no background polling. */
+                                                                            
     suspend fun loadTrack(deviceId: String, beginEpochSeconds: Long, endEpochSeconds: Long): StarLineTrack? = null
     suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult
-    /** Timed remote start: only enabled when the selected device advertises ign_start_nn. */
+                                                                                             
     suspend fun startEngineForMinutes(deviceId: String, minutes: Int): StarLineCommandResult =
         StarLineCommandResult(accepted = false, message = "Запуск с заданной продолжительностью не реализован этим клиентом.")
 }
@@ -55,25 +55,25 @@ interface StarLineOpenApiClient {
 data class StarLineDevice(
     val id: String,
     val name: String,
-    /** The API's numeric status is preserved as a code; it is not guessed to mean online/offline. */
+                                                                                                     
     val statusCode: Int? = null,
     val activityAtEpochSeconds: Long? = null,
     val isOnline: Boolean? = null,
     val model: String? = null,
     val firmwareVersion: String? = null,
     val serialNumber: String? = null,
-    /** Vehicle identifiers when StarLine includes them in the account/device snapshot. */
+                                                                                          
     val vin: String? = null,
     val registrationPlate: String? = null,
-    /** Device-list capability aliases, when provided by StarLine user_info. */
+                                                                               
     val supportedFunctions: List<String> = emptyList(),
-    /** Device-list control types, when provided by StarLine user_info. */
+                                                                          
     val supportedControlTypes: List<String> = emptyList(),
-    /** Device is shared to this account rather than owned by it. Unknown share roles stay read-only. */
+                                                                                                        
     val isShared: Boolean = false,
-    /** Raw role names returned by StarLine; semantics are not guessed by CarSmartLock. */
+                                                                                          
     val accessRoles: List<String> = emptyList(),
-    /** StarLine SDK routes settings writes differently for XML-configured devices. */
+                                                                                      
     val usesXmlSettings: Boolean? = null
 )
 
@@ -91,7 +91,7 @@ data class StarLineDeviceSettings(
     val simPhoneNumber: String? = null,
     val firmwareVersion: String? = null,
     val availableSections: List<String> = emptyList(),
-    /** Sanitized primitive values from supported settings sections; secret fields are excluded. */
+                                                                                                   
     val values: List<StarLineSettingValue> = emptyList(),
     val vehicleInfo: StarLineVehicleInfo? = null,
     val remoteStartSettings: StarLineRemoteStartSettings? = null,
@@ -152,7 +152,7 @@ data class StarLineRemoteStartSettings(
     val tempStart: Int? = null,
     val warmUp: Int? = null,
     val timers: List<StarLineRemoteStartTimer> = emptyList(),
-    /** True only when the server actually returned a timers array; permits explicit clearing. */
+                                                                                                 
     val timersSpecified: Boolean = false
 )
 
@@ -184,7 +184,7 @@ data class StarLineSettingValue(
     val section: String,
     val key: String,
     val value: String,
-    /** Original JSON primitive category. Values without a typed writer remain read-only. */
+                                                                                            
     val type: StarLineSettingValueType = StarLineSettingValueType.TEXT
 )
 
@@ -221,14 +221,14 @@ data class StarLineTrackPoint(
     val longitude: Double,
     val timestampEpochSeconds: Long? = null,
     val directionDegrees: Double? = null,
-    /** Speed sample exactly as returned by the API; StarLine's `s` has no unit in the payload. */
+                                                                                                  
     val speedValue: Double? = null,
     val speedUnit: String? = null,
-    /** StarLine track classifier `i`; kept raw because the enum meanings are not public here. */
+                                                                                                 
     val speedIndex: Int? = null,
-    /** `STOP` for a stop node; ordinary movement nodes have no type field. */
+                                                                              
     val nodeType: String? = null,
-    /** Raw `waiting_time` from a STOP node; unit is not inferred. */
+                                                                     
     val waitingTimeRaw: Int? = null
 )
 
@@ -239,7 +239,7 @@ data class StarLineTrack(
     val distanceKm: Double? = null,
     val durationSeconds: Long? = null,
     val fetchedAtEpochSeconds: Long,
-    /** True when a defensive JSON/point cap prevented decoding the complete server response. */
+                                                                                                
     val truncated: Boolean = false
 )
 
@@ -291,11 +291,11 @@ data class StarLineRemoteStartCapabilities(
     val temperature: Boolean? = null
 )
 
-/**
- * Normalized A97 response. Fields are nullable when the device/API does not
- * provide them. Raw identifiers, phone numbers, coordinates and credentials
- * are never included in diagnostic summaries.
- */
+   
+                                                                            
+                                                                            
+                                              
+   
 data class StarLineState(
     val isOnline: Boolean? = null,
     val deviceAlias: String? = null,
@@ -367,7 +367,7 @@ data class StarLineState(
     val systemExtraState: StarLineSystemExtraState? = null,
     val engineTemperatureCelsius: Double? = null,
     val cabinTemperatureCelsius: Double? = null,
-    /** Raw values from optional heater telemetry; units are not inferred from the outline. */
+                                                                                              
     val heaterAirTemperatureRaw: Double? = null,
     val heaterLiquidTemperatureRaw: Double? = null,
     val mayakTemperatureRaw: Double? = null,
@@ -381,23 +381,23 @@ data class StarLineState(
     val isMoving: Boolean? = null,
     val directionDegrees: Double? = null,
     val engineRpm: Int? = null,
-    /** `position.s`; StarLine's native Position model maps it to speed in km/h. */
+                                                                                   
     val positionSpeedRaw: Double? = null,
-    /** Raw `position.r`; retained without assigning an undocumented meaning. */
+                                                                                
     val positionRRaw: Double? = null,
     val mileageKm: Double? = null,
     val fuelPercent: Double? = null,
-    /** Raw `obd.fuel_converted`; not treated as litres without a unit contract. */
+                                                                                   
     val fuelConvertedRaw: Double? = null,
     val rangeKm: Double? = null,
-    /** Only populated from the explicitly named fuel_litres field; fuel_converted is not guessed. */
+                                                                                                     
     val fuelLitres: Double? = null,
     val simBalance: StarLineSimBalance? = null,
     val supportedFunctions: List<String> = emptyList(),
     val comfortOptions: List<String> = emptyList(),
     val reedSensorCount: Int = 0,
     val updatedAtEpochSeconds: Long? = null,
-    /** True when a recent server response was reused to respect StarLine API quotas. */
+                                                                                        
     val isCachedResponse: Boolean = false
 )
 
@@ -425,19 +425,19 @@ enum class StarLineCommand {
 }
 
 data class StarLineCommandResult(
-    /** True means the API explicitly accepted the request, not that the car changed state. */
+                                                                                              
     val accepted: Boolean,
-    /** True only after a fresh state read reflects the requested state. */
+                                                                           
     val confirmed: Boolean = false,
     val commandId: String? = null,
     val message: String? = null,
     val observedState: StarLineState? = null,
     val wasAlreadyInTargetState: Boolean = false,
-    /** A transport failure after POST may mean the server received the command but its reply was lost. */
+                                                                                                          
     val requestMayHaveReachedServer: Boolean = false
 )
 
-/** Optional connector; TENET keeps working when StarLine is not configured. */
+                                                                               
 class StarLineConnector(
     private val client: StarLineOpenApiClient? = null,
     private val deviceId: String? = null
@@ -458,12 +458,12 @@ class StarLineConnector(
     override val isReady: Boolean get() = client != null && !deviceId.isNullOrBlank()
 
     suspend fun discoverDevices(): List<StarLineDevice> {
-        val api = client ?: throw ConnectorNotReadyException("StarLine Open API не настроен.")
+        val api = client ?: throw ConnectorNotReadyException("StarLine API не настроен.")
         return api.loadDevices()
     }
 
     override suspend fun refresh(): VehicleSnapshot {
-        val api = client ?: throw ConnectorNotReadyException("StarLine Open API не настроен.")
+        val api = client ?: throw ConnectorNotReadyException("StarLine API не настроен.")
         val id = deviceId ?: throw ConnectorNotReadyException("Не выбрано устройство StarLine.")
         return try {
             val state = api.loadState(id)
@@ -510,7 +510,7 @@ class StarLineConnector(
     }
 
     override suspend fun execute(command: VehicleCommand): CommandExecution {
-        val api = client ?: return CommandExecution.Rejected("StarLine Open API не настроен.", source)
+        val api = client ?: return CommandExecution.Rejected("StarLine API не настроен.", source)
         val id = deviceId ?: return CommandExecution.Rejected("Не выбрано устройство StarLine.", source)
         val mapped = when (command) {
             VehicleCommand.ARM_SECURITY -> StarLineCommand.ARM
