@@ -608,92 +608,135 @@ fun DeviceSettingsOverviewScreen(
     onRefresh: () -> Unit,
     onSaveRemoteStart: (StarLineRemoteStartSettings) -> Unit,
     onSaveSensors: (StarLineSensorSettings) -> Unit,
+    onOpenSmartComfort: () -> Unit,
+    onOpenSim: () -> Unit,
     onBack: () -> Unit
 ) {
-    val remoteStart = state?.remoteStartCapabilities
-    val sections = listOf(
-        "Основные параметры" to listOfNotNull(
-            "Охрана: ${state?.isArmed?.let { if (it) "включена" else "выключена" } ?: "нет данных"}",
-            "Двери / капот / багажник: ${state?.anyDoorOpen?.let { if (it) "есть открытые элементы" else "закрыты" } ?: "нет данных"}"
-        ),
-        "Запуск двигателя" to listOf(
-            if ("ign_start" in controlKeys || "ign" in controlKeys) "Управление запуском доступно по ign_start либо по capability ign; wire-команда всегда ign_start." else "Запуск не объявлен в каталоге устройства.",
-            if ("ign_stop" in controlKeys || "ign" in controlKeys) "Управление остановкой доступно по ign_stop либо по capability ign; wire-команда всегда ign_stop." else "Остановка не объявлена в каталоге устройства.",
-            if ("ign" in controlKeys) "A97 объявил ign как capability управления двигателем. NovaDrive не отправляет ign=1/0." else "Capability ign не передан устройством."
-        ),
-        "Режимы автозапуска" to listOfNotNull(
-            remoteStart?.temperature?.takeIf { it }?.let { "По температуре двигателя" },
-            remoteStart?.period?.takeIf { it }?.let { "Периодический запуск" },
-            remoteStart?.battery?.takeIf { it }?.let { "По напряжению АКБ" },
-            remoteStart?.schedule?.takeIf { it }?.let { "По расписанию" }
-        ).ifEmpty { listOf("Параметры режимов не переданы API") },
-        "Антиограбление и режимы" to listOf(
-            "Антиограбление: ${state?.hijackMode?.let { if (it) "включено" else "выключено" } ?: "нет данных"}",
-            "Сервисный режим: ${state?.valetMode?.let { if (it) "включён" else "выключен" } ?: "нет данных"}",
-            "Свободные руки: ${state?.handsFreeMode?.let { if (it) "включены" else "выключены" } ?: "нет данных"}"
-        ),
-        "Телематика" to listOfNotNull(
-            state?.gsmSignalLevel?.let { "Уровень GSM: $it" },
-            state?.gpsSignalLevel?.let { "Уровень GPS: $it" },
-            state?.gpsSatellites?.let { "GPS спутники: $it" },
-            state?.batteryVoltage?.let { "АКБ: ${"%.2f".format(it)} В" },
-            deviceSettings?.simPhoneNumber?.let { "SIM: $it" }
-        ).ifEmpty { listOf("Нет телематических данных") },
-        "Настройка датчиков" to listOf(
-            "Статусы доступных датчиков отображаются на экране диагностики",
-            "Изменение чувствительности и настроек отключено без подтверждённой команды"
-        ),
-        "Герконы и дополнительные зоны" to listOf("Передано герконов: ${state?.reedSensorCount ?: 0}"),
-        "Умный комфорт" to if (comfortOptions.isNotEmpty()) comfortOptions else listOf("Опции комфорта не возвращены")
-    )
-    // These are the same functional groups shown by the official StarLine 2
-    // settings tree. They are listed even when this particular Open API account
-    // does not expose a typed read/write contract for a group.
-    val officialMenuGroups = listOf(
+    // Hierarchy mirrors the visible StarLine 2 device-settings menu. Availability
+    // is based on values/capabilities actually returned for the selected A97.
+    val officialMenuGroups: List<Pair<String, List<String>>> = listOf(
         "Основные параметры" to listOf(
-            "Световые сигналы и сирена", "Центральный замок", "Комфорт по CAN", "Свободные руки",
-            "Метка", "Антиограбление при потере метки/брелока", "Режимы работы", "Настройки АКБ", "Видеорегистратор"
+            "Управление световыми сигналами и сиреной", "Управление центральным замком",
+            "Управление функциями комфорта по CAN", "Свободные руки", "Метка",
+            "Антиограбление при пропадании метки или брелока", "Режимы работы", "Настройки АКБ",
+            "Управление видеорегистратором"
         ),
         "Запуск двигателя" to listOf(
             "Общие параметры запуска", "Турботаймер", "Умный климат", "Предпусковой подогреватель"
         ),
         "Режимы автозапуска" to listOf(
-            "По температуре двигателя", "По температуре салона", "Периодический запуск",
-            "По напряжению аккумулятора", "По будильнику", "Предпусковой подогреватель по будильнику"
+            "Запуск по температуре двигателя", "Запуск по температуре салона",
+            "Периодический запуск двигателя", "Запуск по напряжению аккумулятора",
+            "Запуск двигателя по будильнику", "Запуск предпускового подогревателя по будильнику"
         ),
+        "Настройка экстренного выключения режима охраны" to emptyList(),
         "Телематика" to listOf(
-            "Настройки сети", "SIM1", "SIM2", "Список телефонов", "Мониторинг", "Управление",
-            "Уведомления", "Дополнительные SMS-уведомления", "Страховая телематика", "Режим маяка"
+            "Настройки сети", "Настройки SIM1", "Настройки SIM2", "Телефоны",
+            "Настройки мониторинга", "Настройки управления", "Настройки оповещения",
+            "Дополнительные оповещения через SMS", "Страховая телематика",
+            "Режим периодического выхода на связь (Маяк)"
         ),
         "Настройка датчиков" to listOf(
-            "Основные настройки датчиков", "Отключение на время автозапуска", "Отключение на время работы подогревателя", "Дополнительные настройки"
+            "Основные настройки датчиков", "Отключение датчиков на время автозапуска",
+            "Отключение датчиков на время работы предпускового подогревателя",
+            "Дополнительные настройки датчиков"
         ),
-        "Настройка герконов" to listOf("Состояние и конфигурация герконовых датчиков"),
-        "Push-уведомления" to listOf("Тревога", "Охрана", "Двигатель", "Связь", "Баланс", "Геозоны", "Напоминания")
+        "Настройка герконов" to listOf("Настройки герконовых датчиков")
     )
     var settingsSearchQuery by rememberSaveable(deviceSettings?.fetchedAtEpochSeconds) { mutableStateOf("") }
+    var expandedSettingsGroup by rememberSaveable { mutableStateOf("Основные параметры") }
     val normalizedSearch = settingsSearchQuery.trim().lowercase()
     val visibleOfficialMenuGroups = officialMenuGroups.mapNotNull { (title, entries) ->
+        val titleMatches = normalizedSearch.isNotEmpty() && title.lowercase().contains(normalizedSearch)
         val filtered = entries.filter { entry ->
-            normalizedSearch.isEmpty() || title.lowercase().contains(normalizedSearch) || entry.lowercase().contains(normalizedSearch)
+            normalizedSearch.isEmpty() || titleMatches || entry.lowercase().contains(normalizedSearch)
         }
-        if (filtered.isEmpty() && normalizedSearch.isNotEmpty()) null else title to filtered
+        if (filtered.isEmpty() && normalizedSearch.isNotEmpty() && !titleMatches) null else title to filtered
+    }
+
+    val sectionAliasesByGroup = mapOf(
+        "Основные параметры" to setOf("основные параметры", "general", "comfort", "battery", "hands_free", "video"),
+        "Запуск двигателя" to setOf("remote_start", "запуск двигателя", "автозапуск", "webasto", "предпусковой подогреватель"),
+        "Режимы автозапуска" to setOf("remote_start", "автозапуск", "режимы автозапуска"),
+        "Телематика" to setOf("monitoring", "network", "sim", "телематика и мониторинг", "сеть", "sim и связь"),
+        "Настройка экстренного выключения режима охраны" to setOf("anti_hijack", "hijack", "emergency_disarm"),
+        "Настройка датчиков" to setOf("shock_sens", "sensors", "датчики удара", "датчики"),
+        "Настройка герконов" to setOf("reed", "герконы", "reed_list")
+    )
+
+    fun settingsForGroup(title: String) = deviceSettings?.values.orEmpty().filter { setting ->
+        val section = setting.section.trim().lowercase()
+        sectionAliasesByGroup[title].orEmpty().any { alias -> section == alias || section.contains(alias) || alias.contains(section) }
+    }.filter { setting ->
+        normalizedSearch.isEmpty() || setting.section.lowercase().contains(normalizedSearch) ||
+            setting.key.lowercase().contains(normalizedSearch) || setting.value.lowercase().contains(normalizedSearch)
+    }
+
+    fun hasRawSetting(vararg aliases: String): Boolean {
+        val terms = aliases.map { it.lowercase() }
+        return deviceSettings?.values.orEmpty().any { value ->
+            val searchable = "${value.section} ${value.key}".lowercase()
+            terms.any { term -> searchable.contains(term) }
+        }
+    }
+
+    fun entryStatus(groupTitle: String, entry: String): String = when {
+        entry.contains("комфорт", true) || entry.contains("климат", true) -> if (comfortOptions.isNotEmpty()) "Опции доступны" else "Нет списка CAN-опций"
+        entry.contains("свободные руки", true) -> if (state?.handsFreeMode != null || hasRawSetting("hands_free")) "Состояние получено" else "Нет данных"
+        entry.contains("метка", true) -> if (hasRawSetting("tag", "mark", "immobilizer")) "Поля получены" else "Нет данных API"
+        entry.contains("антиограбление", true) -> if (state?.hijackMode != null || hasRawSetting("anti_hijack", "hijack")) "Состояние получено" else "Нет данных"
+        entry.contains("акб", true) || entry.contains("аккумулятора", true) -> if (state?.batteryVoltage != null || hasRawSetting("battery")) "Данные получены" else "Нет данных"
+        entry.contains("видеорегистратор", true) -> if (state?.dvrActive != null || hasRawSetting("dvr", "video")) "Состояние получено" else "Нет данных"
+        entry.contains("общие параметры запуска", true) -> if (deviceSettings?.remoteStartSettings != null) "Редактор доступен" else "Нет параметров API"
+        entry.contains("температуре двигателя", true) -> if (deviceSettings?.remoteStartSettings?.tempStart != null) "Редактор доступен" else "Нет параметра API"
+        entry.contains("периодический", true) -> if (deviceSettings?.remoteStartSettings?.periodStart != null) "Редактор доступен" else "Нет параметра API"
+        entry.contains("напряжению", true) -> if (deviceSettings?.remoteStartSettings?.batteryStart != null) "Редактор доступен" else "Нет параметра API"
+        entry.contains("температуре салона", true) -> if (hasRawSetting("cabin_temp", "salon_temp", "interior_temp")) "Параметр получен" else "Не передано API"
+        entry.contains("будильнику", true) -> if (hasRawSetting("clock_start", "alarm_start", "timer_start")) "Параметр получен" else "Не передано API"
+        entry.contains("предпусковой подогреватель", true) -> if (deviceSettings?.webastoSettings?.isNotEmpty() == true || state?.webastoActive != null) "Данные получены" else "Нет данных"
+        entry.contains("настройки управления", true) -> if (hasRawSetting("control", "management")) "Поля получены" else "Нет данных API"
+        entry.contains("sms", true) -> if (hasRawSetting("sms")) "Поля получены" else "Нет данных API"
+        entry.contains("страховая", true) -> if (hasRawSetting("insurance", "insurance_telematics")) "Поля получены" else "Нет данных API"
+        entry.contains("маяк", true) -> if (hasRawSetting("beacon", "mayak", "periodic")) "Поля получены" else "Нет данных API"
+        entry.contains("отключение датчиков", true) -> if (hasRawSetting("sensor", "bypass", "ignore")) "Параметр получен" else "Не передано API"
+        entry.contains("дополнительные настройки датчиков", true) -> if (hasRawSetting("add_sens", "extra_sensor", "sensor_extra")) "Параметры получены" else "Не передано API"
+        entry.contains("турботаймер", true) -> if (deviceSettings?.webastoSettings?.keys?.any { it.contains("turbo", true) } == true || hasRawSetting("turbo_timer", "turbotimer")) "Параметр получен" else "Нет данных API"
+        entry.contains("геркон", true) -> if (state?.reedSensorCount != null && state.reedSensorCount > 0) "${state.reedSensorCount} датч." else "Нет данных"
+        entry.contains("датчик", true) -> if (deviceSettings?.sensorSettings != null) "Редактор доступен" else if (state?.alarmFlags != null) "Только состояния" else "Нет данных"
+        entry.contains("sim1", true) -> if (deviceSettings?.vehicleInfo?.simSlots?.any { it.slot == 1 } == true) "Данные SIM1" else "SIM1 не передана"
+        entry.contains("sim2", true) -> if (deviceSettings?.vehicleInfo?.simSlots?.any { it.slot == 2 } == true) "Данные SIM2" else "SIM2 не передана"
+        entry.equals("Телефоны", true) -> if (deviceSettings?.vehicleInfo?.phoneNumber != null) "Основной номер получен" else "Нет списка номеров"
+        entry.contains("сети", true) || entry.contains("мониторинг", true) -> if (hasRawSetting("network", "monitoring", "apn")) "Поля получены" else "Нет данных API"
+        entry.contains("центральным замком", true) -> if (hasRawSetting("central_lock", "door_lock", "lock_mode")) "Поля получены" else "Нет данных API"
+        entry.contains("световыми", true) || entry.contains("сиреной", true) -> if (hasRawSetting("light", "siren", "sound", "signal")) "Поля получены" else "Нет данных API"
+        else -> if (settingsForGroup(groupTitle).isNotEmpty()) "Поля группы получены" else "Нет подтверждённых данных"
+    }
+
+    fun groupStatus(title: String): String = when (title) {
+        "Основные параметры" -> if (state != null || settingsForGroup(title).isNotEmpty()) "Состояния доступны · часть настроек только для чтения" else "Нет данных от устройства"
+        "Запуск двигателя" -> if (deviceSettings?.remoteStartSettings != null || deviceSettings?.webastoSettings?.isNotEmpty() == true) "Параметры запуска получены" else if (controlKeys.any { it in setOf("ign_start", "ign_stop") }) "Команды есть · настройки не получены" else "Нет подтверждённых данных"
+        "Режимы автозапуска" -> if (deviceSettings?.remoteStartSettings != null) "Есть редактор подтверждённых полей" else "Ожидает данных API"
+        "Настройка экстренного выключения режима охраны" -> "Нет подтверждённой схемы публичного API"
+        "Телематика" -> if (settingsForGroup(title).isNotEmpty() || state?.gsmSignalLevel != null || state?.gpsSignalLevel != null) "Данные доступны · запись ограничена" else "Нет данных от устройства"
+        "Настройка датчиков" -> if (deviceSettings?.sensorSettings != null) "Редактор чувствительности доступен" else if (state?.alarmFlags != null) "Только состояния датчиков" else "Нет данных от устройства"
+        "Настройка герконов" -> if (state?.reedSensorCount != null && state.reedSensorCount > 0) "Получено: ${state.reedSensorCount}" else "Конфигурация не передана"
+        else -> "Проверяются поля выбранного устройства"
     }
 
     fun groupEvidence(title: String): String = when (title) {
-        "Основные параметры" -> if (state != null) "Состояния охраны и кузова доступны для чтения; редактирование параметров блока через публичный API не подтверждено." else "Параметры ещё не получены."
-        "Запуск двигателя" -> if (controlKeys.any { it in setOf("ign", "ign_start", "ign_stop") }) "Команды запуска обнаружены в каталоге; дополнительные настройки показываются только если их вернул API." else "Параметры запуска и команды не получены от выбранного блока."
-        "Режимы автозапуска" -> if (deviceSettings?.remoteStartSettings != null) "Параметры получены через settings v4; NovaDrive использует POST settings/remote_start с повторным чтением и проверкой результата." else if (remoteStart != null || deviceSettings?.availableSections?.contains("Автозапуск") == true) "Блок сообщает поддержку режимов, но настройки ещё не вернул в typed DTO." else "Настройки режимов не переданы API."
-        "Телематика" -> if (state?.gsmSignalLevel != null || state?.gpsSignalLevel != null || deviceSettings?.vehicleInfo?.simSlots?.isNotEmpty() == true || deviceSettings?.vehicleInfo?.phoneNumber != null) "Переданы уровни GSM/GPS, основной номер tel и SIM1/SIM2 из sim_info. NovaDrive позволяет обновить номера; сетевые, страховые и SMS-параметры остаются только для чтения, если их нет в контракте этого аккаунта." else "Телематические значения не загружены."
-        "Настройка датчиков" -> if (deviceSettings?.sensorSettings != null) "Пороги shock_light, shock_heavy и tilt_sens можно сохранить через settings/shock_sens; допустимая шкала 0–14 взята из официального StarLine mapper." else if (state?.alarmFlags != null || deviceSettings?.availableSections?.contains("Датчики удара") == true) "Состояния датчиков доступны частично; числовые пороги ещё не возвращены." else "Данные датчиков не получены."
-        "Настройка герконов" -> if (state?.reedSensorCount != null) "Получено количество герконов: ${state.reedSensorCount}. Конфигурация каналов не передана." else "Количество и конфигурация герконов не получены."
-        "Push-уведомления" -> "Категории читаются и сохраняются через серверный push_cfg; после записи NovaDrive повторно запрашивает конфигурацию и сверяет поля."
-        else -> "Для этого раздела пока нет подтверждённого метода изменения через используемый публичный контракт. NovaDrive показывает только полученные значения и не отправляет неподтверждённые параметры."
+        "Основные параметры" -> if (state != null) "Состояния охраны, дверей, капота, багажника, АКБ и некоторых режимов доступны для чтения. Конфигурационные поля редактируются только при наличии отдельного проверенного writer." else "Параметры ещё не получены."
+        "Запуск двигателя" -> if (controlKeys.any { it in setOf("ign_start", "ign_stop") }) "Команды дистанционного запуска/остановки обнаружены. Ни один статус зажигания не подменяет команды запуска." else "Команды запуска и остановки не объявлены в каталоге выбранного устройства."
+        "Режимы автозапуска" -> if (deviceSettings?.remoteStartSettings != null) "Подтверждённые поля remote_start доступны в редакторе. Сохранение выполняется с проверкой допустимых диапазонов и повторным чтением." else "Режимы отображаются, но параметры для редактирования не получены от API."
+        "Настройка экстренного выключения режима охраны" -> "В официальном приложении есть отдельная группа. В подключённом публичном контракте нет подтверждённой структуры полей и writer-метода, поэтому NovaDrive не отправляет произвольные значения."
+        "Телематика" -> "Показываются только данные, полученные от StarLine. Для SIM/тарифов используется отдельный экран; сетевые, SMS и страховые параметры не изменяются без документированной схемы записи."
+        "Настройка датчиков" -> if (deviceSettings?.sensorSettings != null) "Чувствительность ударных/наклонного датчиков можно сохранить через проверенный типизированный writer. Отключение датчиков на время автозапуска и подогревателя пока только отображается, если поля доступны." else "Данные датчиков не получены или не содержат редактируемых порогов."
+        "Настройка герконов" -> if (state?.reedSensorCount != null && state.reedSensorCount > 0) "От сервера получено количество герконов: ${state.reedSensorCount}. Имена зон и параметры входов пока не представлены в типизированной модели." else "Количество и конфигурация герконов не переданы."
+        else -> "Для неизвестных параметров не предусмотрена универсальная отправка JSON."
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Настройки устройства", "Обзор параметров StarLine A97", onBack) }
-        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Параметры можно просматривать, но изменять их NovaDrive не будет до подтверждения серверных прав записи.") }
+        item { ToolsHeader("Настройки автомобиля", "Группы параметров StarLine A97", onBack) }
+        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Настройки доступны только для просмотра.") }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (deviceSettings == null) "Сведения устройства не загружены" else "Данные от ${formatTimestamp(deviceSettings.fetchedAtEpochSeconds)}", modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -708,13 +751,79 @@ fun DeviceSettingsOverviewScreen(
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Поиск по настройкам") },
                 singleLine = true,
-                trailingIcon = {
-                    if (settingsSearchQuery.isNotBlank()) {
-                        TextButton(onClick = { settingsSearchQuery = "" }) { Text("Очистить") }
-                    }
-                }
+                trailingIcon = { if (settingsSearchQuery.isNotBlank()) TextButton(onClick = { settingsSearchQuery = "" }) { Text("Очистить") } }
             )
         }
+        item { Text("НАСТРОЙКИ STARLINE 2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+        items(visibleOfficialMenuGroups, key = { it.first }) { (title, entries) ->
+            val expanded = expandedSettingsGroup == title
+            val returnedValues = settingsForGroup(title)
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(title.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            Text(groupStatus(title), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        TextButton(onClick = { expandedSettingsGroup = if (expanded) "" else title }) { Text(if (expanded) "Свернуть" else "Открыть", fontSize = 10.sp) }
+                    }
+                    entries.forEach { entry ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("• $entry", modifier = Modifier.weight(1f), fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text(entryStatus(title, entry), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (expanded) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Text(groupEvidence(title), fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        when (title) {
+                            "Основные параметры" -> {
+                                ToolsDataCard("СОСТОЯНИЕ АВТОМОБИЛЯ", listOf(
+                                    "Охрана" to state?.isArmed?.let { if (it) "Включена" else "Выключена" },
+                                    "Двери" to state?.anyDoorOpen?.let { if (it) "Есть открытые" else "Закрыты" },
+                                    "Капот" to state?.hoodOpen?.let { if (it) "Открыт" else "Закрыт" },
+                                    "Багажник" to state?.trunkOpen?.let { if (it) "Открыт" else "Закрыт" },
+                                    "Свободные руки" to state?.handsFreeMode?.let { if (it) "Включены" else "Выключены" },
+                                    "Антиограбление" to state?.hijackMode?.let { if (it) "Включено" else "Выключено" },
+                                    "Сервисный режим" to state?.valetMode?.let { if (it) "Включён" else "Выключен" },
+                                    "Видеорегистратор" to state?.dvrActive?.let { if (it) "Включён" else "Выключен" },
+                                    "Напряжение АКБ" to state?.batteryVoltage?.let { "${String.format(java.util.Locale.US, "%.1f", it)} В" }
+                                ))
+                                OutlinedButton(onClick = onOpenSmartComfort, modifier = Modifier.fillMaxWidth()) { Text("Открыть управление комфортом по CAN") }
+                            }
+                            "Запуск двигателя" -> {
+                                Text("Редактор автозапуска расположен ниже. Меняются только параметры, которые A97 фактически вернул.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                OutlinedButton(onClick = onOpenSmartComfort, modifier = Modifier.fillMaxWidth()) { Text("Открыть настройки умного климата") }
+                            }
+                            "Режимы автозапуска" -> Text("Редактор типизированных параметров расположен ниже. Меняются только поля, которые A97 фактически вернул.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            "Телематика" -> {
+                                ToolsDataCard("ТЕЛЕМАТИКА", listOf(
+                                    "GSM" to state?.gsmSignalLevel?.toString(), "GPS" to state?.gpsSignalLevel?.toString(),
+                                    "Спутники" to state?.gpsSatellites?.toString(), "SIM/номер" to deviceSettings?.simPhoneNumber
+                                ))
+                                OutlinedButton(onClick = onOpenSim, modifier = Modifier.fillMaxWidth()) { Text("Открыть SIM-карты и тарифы") }
+                            }
+                            "Настройка экстренного выключения режима охраны" -> Text("Параметры этой группы не доступны в подтверждённом публичном API-контракте NovaDrive. Их нельзя безопасно редактировать здесь.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            "Настройка датчиков" -> Text("Ниже находится редактор чувствительности. Отключение датчиков на время автозапуска/подогревателя и дополнительные параметры остаются read-only до подтверждения структуры и метода записи.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            "Настройка герконов" -> ToolsDataCard("ГЕРКОНЫ", listOf("Количество" to state?.reedSensorCount?.takeIf { it > 0 }?.toString()))
+                        }
+                        if (returnedValues.isNotEmpty()) {
+                            Text("ПОЛЯ, ПЕРЕДАННЫЕ STARLINE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            returnedValues.take(60).forEach { setting ->
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                    Text(setting.key.replace('.', ' ').replace('_', ' '), modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(setting.value, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        } else {
+                            Text("StarLine API не вернул параметры этой группы. Значения по умолчанию не подставляются.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        item { Text("РЕДАКТОРЫ ПОДТВЕРЖДЁННЫХ НАСТРОЕК", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         item {
             StarLineDeviceSettingsEditor(
                 remoteStart = deviceSettings?.remoteStartSettings,
@@ -725,28 +834,10 @@ fun DeviceSettingsOverviewScreen(
                 onSaveSensors = onSaveSensors
             )
         }
-        items(sections) { (title, values) ->
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(title.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    values.forEach { value -> Text("• $value", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
-        }
-        item { Text("СТРУКТУРА НАСТРОЕК STARLINE 2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-        items(visibleOfficialMenuGroups, key = { it.first }) { (title, items) ->
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(title.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    items.forEach { entry ->
-                        Text("• $entry", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Text(groupEvidence(title), fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        val settingGroups = deviceSettings?.values.orEmpty().groupBy { it.section }.mapNotNull { (section, values) ->
+        val settingGroups = deviceSettings?.values.orEmpty().groupBy { it.section }.filterNot { (section, _) ->
+            val normalizedSection = section.trim().lowercase()
+            sectionAliasesByGroup.values.flatten().any { alias -> normalizedSection == alias || normalizedSection.contains(alias) || alias.contains(normalizedSection) }
+        }.mapNotNull { (section, values) ->
             val filtered = values.filter { setting ->
                 normalizedSearch.isEmpty() || section.lowercase().contains(normalizedSearch) ||
                     setting.key.lowercase().contains(normalizedSearch) || setting.value.lowercase().contains(normalizedSearch)

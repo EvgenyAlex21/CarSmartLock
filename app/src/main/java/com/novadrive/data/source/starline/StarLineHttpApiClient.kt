@@ -300,7 +300,7 @@ class StarLineHttpApiClient(
             .filter { key -> key.lowercase() !in excludedRoots }
             .filterNot { key -> listOf("password", "passwd", "secret", "token", "pin", "code", "imei", "serial", "phone", "tel", "imsi", "iccid").any { it in key.lowercase() } }
             .mapNotNull { key -> data.optJSONObject(key)?.let { key to it } }
-            .take(40)
+            .take(80)
             .toList()
         val sections = safeSectionObjects.map { (key, _) -> knownSectionTitles[key] ?: humanizeSettingsSection(key) }
         val remoteStartObject = data.optJSONObject("remote_start") ?: data.optJSONObject("remoteStart")
@@ -308,8 +308,8 @@ class StarLineHttpApiClient(
         val webastoObject = data.optJSONObject("webasto")
         val values = safeSectionObjects.flatMap { (key, value) ->
             val title = knownSectionTitles[key] ?: humanizeSettingsSection(key)
-            flattenSafeSettings(value, title).take(40)
-        }.take(160)
+            flattenSafeSettings(value, title).take(200)
+        }.take(800)
         val vehicleInfo = runCatching { loadVehicleInfo(deviceId) }.getOrNull()
         StarLineDeviceSettings(
             deviceName = firstString(general, "name", "alias") ?: vehicleInfo?.name,
@@ -992,7 +992,7 @@ class StarLineHttpApiClient(
         if (root == null) return emptyList()
         val result = mutableListOf<StarLineSettingValue>()
         fun visit(value: Any?, path: String, depth: Int) {
-            if (depth > 4 || result.size >= 100) return
+            if (depth > 6 || result.size >= 200) return
             when (value) {
                 is JSONObject -> {
                     val keys = value.keys()
@@ -1004,11 +1004,11 @@ class StarLineHttpApiClient(
                     }
                 }
                 is JSONArray -> {
-                    for (index in 0 until minOf(value.length(), 20)) {
+                    for (index in 0 until minOf(value.length(), 40)) {
                         visit(value.opt(index), "$path[$index]", depth + 1)
                     }
                 }
-                is String -> if (value.isNotBlank() && value.length <= 120) result += StarLineSettingValue(section, path, value)
+                is String -> if (value.isNotBlank() && value.length <= 240) result += StarLineSettingValue(section, path, value)
                 is Number, is Boolean -> result += StarLineSettingValue(section, path, value.toString())
                 else -> Unit
             }

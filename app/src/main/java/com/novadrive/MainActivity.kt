@@ -1093,6 +1093,8 @@ private fun NovaDriveApp() {
                         onRefresh = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
                         onSaveRemoteStart = { config -> starLineDevice?.id?.let { saveStarLineRemoteStartSettings(it, config) } },
                         onSaveSensors = { config -> starLineDevice?.id?.let { saveStarLineSensorSettings(it, config) } },
+                        onOpenSmartComfort = { profileToolRoute = ProfileToolRoute.SMART_COMFORT },
+                        onOpenSim = { profileToolRoute = ProfileToolRoute.SIM },
                         onBack = { profileToolRoute = null }
                     )
                     ProfileToolRoute.SMART_COMFORT -> SmartComfortOverviewScreen(
@@ -2981,7 +2983,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("NovaDrive", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Версия 0.9.1 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Версия 0.9.2 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }
