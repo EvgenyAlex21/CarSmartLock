@@ -254,41 +254,6 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                     }
                 }
 
-                selectedState?.let { state ->
-                    Text("Состояние автомобиля", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            StateLine("Охрана", state.isArmed?.let { if (it) "Включена" else "Выключена" })
-                            StateLine("Двигатель", state.engineRunning?.let { if (it) "Работает" else "Не работает" })
-                            StateLine("Двери", state.anyDoorOpen?.let { if (it) "Есть открытые" else "Закрыты" })
-                            StateLine("Капот и багажник", when {
-                                state.hoodOpen == true || state.trunkOpen == true -> "Открыты"
-                                state.hoodOpen == false && state.trunkOpen == false -> "Закрыты"
-                                else -> null
-                            })
-                            state.updatedAtEpochSeconds?.let { StateLine("Обновлено", formatEpochTimestamp(it)) }
-                            if (state.alarmTriggered == true) {
-                                Text(
-                                    "StarLine сообщает о тревоге. Проверь автомобиль.",
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (selectedDeviceId != null) {
-                    OutlinedButton(
-                        onClick = { selectedDeviceId?.let(::loadSelected) },
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        androidx.compose.material3.Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Обновить состояние")
-                    }
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Icon(Icons.Outlined.Refresh, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -323,24 +288,3 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
     )
 }
 
-
-@Composable
-private fun StateLine(label: String, value: String?) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value ?: "Нет данных",
-            modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium
-        )
-    }
-}

@@ -1,19 +1,24 @@
 package com.novadrive.ui
 
-import android.Manifest
-import android.app.Activity
-import android.content.pm.PackageManager
-import android.os.Build
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,10 +26,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,8 +49,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -51,9 +64,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.novadrive.data.local.LocalNotificationCategory
 import com.novadrive.data.local.ReminderMetric
-import com.novadrive.data.source.starline.StarLinePositionFreshness
 import com.novadrive.data.local.VehicleGeofence
 import com.novadrive.data.local.VehicleReminder
 import com.novadrive.data.local.LocalVehicleProfile
@@ -61,10 +75,14 @@ import com.novadrive.data.source.starline.StarLineRemoteStartSettings
 import com.novadrive.data.source.starline.StarLineRemoteStartTimer
 import com.novadrive.data.source.starline.StarLineSensorSettings
 import com.novadrive.data.source.starline.StarLineSmartComfortOption
+import com.novadrive.data.source.starline.StarLinePushConfig
 import com.novadrive.data.source.starline.StarLineSettingsPresentation
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemindersScreen(
     reminders: List<VehicleReminder>,
@@ -81,7 +99,13 @@ fun RemindersScreen(
     var title by rememberSaveable { mutableStateOf("") }
     var comment by rememberSaveable { mutableStateOf("") }
     var metric by rememberSaveable { mutableStateOf(ReminderMetric.DATE) }
-    var target by rememberSaveable { mutableStateOf(LocalDate.now().plusMonths(1).toString()) }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.uuuu") }
+    var target by rememberSaveable { mutableStateOf(LocalDate.now().plusMonths(1).format(DateTimeFormatter.ofPattern("dd.MM.uuuu"))) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    val initialPickerDate = runCatching { LocalDate.parse(target, dateFormatter) }.getOrDefault(LocalDate.now())
+    val reminderDatePickerState = key(target) {
+        rememberDatePickerState(initialSelectedDateMillis = initialPickerDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    }
     var earlyThreshold by rememberSaveable { mutableStateOf("") }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
@@ -92,7 +116,10 @@ fun RemindersScreen(
         title = reminder?.title.orEmpty()
         comment = reminder?.comment.orEmpty()
         metric = reminder?.metric ?: ReminderMetric.DATE
-        target = reminder?.target ?: LocalDate.now().plusMonths(1).toString()
+        target = if (metric == ReminderMetric.DATE) {
+            reminder?.target?.let { stored -> runCatching { LocalDate.parse(stored).format(dateFormatter) }.getOrDefault(stored) }
+                ?: LocalDate.now().plusMonths(1).format(dateFormatter)
+        } else reminder?.target.orEmpty()
         earlyThreshold = reminder?.earlyThreshold.orEmpty()
         validation = null
         editorOpen = true
@@ -181,85 +208,118 @@ fun RemindersScreen(
     }
 
     if (editorOpen) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { editorOpen = false },
-            title = { Text(if (editingReminder == null) "Новое напоминание" else "Изменить напоминание") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it; validation = null }, label = { Text("Название") }, singleLine = true)
-                    OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Комментарий") }, minLines = 2)
-                    Text("Уведомить по", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(0.94f).widthIn(max = 520.dp).heightIn(max = 680.dp),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(if (editingReminder == null) "Новое напоминание" else "Изменить напоминание", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("Настрой событие и способ, которым NovaDrive напомнит о нём.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(title, { title = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Название") }, singleLine = true)
+                    OutlinedTextField(comment, { comment = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Комментарий") }, minLines = 2)
+                    Text("УВЕДОМИТЬ ПО", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         ReminderMetric.entries.forEach { option ->
                             TextButton(onClick = {
                                 metric = option
                                 target = when (option) {
-                                    ReminderMetric.DATE -> LocalDate.now().plusMonths(1).toString()
+                                    ReminderMetric.DATE -> LocalDate.now().plusMonths(1).format(dateFormatter)
                                     ReminderMetric.MILEAGE -> currentMileageKm?.let { (it + 1000).toLong().toString() } ?: ""
                                     ReminderMetric.MOTOR_HOURS -> currentMotorHours?.let { (it + 50).toInt().toString() } ?: ""
                                 }
                                 earlyThreshold = ""
-                            }) {
+                                validation = null
+                            }, modifier = Modifier.weight(1f)) {
                                 Text(if (metric == option) "● ${option.shortTitle()}" else option.shortTitle(), fontSize = 10.sp, color = if (metric == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                     OutlinedTextField(
                         value = target,
-                        onValueChange = { target = it; validation = null },
+                        onValueChange = { target = if (metric == ReminderMetric.DATE) it.take(10) else it; validation = null },
+                        modifier = Modifier.fillMaxWidth(),
                         label = { Text(metric.inputLabel()) },
                         placeholder = { Text(metric.placeholder()) },
                         singleLine = true,
+                        trailingIcon = if (metric == ReminderMetric.DATE) {
+                            { IconButton(onClick = { showDatePicker = true }) { Icon(Icons.Outlined.Event, contentDescription = "Календарь") } }
+                        } else null,
                         keyboardOptions = KeyboardOptions(keyboardType = if (metric == ReminderMetric.DATE) KeyboardType.Text else KeyboardType.Decimal)
                     )
                     OutlinedTextField(
                         value = earlyThreshold,
                         onValueChange = { earlyThreshold = it; validation = null },
+                        modifier = Modifier.fillMaxWidth(),
                         label = { Text("Предупредить заранее") },
                         placeholder = { Text(when (metric) { ReminderMetric.DATE -> "Например, 7 дней"; ReminderMetric.MILEAGE -> "Например, 500 км"; ReminderMetric.MOTOR_HOURS -> "Например, 20 часов" }) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
-                    Text("Поле необязательное. Единица измерения зависит от выбранного типа напоминания.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Поле необязательное. Единица измерения зависит от выбранного типа напоминания.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { editorOpen = false }) { Text("Отмена") }
+                        Spacer(Modifier.width(6.dp))
+                        Button(onClick = {
+                            val parsedDate = if (metric == ReminderMetric.DATE) runCatching { LocalDate.parse(target.trim(), dateFormatter) }.getOrNull() else null
+                            val normalizedTarget = parsedDate?.format(DateTimeFormatter.ISO_LOCAL_DATE) ?: target.trim().replace(',', '.')
+                            val earlyNormalized = earlyThreshold.trim().replace(',', '.')
+                            val valid = when (metric) {
+                                ReminderMetric.DATE -> parsedDate != null
+                                ReminderMetric.MILEAGE, ReminderMetric.MOTOR_HOURS -> normalizedTarget.toDoubleOrNull()?.let { it > 0 } == true
+                            }
+                            val earlyValid = earlyNormalized.isBlank() || when (metric) {
+                                ReminderMetric.DATE -> earlyNormalized.toIntOrNull()?.let { it > 0 } == true
+                                ReminderMetric.MILEAGE, ReminderMetric.MOTOR_HOURS -> earlyNormalized.toDoubleOrNull()?.let { it > 0 } == true
+                            }
+                            when {
+                                title.isBlank() -> validation = "Укажи название напоминания."
+                                !valid -> validation = "Проверь значение. Для даты используй ДД.ММ.ГГГГ."
+                                !earlyValid -> validation = "Раннее предупреждение должно быть положительным числом."
+                                else -> {
+                                    val old = editingReminder
+                                    onAdd(VehicleReminder(
+                                        id = old?.id ?: java.util.UUID.randomUUID().toString(),
+                                        title = title.trim(), comment = comment.trim(), metric = metric, target = normalizedTarget,
+                                        notified = old?.notified == true && old.metric == metric && old.target == normalizedTarget,
+                                        createdAtEpochSeconds = old?.createdAtEpochSeconds ?: System.currentTimeMillis() / 1000L,
+                                        earlyThreshold = earlyNormalized,
+                                        earlyNotified = old?.earlyNotified == true && old.earlyThreshold == earlyNormalized,
+                                        archived = old?.archived ?: false
+                                    ))
+                                    editorOpen = false
+                                }
+                            }
+                        }) { Text(if (editingReminder == null) "Создать" else "Сохранить") }
+                    }
                 }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val normalized = target.trim().replace(',', '.')
-                    val earlyNormalized = earlyThreshold.trim().replace(',', '.')
-                    val valid = when (metric) {
-                        ReminderMetric.DATE -> runCatching { LocalDate.parse(normalized) }.isSuccess
-                        ReminderMetric.MILEAGE -> normalized.toDoubleOrNull()?.let { it > 0 } == true
-                        ReminderMetric.MOTOR_HOURS -> normalized.toDoubleOrNull()?.let { it > 0 } == true
-                    }
-                    val earlyValid = earlyNormalized.isBlank() || when (metric) {
-                        ReminderMetric.DATE -> earlyNormalized.toIntOrNull()?.let { it > 0 } == true
-                        ReminderMetric.MILEAGE, ReminderMetric.MOTOR_HOURS -> earlyNormalized.toDoubleOrNull()?.let { it > 0 } == true
-                    }
-                    when {
-                        title.isBlank() -> validation = "Укажи название напоминания."
-                        !valid -> validation = "Проверь значение. Для даты используй ГГГГ-ММ-ДД."
-                        !earlyValid -> validation = "Раннее предупреждение должно быть положительным числом."
-                        else -> {
-                            val old = editingReminder
-                            onAdd(VehicleReminder(
-                                id = old?.id ?: java.util.UUID.randomUUID().toString(),
-                                title = title.trim(), comment = comment.trim(), metric = metric, target = normalized,
-                                notified = old?.notified == true && old.metric == metric && old.target == normalized,
-                                createdAtEpochSeconds = old?.createdAtEpochSeconds ?: System.currentTimeMillis() / 1000L,
-                                earlyThreshold = earlyNormalized,
-                                earlyNotified = old?.earlyNotified == true && old.earlyThreshold == earlyNormalized,
-                                archived = old?.archived ?: false
-                            ))
-                            editorOpen = false
-                        }
-                    }
-                }) { Text(if (editingReminder == null) "Создать" else "Сохранить") }
-            },
-            dismissButton = { TextButton(onClick = { editorOpen = false }) { Text("Отмена") } }
-        )
+            }
+        }
     }
+    if (showDatePicker && editorOpen && metric == ReminderMetric.DATE) {
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    reminderDatePickerState.selectedDateMillis?.let { millis ->
+                        target = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().format(dateFormatter)
+                        validation = null
+                    }
+                    showDatePicker = false
+                }) { Text("Выбрать") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Отмена") } }
+        ) { DatePicker(state = reminderDatePickerState) }
+    }
+
 }
 
 @Composable
@@ -278,71 +338,110 @@ fun VehicleProfileEditorScreen(
     var category by rememberSaveable(profile?.category) { mutableStateOf(profile?.category ?: "Легковой") }
     var driveLayout by rememberSaveable(profile?.driveLayout) { mutableStateOf(profile?.driveLayout ?: "2WD") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    // Official StarLine 3.9.2692 CarType enum: UNKNOWN, CAR, TRUCK, BUS.
     val categories = listOf("Легковой", "Грузовой", "Автобус", "Неизвестно")
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Мой автомобиль", "Данные профиля автомобиля", onBack) }
+        item { ToolsHeader("Данные автомобиля", "Профиль, идентификаторы и параметры бака", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Профиль доступен для просмотра, редактирование отключено.") }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(vehicleName, { vehicleName = it; error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Название автомобиля") }, singleLine = true, enabled = !readOnly && !saving)
-                    OutlinedTextField(plate, { plate = it.uppercase(); error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Государственный номер") }, singleLine = true, enabled = !readOnly && !saving)
-                    OutlinedTextField(vin, { vin = it.uppercase(); error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("VIN") }, supportingText = { Text("17 символов, без I, O и Q") }, singleLine = true, enabled = !readOnly && !saving)
-                    Text("Категория транспортного средства", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    categories.forEach { item ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { category = item }, enabled = !readOnly && !saving) {
-                                Text(if (category == item) "● $item" else item, color = if (category == item) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Text("Привод и объём топливного бака", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("2WD" to "2WD · 51 л", "4WD" to "4WD · 57 л").forEach { (layout, label) ->
-                            val selected = driveLayout == layout
-                            if (selected) {
-                                Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-                                    Text(label, fontSize = 11.sp)
-                                }
-                            } else {
-                                OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-                                    Text(label, fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                    Text("Выбор сохраняется в NovaDrive и используется для пересчёта топлива из процентов в литры. Он не меняет конфигурацию CAN или привод автомобиля.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!error.isNullOrBlank()) Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
-                    if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
-                    Button(
-                        onClick = {
-                            val normalizedVin = vin.trim().uppercase()
-                            when {
-                                !hasSelectedDevice -> error = "Сначала подключи устройство StarLine."
-                                normalizedVin.isNotEmpty() && (normalizedVin.length != 17 || normalizedVin.any { !it.isLetterOrDigit() || it in "IOQ" }) -> error = "VIN должен содержать 17 символов и не включать I, O или Q."
-                                else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout))
-                            }
-                        },
-                        enabled = hasSelectedDevice && !saving && !readOnly,
-                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
-                    ) {
-                        if (saving) {
-                            androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text(if (saving) "Сохраняем в StarLine…" else "Сохранить профиль")
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Outlined.DirectionsCar, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(27.dp)) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(vehicleName.ifBlank { "Мой автомобиль" }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(if (hasSelectedDevice) "Профиль StarLine подключён" else "StarLine не подключён", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (vin.isNotBlank()) "VIN заполнен" else "VIN пока не получен", fontSize = 10.sp, color = if (vin.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
         item {
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Важно", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Название, VIN, госномер и категория сохраняются через профиль StarLine (/info). Привод 2WD/4WD хранится локально в NovaDrive только для оценки объёма топлива: 51 л для 2WD и 57 л для 4WD.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                    Text("ИДЕНТИФИКАЦИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(
+                        vehicleName, { vehicleName = it; error = null }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Название автомобиля") }, placeholder = { Text("Например, Мой автомобиль") },
+                        singleLine = true, enabled = !readOnly && !saving
+                    )
+                    OutlinedTextField(
+                        plate, { plate = it.uppercase(); error = null }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Государственный номер") }, placeholder = { Text("А000АА 000") },
+                        supportingText = { Text("Введи номер вручную или используй значение, если его передал StarLine.") },
+                        singleLine = true, enabled = !readOnly && !saving
+                    )
+                    OutlinedTextField(
+                        vin, { vin = it.filterNot(Char::isWhitespace).uppercase().take(17); error = null },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("VIN") },
+                        placeholder = { Text("17 символов") }, supportingText = { Text("17 латинских букв и цифр; символы I, O и Q не используются.") },
+                        singleLine = true, enabled = !readOnly && !saving
+                    )
                 }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("ХАРАКТЕРИСТИКИ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Категория транспортного средства", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    categories.chunked(2).forEach { rowItems ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { option ->
+                                if (category == option) {
+                                    Button(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 11.sp) }
+                                } else {
+                                    OutlinedButton(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 11.sp) }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text("Привод и объём топливного бака", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("2WD" to "2WD · 51 л", "4WD" to "4WD · 57 л").forEach { (layout, label) ->
+                            if (driveLayout == layout) {
+                                Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 11.sp) }
+                            } else {
+                                OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                    Text("Выбор 2WD/4WD сохраняется локально в NovaDrive и влияет только на расчёт топлива в литрах. Он не меняет конфигурацию CAN или привод автомобиля.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("ОТКУДА БЕРУТСЯ ДАННЫЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("После подключения NovaDrive автоматически использует VIN и госномер, только если StarLine передал их в ответе профиля устройства. Если VIN не пришёл, его можно указать вручную. Бесплатного публичного API РСА/НСИС для обратного поиска госномера по VIN нет; проверка ОСАГО не является поиском регистрационных данных.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            if (!error.isNullOrBlank()) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+            if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true) || saveMessage.contains("проверен", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
+            Button(
+                onClick = {
+                    val normalizedVin = vin.trim().uppercase()
+                    when {
+                        !hasSelectedDevice -> error = "Сначала подключи устройство StarLine."
+                        normalizedVin.isNotEmpty() && (normalizedVin.length != 17 || normalizedVin.any { (it !in 'A'..'Z' && it !in '0'..'9') || it in "IOQ" }) -> error = "VIN должен содержать 17 символов и не включать I, O или Q."
+                        else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout))
+                    }
+                },
+                enabled = hasSelectedDevice && !saving && !readOnly,
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(vertical = 14.dp)
+            ) {
+                if (saving) {
+                    androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (saving) "Сохраняем профиль…" else "Сохранить данные автомобиля")
             }
         }
     }
@@ -453,35 +552,230 @@ fun GeofencesScreen(
 @Composable
 fun NotificationSettingsScreen(
     enabled: Map<LocalNotificationCategory, Boolean>,
+    starLineConfig: StarLinePushConfig?,
+    starLineDeviceName: String?,
+    starLineLoading: Boolean,
+    starLineSaving: Boolean,
+    starLineReadOnly: Boolean,
+    starLineError: String?,
+    notificationPermissionGranted: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onRefreshStarLine: () -> Unit,
+    onSaveStarLine: (StarLinePushConfig) -> Unit,
     onBack: () -> Unit,
     onToggle: (LocalNotificationCategory, Boolean) -> Unit
 ) {
-    val context = LocalContext.current
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { ToolsHeader("Уведомления", "Локальные уведомления NovaDrive", onBack) }
+    var pushDraft by remember(starLineConfig) { mutableStateOf(starLineConfig ?: StarLinePushConfig()) }
+    var confirmPushSave by remember { mutableStateOf(false) }
+    val pushAvailable = starLineConfig != null
+    val pushDirty = pushAvailable && pushDraft != starLineConfig
+
+    @Composable
+    fun pushToggle(title: String, value: Boolean?, enabled: Boolean, update: (Boolean) -> StarLinePushConfig) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+            Switch(
+                checked = value == true,
+                enabled = enabled,
+                onCheckedChange = { checked -> pushDraft = update(checked) }
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    }
+
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { ToolsHeader("Уведомления", "Локальные события NovaDrive и push-подписки StarLine", onBack) }
         item {
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("НАСТРОЙКИ УВЕДОМЛЕНИЙ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Выбери категории событий, которые NovaDrive будет показывать как локальные уведомления при получении новых данных.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("РАЗРЕШЕНИЕ ANDROID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text(
+                        if (notificationPermissionGranted) "Системное разрешение на уведомления включено."
+                        else "Android блокирует показ уведомлений. Включи разрешение, чтобы получать события и напоминания.",
+                        fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!notificationPermissionGranted) {
+                        Button(onClick = onRequestNotificationPermission, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                            Text("Разрешить уведомления")
+                        }
+                    }
                 }
             }
         }
-        items(LocalNotificationCategory.entries.toList(), key = { it.key }) { category ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(category.title, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                Switch(checked = enabled[category] ?: true, onCheckedChange = { checked ->
-                    onToggle(category, checked)
-                    if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        (context as? Activity)?.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7401)
-                    }
-                })
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+        item {
+            Text("ЛОКАЛЬНЫЕ УВЕДОМЛЕНИЯ NOVADRIVE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text("Фильтры локальных уведомлений, которые создаёт приложение при получении новых данных.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        item { Text("Эти переключатели не меняют подписки push-уведомлений на сервере StarLine. В NovaDrive они фильтруют только локальные уведомления от напоминаний и геозон. Системное разрешение уведомлений Android также должно быть включено.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text("ОХРАНА", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    LocalNotificationCategory.entries.filter { it in setOf(LocalNotificationCategory.ALARM, LocalNotificationCategory.ANTI_HIJACK_OFF, LocalNotificationCategory.ANTI_HIJACK_ON, LocalNotificationCategory.DISARM, LocalNotificationCategory.ARM) }.forEach { category ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Switch(checked = enabled[category] ?: true, onCheckedChange = { onToggle(category, it) })
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    LocalNotificationCategory.entries.filter { it in setOf(LocalNotificationCategory.LOW_BALANCE, LocalNotificationCategory.GENERAL, LocalNotificationCategory.ENGINE_OFF, LocalNotificationCategory.ENGINE_START, LocalNotificationCategory.AUX_OFF, LocalNotificationCategory.AUX_ON) }.forEach { category ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Switch(checked = enabled[category] ?: true, onCheckedChange = { onToggle(category, it) })
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text("СЕРВИС И ПЛАНИРОВАНИЕ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    LocalNotificationCategory.entries.filter { it in setOf(LocalNotificationCategory.SMART_REMINDERS, LocalNotificationCategory.COMMUNICATION, LocalNotificationCategory.PARKING, LocalNotificationCategory.REMINDERS, LocalNotificationCategory.GEOFENCES, LocalNotificationCategory.REED) }.forEach { category ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Switch(checked = enabled[category] ?: true, onCheckedChange = { onToggle(category, it) })
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
+                }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("PUSH STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text(starLineDeviceName ?: "Устройство не подключено", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(onClick = onRefreshStarLine, enabled = !starLineLoading && starLineDeviceName != null) {
+                    Text(if (starLineLoading) "Загрузка…" else "Обновить")
+                }
+            }
+        }
+        if (!starLineError.isNullOrBlank()) item {
+            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                Text(starLineError, Modifier.padding(12.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+            }
+        }
+        if (!pushAvailable) item { ToolsEmptyState("Push-настройки не загружены", "Подключи устройство StarLine и нажми «Обновить». Серверные категории появятся после ответа API.") }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text("СОБЫТИЯ ОХРАНЫ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    pushToggle("Тревога", pushDraft.alarm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(alarm = it) }
+                    pushToggle("Выключение антиограбления", pushDraft.antiHijackOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOff = it) }
+                    pushToggle("Включение антиограбления", pushDraft.antiHijackOn, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOn = it) }
+                    pushToggle("Снятие с охраны", pushDraft.disarm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(disarm = it) }
+                    pushToggle("Постановка на охрану", pushDraft.arm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(arm = it) }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    pushToggle("Низкий баланс SIM", pushDraft.lowBalance, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(lowBalance = it) }
+                    pushToggle("Общие уведомления", pushDraft.general, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(general = it) }
+                    pushToggle("Выключение двигателя", pushDraft.engineOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(engineOff = it) }
+                    pushToggle("Запуск двигателя", pushDraft.engineStart, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(engineStart = it) }
+                    pushToggle("Выключение дополнительного канала", pushDraft.extraChannelOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(extraChannelOff = it) }
+                    pushToggle("Включение дополнительного канала", pushDraft.extraChannelOn, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(extraChannelOn = it) }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                    Text("СЕРВИСНЫЕ УВЕДОМЛЕНИЯ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    pushToggle("Умные напоминания", pushDraft.smartReminders, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(smartReminders = it) }
+                    pushToggle("Контроль канала связи", pushDraft.communication, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(communication = it) }
+                    pushToggle("Оплата парковки", pushDraft.parking, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(parking = it) }
+                    pushToggle("Напоминания", pushDraft.reminders, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(reminders = it) }
+                    pushToggle("Геометки", pushDraft.geofences, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(geofences = it) }
+                    pushToggle("Датчики/герконы", pushDraft.reed, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(reed = it) }
+                }
+            }
+        }
+        if (pushAvailable) item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (starLineReadOnly) Text("Устройство предоставлено через общий доступ: push-подписки доступны только для просмотра.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { confirmPushSave = true }, enabled = pushDirty && !starLineSaving && !starLineReadOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Text(if (starLineSaving) "Сохраняем…" else "Сохранить push-настройки StarLine")
+                }
+            }
+        }
+        item { Text("Локальные переключатели управляют уведомлениями NovaDrive. Push-переключатели отправляются на сервер StarLine и после сохранения перечитываются для подтверждения. Android может дополнительно ограничивать показ уведомлений системным разрешением.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+
+    if (confirmPushSave) {
+        AlertDialog(
+            onDismissRequest = { confirmPushSave = false },
+            title = { Text("Сохранить push-настройки StarLine?") },
+            text = { Text("Будут изменены серверные категории уведомлений выбранного устройства. Продолжить?") },
+            confirmButton = { Button(onClick = { confirmPushSave = false; onSaveStarLine(pushDraft) }) { Text("Сохранить") } },
+            dismissButton = { TextButton(onClick = { confirmPushSave = false }) { Text("Отмена") } }
+        )
+    }
+}
+
+@Composable
+fun AppPermissionsScreen(
+    notificationPermissionGranted: Boolean,
+    onRequestNotificationPermission: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { ToolsHeader("Разрешения", "Системные доступы NovaDrive", onBack) }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Уведомления", fontWeight = FontWeight.SemiBold)
+                            Text("Напоминания, локальные события и уведомления приложения", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(if (notificationPermissionGranted) "Разрешение предоставлено" else "Разрешение не предоставлено", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (notificationPermissionGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    if (!notificationPermissionGranted) {
+                        Button(onClick = onRequestNotificationPermission, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Запросить разрешение") }
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Другие разрешения не требуются", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text("NovaDrive получает телеметрию, координаты GPS и состояние автомобиля через StarLine Open API. Приложение не запрашивает доступ к геолокации телефона, контактам, звонкам, микрофону или файлам.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+                },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Открыть настройки приложения Android")
+            }
+        }
     }
 }
 
@@ -520,19 +814,19 @@ private fun ReminderMetric.titleForUi(): String = when (this) {
 }
 
 private fun ReminderMetric.inputLabel(): String = when (this) {
-    ReminderMetric.DATE -> "Дата (ГГГГ-ММ-ДД)"
+    ReminderMetric.DATE -> "Дата (ДД.ММ.ГГГГ)"
     ReminderMetric.MILEAGE -> "Порог пробега, км"
     ReminderMetric.MOTOR_HOURS -> "Порог моточасов"
 }
 
 private fun ReminderMetric.placeholder(): String = when (this) {
-    ReminderMetric.DATE -> "2027-01-15"
+    ReminderMetric.DATE -> "15.01.2027"
     ReminderMetric.MILEAGE -> "85000"
     ReminderMetric.MOTOR_HOURS -> "1200"
 }
 
 private fun VehicleReminder.targetLabel(): String = when (metric) {
-    ReminderMetric.DATE -> target
+    ReminderMetric.DATE -> runCatching { LocalDate.parse(target).format(DateTimeFormatter.ofPattern("dd.MM.uuuu")) }.getOrDefault(target)
     ReminderMetric.MILEAGE -> "$target км"
     ReminderMetric.MOTOR_HOURS -> "$target ч"
 }
@@ -541,87 +835,6 @@ private fun formatTimestamp(epochSeconds: Long): String = runCatching {
     java.time.Instant.ofEpochSecond(epochSeconds).atZone(java.time.ZoneId.systemDefault())
         .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
 }.getOrDefault("дата GPS неизвестна")
-
-@Composable
-fun VehicleDiagnosticsScreen(
-    deviceName: String?,
-    state: com.novadrive.data.source.starline.StarLineState?,
-    refreshing: Boolean,
-    onRefresh: () -> Unit,
-    onBack: () -> Unit
-) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Диагностика", deviceName ?: "Сведения от StarLine A97", onBack) }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Последнее состояние и датчики", modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = onRefresh, enabled = !refreshing) { Text(if (refreshing) "Обновление…" else "Обновить") }
-            }
-        }
-        item {
-            ToolsDataCard("СВЯЗЬ И ТЕЛЕМАТИКА", listOf(
-                "Связь с блоком" to when (state?.isOnline) { true -> "На связи"; false -> "Нет связи"; null -> "Неизвестно" },
-                "Сигнал GSM" to state?.gsmSignalLevel?.let { "$it" },
-                "Сигнал GPS" to state?.gpsSignalLevel?.let { "$it" },
-                "Спутники" to state?.gpsSatellites?.toString(),
-                "Последняя активность" to state?.activityAtEpochSeconds?.let(::formatTimestamp),
-                "Обновление GPS" to state?.positionUpdatedAtEpochSeconds?.let(::formatTimestamp)
-            ))
-        }
-        item {
-            ToolsDataCard("ДВИГАТЕЛЬ И ПИТАНИЕ", listOf(
-                "Двигатель" to when (state?.engineRunning) { true -> "Работает"; false -> "Остановлен"; null -> null },
-                "Зажигание" to when (state?.ignitionOn) { true -> "Включено"; false -> "Выключено"; null -> null },
-                "Обороты" to state?.engineRpm?.let { "$it об/мин" },
-                "Температура двигателя" to state?.engineTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },
-                "Температура салона" to state?.cabinTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },
-                "Напряжение АКБ" to state?.batteryVoltage?.let { "${"%.2f".format(it)} В" },
-                "Моточасы" to state?.motorHours?.let { "${"%.1f".format(it)} ч" },
-                "Пробег" to state?.mileageKm?.let { "${it.toLong()} км" }
-            ))
-        }
-        item {
-            ToolsDataCard("ОХРАНА И КУЗОВ", listOf(
-                "Охрана" to when (state?.isArmed) { true -> "Включена"; false -> "Выключена"; null -> null },
-                "Тревога" to when (state?.alarmTriggered) { true -> "Есть сигнал тревоги"; false -> "Нет активного флага"; null -> null },
-                "Движение" to state?.let {
-                    when (StarLinePositionFreshness.currentMovement(it, Instant.now().epochSecond)) {
-                        true -> "Движется"
-                        false -> "Стоит"
-                        null -> "Нет свежего GPS-статуса"
-                    }
-                },
-                "Скорость GPS" to state?.positionSpeedRaw?.let { "${it.toInt()} км/ч" },
-                "Двери" to when (state?.anyDoorOpen) { true -> "Открыты"; false -> "Закрыты"; null -> null },
-                "Капот" to when (state?.hoodOpen) { true -> "Открыт"; false -> "Закрыт"; null -> null },
-                "Багажник" to when (state?.trunkOpen) { true -> "Открыт"; false -> "Закрыт"; null -> null },
-                "Антиограбление" to when (state?.hijackMode) { true -> "Включено"; false -> "Выключено"; null -> null },
-                "Режим Valet" to when (state?.valetMode) { true -> "Включён"; false -> "Выключен"; null -> null },
-                "Свободные руки" to when (state?.handsFreeMode) { true -> "Включены"; false -> "Выключены"; null -> null }
-            ))
-        }
-        item {
-            ToolsDataCard("ФЛАГИ ДАТЧИКОВ", listOf(
-                "Удар · высокий уровень" to state?.alarmFlags?.shockHigh?.toUiState(),
-                "Удар · низкий уровень" to state?.alarmFlags?.shockLow?.toUiState(),
-                "Наклон" to state?.alarmFlags?.tilt?.toUiState(),
-                "Дверь" to state?.alarmFlags?.door?.toUiState(),
-                "Капот" to state?.alarmFlags?.hood?.toUiState(),
-                "Багажник" to state?.alarmFlags?.trunk?.toUiState(),
-                "Ручной тормоз" to state?.alarmFlags?.hbrakeFlag?.toUiState(),
-                "Стояночный тормоз" to state?.alarmFlags?.pbrakeFlag?.toUiState()
-            ))
-        }
-        item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("КОДЫ НЕИСПРАВНОСТЕЙ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("В текущем подключённом наборе данных StarLine не получен список диагностических DTC-кодов ЭБУ. Поэтому NovaDrive не утверждает, что ошибок нет: здесь показаны только реальные поля телеметрии и датчиков, пришедшие от A97.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun DeviceSettingsOverviewScreen(
@@ -782,15 +995,42 @@ fun DeviceSettingsOverviewScreen(
             )
         }
         item {
+            val sectionCount = deviceSettings?.availableSections?.size ?: 0
+            val valueCount = deviceSettings?.values?.size ?: 0
             val editableCount = deviceSettings?.values.orEmpty().count {
                 StarLineSettingsPresentation.present(it).editorState == "Есть типизированный редактор"
             }
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("СОСТОЯНИЕ НАСТРОЕК", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Получено разделов: ${deviceSettings?.availableSections?.size ?: 0} · полей: ${deviceSettings?.values?.size ?: 0}", fontSize = 11.sp)
-                    Text("Есть отдельные проверенные редакторы: автозапуск, чувствительность датчиков и поддерживаемые CAN-опции ($editableCount полей в снимке API).", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Остальные значения показаны для просмотра. NovaDrive не отправляет универсальные изменения неизвестных полей.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("СОСТОЯНИЕ НАСТРОЕК", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(sectionCount.toString() to "разделов API", valueCount.toString() to "полей получено", editableCount.toString() to "поля редактируются").forEach { (value, label) ->
+                        Card(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(15.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Text(label, fontSize = 9.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            when {
+                                deviceSettings == null -> "Параметры ещё не загружены"
+                                editableCount > 0 -> "Редактируются только подтверждённые параметры"
+                                else -> "Сейчас нет полей с безопасным редактором"
+                            },
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Автозапуск, чувствительность датчиков и CAN-опции доступны для изменения только при наличии типизированного запроса и повторного чтения. Остальные значения отображаются без возможности отправить неподтверждённую команду.",
+                            fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -1242,8 +1482,3 @@ private fun ToolsDataCard(title: String, rows: List<Pair<String, String?>>) {
     }
 }
 
-private fun Boolean?.toUiState(): String? = when (this) {
-    true -> "Активен"
-    false -> "Не активен"
-    null -> null
-}

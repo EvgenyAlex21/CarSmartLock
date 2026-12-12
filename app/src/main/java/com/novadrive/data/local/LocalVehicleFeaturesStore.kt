@@ -175,7 +175,7 @@ class LocalVehicleFeaturesStore(context: Context) {
             vin = profile.vin.trim().uppercase(),
             driveLayout = if (profile.driveLayout == "4WD") "4WD" else "2WD"
         )
-        if (normalized.vin.isNotEmpty()) require(normalized.vin.length == 17 && normalized.vin.all { it.isLetterOrDigit() && it !in "IOQ" }) {
+        if (normalized.vin.isNotEmpty()) require(normalized.vin.length == 17 && normalized.vin.all { it in 'A'..'Z' || it in '0'..'9' } && normalized.vin.none { it in "IOQ" }) {
             "VIN должен содержать 17 символов и не включать I, O или Q."
         }
         prefs.edit().putString(profileKey(deviceId), JSONObject()

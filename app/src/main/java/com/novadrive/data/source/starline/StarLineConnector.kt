@@ -67,6 +67,9 @@ data class StarLineDevice(
     val model: String? = null,
     val firmwareVersion: String? = null,
     val serialNumber: String? = null,
+    /** Vehicle identifiers when StarLine includes them in the account/device snapshot. */
+    val vin: String? = null,
+    val registrationPlate: String? = null,
     /** Device-list capability aliases, when provided by StarLine user_info. */
     val supportedFunctions: List<String> = emptyList(),
     /** Device-list control types, when provided by StarLine user_info. */

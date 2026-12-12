@@ -159,6 +159,8 @@ class StarLineHttpApiClient(
             val item = entry.payload
             val id = firstString(item, "id", "device_id", "deviceId", "uid") ?: return@mapNotNull null
             val name = firstString(item, "alias", "name", "title", "model") ?: "Устройство StarLine"
+            val diagnostics = item.optJSONObject("diag") ?: item.optJSONObject("diagnostics")
+            val vehicle = item.optJSONObject("vehicle") ?: item.optJSONObject("car")
             StarLineDevice(
                 id = id,
                 name = name,
@@ -170,6 +172,9 @@ class StarLineHttpApiClient(
                 model = firstString(item, "typename", "model", "type", "device_type"),
                 firmwareVersion = firstString(item, "firmware_version", "fw_version"),
                 serialNumber = null,
+                vin = firstString(item, "vin") ?: firstString(diagnostics, "vin") ?: firstString(vehicle, "vin"),
+                registrationPlate = firstString(item, "registration_plate", "registrationPlate", "plate", "reg_number")
+                    ?: firstString(vehicle, "registration_plate", "registrationPlate", "plate", "reg_number"),
                 supportedFunctions = readStringArray(item.optJSONArray("functions")),
                 supportedControlTypes = readControlTypes(item.optJSONArray("controls")),
                 isShared = entry.isShared,
@@ -346,14 +351,24 @@ class StarLineHttpApiClient(
                 add(StarLineSimSlot(slot, firstString(item, "number", "phone_number")))
             }
         }.distinctBy { it.slot }.sortedBy { it.slot }
+        val deviceObject = data.optJSONObject("device")
+        val vehicleObject = data.optJSONObject("vehicle") ?: data.optJSONObject("car")
+            ?: deviceObject?.optJSONObject("vehicle")
+        val diagnostics = data.optJSONObject("diag") ?: data.optJSONObject("diagnostics")
+            ?: deviceObject?.optJSONObject("diag") ?: deviceObject?.optJSONObject("diagnostics")
         StarLineVehicleInfo(
-            name = firstString(data, "name"),
-            phoneNumber = firstString(data, "tel", "phone", "phone_number"),
+            name = firstString(data, "name", "alias") ?: firstString(deviceObject, "name", "alias"),
+            phoneNumber = firstString(data, "tel", "phone", "phone_number")
+                ?: firstString(deviceObject, "tel", "phone", "phone_number"),
             simSlots = sims,
-            vin = firstString(data, "vin"),
-            vinApproved = firstBoolean(data, "vin_approved", "vinApproved"),
-            registrationPlate = firstString(data, "registration_plate", "registrationPlate"),
-            category = firstString(data, "category")
+            // A97 account snapshots can carry the vehicle VIN under diag.vin;
+            // /info may not duplicate it at the top level.
+            vin = firstString(data, "vin") ?: firstString(vehicleObject, "vin") ?: firstString(diagnostics, "vin"),
+            vinApproved = firstBoolean(data, "vin_approved", "vinApproved")
+                ?: firstBoolean(vehicleObject, "vin_approved", "vinApproved"),
+            registrationPlate = firstString(data, "registration_plate", "registrationPlate", "plate", "reg_number")
+                ?: firstString(vehicleObject, "registration_plate", "registrationPlate", "plate", "reg_number"),
+            category = firstString(data, "category") ?: firstString(vehicleObject, "category")
         )
     }
 
@@ -361,7 +376,7 @@ class StarLineHttpApiClient(
         require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
         ensureDeviceWritable(deviceId)
         val normalizedVin = info.vin.orEmpty().trim().uppercase()
-        require(normalizedVin.isBlank() || (normalizedVin.length == 17 && normalizedVin.all { it.isLetterOrDigit() && it !in "IOQ" })) {
+        require(normalizedVin.isBlank() || (normalizedVin.length == 17 && normalizedVin.all { it in 'A'..'Z' || it in '0'..'9' } && normalizedVin.none { it in "IOQ" })) {
             "VIN должен содержать 17 символов и не включать I, O или Q."
         }
         ensureSession()
@@ -730,7 +745,8 @@ class StarLineHttpApiClient(
             JSONObject()
                 .put("begin", beginEpochSeconds)
                 .put("end", endEpochSeconds)
-                .put("split_way", false)
+                .put("split_way", false),
+            timeoutSeconds = TRACK_REQUEST_TIMEOUT_SECONDS
         )
         ensureApiSuccess(response)
         val data = response.optJSONObject("data") ?: response.optJSONObject("result") ?: response
@@ -2056,7 +2072,11 @@ class StarLineHttpApiClient(
     private fun pendingActionAtKey(deviceId: String, command: StarLineCommand): String =
         "$KEY_PENDING_ACTION_AT_PREFIX${digest("SHA-256", "$deviceId:${command.name}").take(16)}"
 
-    private suspend fun authenticatedPostJson(path: String, json: JSONObject): JSONObject {
+    private suspend fun authenticatedPostJson(
+        path: String,
+        json: JSONObject,
+        timeoutSeconds: Long? = null
+    ): JSONObject {
         val token = vault.get(KEY_SLNET_TOKEN)
             ?: throw StarLineApiException("Нет активной сессии StarLine.")
         val body = json.toString().toRequestBody(JSON_MEDIA_TYPE)
@@ -2066,7 +2086,7 @@ class StarLineHttpApiClient(
             .header("Accept", "application/json")
             .post(body)
             .build()
-        return executeJson(request)
+        return executeJson(request, timeoutSeconds)
     }
 
     private fun ensureCommandAccepted(json: JSONObject) {
@@ -2260,11 +2280,26 @@ class StarLineHttpApiClient(
         return executeJson(request)
     }
 
-    private suspend fun executeJson(request: Request): JSONObject = withContext(Dispatchers.IO) {
-        http.newCall(request).execute().use { response ->
+    private suspend fun executeJson(request: Request, timeoutSeconds: Long? = null): JSONObject = withContext(Dispatchers.IO) {
+        val call = http.newCall(request)
+        // Track endpoints can occasionally stall on the StarLine side. Give this
+        // read-only request a shorter per-call deadline so the UI gets a clear
+        // timeout message instead of appearing to hang. Other commands keep the
+        // normal client timeouts.
+        timeoutSeconds?.let { call.timeout().timeout(it, TimeUnit.SECONDS) }
+        call.execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw StarLineApiException("StarLine вернул HTTP ${response.code}.")
+                val detail = runCatching { JSONObject(body) }.getOrNull()?.let { json ->
+                    firstString(json, "codestring", "message", "error_description", "error", "reason")
+                }?.take(240)
+                val endpoint = request.url.encodedPath
+                val message = if (endpoint.contains("/tariffs")) {
+                    "StarLine не смог загрузить каталог тарифов (HTTP ${response.code})${detail?.let { ": $it" }.orEmpty()}. Это ответ сервера; NovaDrive не будет подменять его вымышленным каталогом."
+                } else {
+                    "StarLine вернул HTTP ${response.code}${detail?.let { ": $it" }.orEmpty()}."
+                }
+                throw StarLineApiException(message)
             }
             parseJson(body)
         }
@@ -2296,7 +2331,9 @@ class StarLineHttpApiClient(
     private fun ensureApiSuccess(json: JSONObject) {
         val code = json.optString("code").takeIf { it.isNotBlank() }
         if (code != null && code != "200" && code != "0") {
-            throw StarLineApiException("StarLine API вернул код $code.")
+            val detail = firstString(json, "codestring", "message", "error_description", "error", "reason")
+                ?.take(240)
+            throw StarLineApiException("StarLine API вернул код $code${detail?.let { ": $it" }.orEmpty()}.")
         }
         val state = json.optString("state").toIntOrNull()
         if (state != null && state != 1) throw StarLineApiException("StarLine отклонил запрос (state=$state).")
@@ -2551,6 +2588,7 @@ class StarLineHttpApiClient(
         private const val OBD_CACHE_TTL_SECONDS = 10_800L
         private const val OBD_MANUAL_REFRESH_COOLDOWN_SECONDS = 90L
         private const val TRACK_CACHE_TTL_SECONDS = 90L
+        private const val TRACK_REQUEST_TIMEOUT_SECONDS = 18L
         private const val MAX_TRACK_RANGE_SECONDS = 86_400L
         private const val COMMAND_CONFIRMATION_ATTEMPTS = 5
         private const val COMMAND_CONFIRMATION_DELAY_MS = 2_500L

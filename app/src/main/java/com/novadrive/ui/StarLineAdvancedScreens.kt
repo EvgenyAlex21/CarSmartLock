@@ -19,13 +19,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SimCard
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,22 +62,23 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.net.Uri
 import com.novadrive.data.source.starline.StarLineObdReport
 import com.novadrive.data.source.starline.StarLineSimBalance
 import com.novadrive.data.source.starline.StarLineSimSlot
 import com.novadrive.data.source.starline.StarLineSimTariffCatalog
 import com.novadrive.data.source.starline.StarLineTariffOption
-import com.novadrive.data.source.starline.StarLinePushConfig
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineTrack
 import com.novadrive.data.source.starline.StarLineTrackPoint
-import com.novadrive.security.AndroidSecretVault
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -168,6 +172,7 @@ fun StarLineObdScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StarLineTrackReplayScreen(
     track: StarLineTrack?,
@@ -176,7 +181,13 @@ fun StarLineTrackReplayScreen(
     onLoadDay: (LocalDate) -> Unit,
     onBack: () -> Unit
 ) {
-    var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    val routeDateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.uuuu") }
+    var dateText by rememberSaveable { mutableStateOf(LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.uuuu"))) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    val pickerDate = runCatching { LocalDate.parse(dateText, routeDateFormatter) }.getOrDefault(LocalDate.now())
+    val routePickerState = key(dateText) {
+        rememberDatePickerState(initialSelectedDateMillis = pickerDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+    }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPointIndex by rememberSaveable { mutableIntStateOf(0) }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
@@ -199,17 +210,21 @@ fun StarLineTrackReplayScreen(
                     Text("ВЫБРАТЬ ДЕНЬ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     OutlinedTextField(
                         value = dateText,
-                        onValueChange = { dateText = it; validation = null },
-                        label = { Text("Дата, ГГГГ-ММ-ДД") },
+                        onValueChange = { dateText = it.take(10); validation = null },
+                        label = { Text("Дата, ДД.ММ.ГГГГ") },
+                        placeholder = { Text("11.12.2026") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = { showDatePicker = true }) { Icon(Icons.Outlined.Event, contentDescription = "Выбрать дату в календаре") }
+                        }
                     )
                     validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                     Button(
                         onClick = {
-                            val date = runCatching { LocalDate.parse(dateText.trim()) }.getOrNull()
+                            val date = runCatching { LocalDate.parse(dateText.trim(), routeDateFormatter) }.getOrNull()
                             when {
-                                date == null -> validation = "Введи дату в формате ГГГГ-ММ-ДД."
+                                date == null -> validation = "Введи дату в формате ДД.ММ.ГГГГ."
                                 date.isAfter(LocalDate.now()) -> validation = "Нельзя запросить будущий день."
                                 date.isBefore(LocalDate.now().minusDays(90)) -> validation = "Для одного запроса доступен период не старше 90 дней."
                                 else -> { validation = null; onLoadDay(date) }
@@ -219,7 +234,7 @@ fun StarLineTrackReplayScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) { Text(if (loading) "Загружаем маршрут…" else "Загрузить маршрут за день") }
-                    Text("Запрашивается максимум 24 часа за один вызов API. Загрузка выполняется только по нажатию.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Запрашивается максимум 24 часа за один вызов API. Загрузка выполняется только по нажатию; запрос имеет ограничение по времени, чтобы экран не зависал при недоступности сервера.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -312,6 +327,21 @@ fun StarLineTrackReplayScreen(
             item { AdvancedEmpty("Маршрут ещё не загружен", "Выбери дату и запроси GPS-трек. После загрузки появится линия движения и ползунок воспроизведения по точкам.") }
         }
     }
+    if (showDatePicker) {
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    routePickerState.selectedDateMillis?.let { millis ->
+                        dateText = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().format(routeDateFormatter)
+                        validation = null
+                    }
+                    showDatePicker = false
+                }) { Text("Выбрать") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Отмена") } }
+        ) { DatePicker(state = routePickerState) }
+    }
 }
 
 @Composable
@@ -324,6 +354,7 @@ fun SimManagementOverviewScreen(
     tariffsLoading: Boolean,
     tariffConnectBusy: Boolean,
     tariffConnectMessage: String?,
+    tariffError: String? = null,
     onLoadTariffs: () -> Unit,
     onConnectTariff: (Int, String, String) -> Unit,
     onRequestBalance: (Int) -> Unit,
@@ -337,6 +368,7 @@ fun SimManagementOverviewScreen(
     var editedSlots by remember(simSlots) { mutableStateOf(simSlots) }
     var editedPhoneNumber by remember(phoneNumber) { mutableStateOf(phoneNumber.orEmpty()) }
     var confirmSaveSlots by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var pendingTariffSlot by remember { mutableIntStateOf(0) }
     var pendingTariffPhone by remember { mutableStateOf("") }
     var pendingTariff by remember { mutableStateOf<StarLineTariffOption?>(null) }
@@ -408,8 +440,17 @@ fun SimManagementOverviewScreen(
             }
         }
         item {
-            OutlinedButton(onClick = onLoadTariffs, enabled = !tariffsLoading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                Text(if (tariffsLoading) "Загружаем тарифы…" else "Обновить тарифы и предложения")
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedButton(onClick = onLoadTariffs, enabled = !tariffsLoading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Text(if (tariffsLoading) "Загружаем тарифы…" else "Обновить тарифы и предложения")
+                }
+                if (!tariffError.isNullOrBlank()) AdvancedMessage(tariffError, isError = true)
+                OutlinedButton(
+                    onClick = {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://starline.ru/tariffs/")))
+                    },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+                ) { Text("Открыть официальный справочник тарифов") }
             }
         }
         tariffCatalog?.let { catalog ->
@@ -518,212 +559,7 @@ fun SimManagementOverviewScreen(
     }
 }
 
-@Composable
-fun StarLinePushNotificationsScreen(
-    deviceName: String?,
-    config: StarLinePushConfig?,
-    loading: Boolean,
-    saving: Boolean,
-    readOnly: Boolean = false,
-    error: String?,
-    onRefresh: () -> Unit,
-    onSave: (StarLinePushConfig) -> Unit,
-    onBack: () -> Unit
-) {
-    var draft by remember(config) { mutableStateOf(config ?: StarLinePushConfig()) }
-    var confirmSave by remember { mutableStateOf(false) }
-    val dirty = config != null && draft != config
-
-    @Composable
-    fun toggleRow(title: String, value: Boolean?, update: (Boolean) -> StarLinePushConfig) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 13.sp)
-                if (value == null) Text("Параметр не передан сервером", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = value == true, onCheckedChange = { draft = update(it) }, enabled = !loading && !saving && !readOnly && config != null && value != null)
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-    }
-
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { AdvancedHeader("Push-уведомления StarLine", deviceName ?: "Серверные категории", onBack) }
-        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Серверные категории можно просматривать, но изменение прав уведомлений недоступно.") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onRefresh, enabled = !loading && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(if (loading) "Загрузка…" else "Обновить") }
-                Button(onClick = { confirmSave = true }, enabled = dirty && !loading && !saving && !readOnly, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(if (saving) "Сохраняем…" else "Сохранить") }
-            }
-        }
-        if (!error.isNullOrBlank()) item { AdvancedMessage(error, isError = true) }
-        if (config == null && !loading) item { AdvancedEmpty("Нет серверной конфигурации", "Нажми «Обновить». Если сервер StarLine не отдаёт push_cfg для выбранного устройства, NovaDrive покажет причину ошибки и не подменит серверные настройки локальными переключателями.") }
-        if (config != null) {
-            item {
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text("СОБЫТИЯ ОХРАНЫ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        toggleRow("Тревога", draft.alarm) { draft.copy(alarm = it) }
-                        toggleRow("Выключение антиограбления", draft.antiHijackOff) { draft.copy(antiHijackOff = it) }
-                        toggleRow("Включение антиограбления", draft.antiHijackOn) { draft.copy(antiHijackOn = it) }
-                        toggleRow("Снятие с охраны", draft.disarm) { draft.copy(disarm = it) }
-                        toggleRow("Постановка на охрану", draft.arm) { draft.copy(arm = it) }
-                    }
-                }
-            }
-            item {
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        toggleRow("Низкий баланс SIM", draft.lowBalance) { draft.copy(lowBalance = it) }
-                        toggleRow("Общие уведомления", draft.general) { draft.copy(general = it) }
-                        toggleRow("Выключение двигателя", draft.engineOff) { draft.copy(engineOff = it) }
-                        toggleRow("Запуск двигателя", draft.engineStart) { draft.copy(engineStart = it) }
-                        toggleRow("Выключение дополнительного канала", draft.extraChannelOff) { draft.copy(extraChannelOff = it) }
-                        toggleRow("Включение дополнительного канала", draft.extraChannelOn) { draft.copy(extraChannelOn = it) }
-                    }
-                }
-            }
-            item {
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text("СЕРВИСНЫЕ УВЕДОМЛЕНИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        toggleRow("Умные напоминания", draft.smartReminders) { draft.copy(smartReminders = it) }
-                        toggleRow("Контроль канала связи", draft.communication) { draft.copy(communication = it) }
-                        toggleRow("Оплата парковки", draft.parking) { draft.copy(parking = it) }
-                        toggleRow("Напоминания", draft.reminders) { draft.copy(reminders = it) }
-                        toggleRow("Геометки", draft.geofences) { draft.copy(geofences = it) }
-                        toggleRow("Датчики/герконы", draft.reed) { draft.copy(reed = it) }
-                    }
-                }
-            }
-        }
-        item { Text("Это настройки push_cfg на стороне StarLine, а не локальные каналы Android. Состояние после сохранения перечитывается с сервера.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
-
-    if (confirmSave) {
-        AlertDialog(
-            onDismissRequest = { confirmSave = false },
-            title = { Text("Сохранить push-настройки StarLine?") },
-            text = { Text("Изменятся серверные категории уведомлений выбранного устройства. Продолжить?") },
-            confirmButton = { Button(onClick = { confirmSave = false; onSave(draft) }) { Text("Сохранить") } },
-            dismissButton = { TextButton(onClick = { confirmSave = false }) { Text("Отмена") } }
-        )
-    }
-}
-
 private fun StarLineTariffOption.codeSafeLabel(): String = id ?: "не передан"
-
-@Composable
-fun DeviceAccessCodesScreen(
-    vault: AndroidSecretVault,
-    deviceId: String?,
-    onBack: () -> Unit
-) {
-    val hasDevice = !deviceId.isNullOrBlank()
-    val suffix = remember(deviceId) { digestKey(deviceId.orEmpty()).take(20) }
-    val serviceKey = "novadrive.device_codes.$suffix.service"
-    val emergencyKey = "novadrive.device_codes.$suffix.emergency"
-    // Secrets deliberately use remember(), not rememberSaveable(): do not put
-    // raw access codes into Android's saved-instance-state Bundle.
-    var serviceCode by remember(suffix) { mutableStateOf(if (hasDevice) vault.get(serviceKey).orEmpty() else "") }
-    var emergencyCode by remember(suffix) { mutableStateOf(if (hasDevice) vault.get(emergencyKey).orEmpty() else "") }
-    var serviceVisible by remember { mutableStateOf(false) }
-    var emergencyVisible by remember { mutableStateOf(false) }
-    var savedMessage by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { AdvancedHeader("Коды доступа", "Локальное защищённое хранилище NovaDrive", onBack) }
-        item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text("СЕРВИСНЫЙ КОД", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                    OutlinedTextField(
-                        value = serviceCode,
-                        onValueChange = { serviceCode = it; savedMessage = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Сервисный код") },
-                        singleLine = true,
-                        visualTransformation = if (serviceVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        enabled = hasDevice,
-                        trailingIcon = { IconButton(onClick = { serviceVisible = !serviceVisible }, enabled = hasDevice) { Icon(if (serviceVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "Показать или скрыть") } }
-                    )
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text("ЭКСТРЕННЫЙ КОД", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                    OutlinedTextField(
-                        value = emergencyCode,
-                        onValueChange = { emergencyCode = it; savedMessage = null },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Экстренный код") },
-                        singleLine = true,
-                        visualTransformation = if (emergencyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        enabled = hasDevice,
-                        trailingIcon = { IconButton(onClick = { emergencyVisible = !emergencyVisible }, enabled = hasDevice) { Icon(if (emergencyVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "Показать или скрыть") } }
-                    )
-                }
-            }
-        }
-        item {
-            Button(
-                onClick = {
-                    if (serviceCode.isBlank()) vault.remove(serviceKey) else vault.put(serviceKey, serviceCode.trim())
-                    if (emergencyCode.isBlank()) vault.remove(emergencyKey) else vault.put(emergencyKey, emergencyCode.trim())
-                    serviceVisible = false
-                    emergencyVisible = false
-                    savedMessage = "Коды сохранены в зашифрованном локальном хранилище."
-                },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), enabled = hasDevice
-            ) { Text("Сохранить коды") }
-            savedMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 11.sp) }
-        }
-        item {
-            OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), enabled = hasDevice) {
-                Text("Удалить сохранённые коды")
-            }
-        }
-        item {
-            AdvancedMessage(
-                if (hasDevice) "Коды хранятся только на этом телефоне с шифрованием Android Keystore. Они не отправляются в StarLine API, не синхронизируются с облаком и не включаются в диагностические логи. Не передавай их другим людям."
-                else "Сначала подключи StarLine и выбери устройство. Это нужно, чтобы сохранить коды отдельно для правильного блока.",
-                isError = !hasDevice
-            )
-        }
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить локальные коды?") },
-            text = { Text("Будут удалены только сохранённые в NovaDrive значения для выбранного устройства. Данные в самом блоке StarLine не изменятся.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    vault.remove(serviceKey)
-                    vault.remove(emergencyKey)
-                    serviceCode = ""
-                    emergencyCode = ""
-                    savedMessage = "Локальные коды удалены."
-                    confirmDelete = false
-                }) { Text("Удалить") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } }
-        )
-    }
-}
 
 @Composable
 private fun TrackPolyline(points: List<StarLineTrackPoint>, selectedIndex: Int, modifier: Modifier = Modifier) {
@@ -847,6 +683,3 @@ private fun formatAdvancedTime(epochSeconds: Long): String = runCatching {
     Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
 }.getOrDefault("время неизвестно")
 
-private fun digestKey(value: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(value.toByteArray(Charsets.UTF_8))
-    .joinToString("") { "%02x".format(it) }

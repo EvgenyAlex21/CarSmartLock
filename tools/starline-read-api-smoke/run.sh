@@ -62,9 +62,12 @@ grep -Fq 'Подтвердить подключение' "$ADVANCED"
 # Profile/settings screens are wired to these operations and show read-only state for shared devices.
 grep -Fq 'onSaveRemoteStart = { config -> starLineDevice?.id?.let { saveStarLineRemoteStartSettings(it, config) } }' "$ACTIVITY"
 grep -Fq 'onSaveSensors = { config -> starLineDevice?.id?.let { saveStarLineSensorSettings(it, config) } }' "$ACTIVITY"
-grep -Fq 'onSave = { config -> starLineDevice?.id?.let { saveStarLinePushConfig(it, config) } }' "$ACTIVITY"
+grep -Fq 'onSaveStarLine = { config -> starLineDevice?.id?.let { saveStarLinePushConfig(it, config) } }' "$ACTIVITY"
 grep -Fq 'readOnly = starLineDevice?.isShared == true' "$ACTIVITY"
 grep -Fq 'enabled = !saving && !readOnly && remoteStartDirty' "$SETTINGS_UI"
-grep -Fq 'enabled = !loading && !saving && !readOnly' "$ADVANCED"
+grep -Fq 'tariffError: String? = null' "$ADVANCED"
+grep -Fq 'TRACK_REQUEST_TIMEOUT_SECONDS = 18L' "$CLIENT"
+grep -Fq 'timeoutSeconds = TRACK_REQUEST_TIMEOUT_SECONDS' "$CLIENT"
+grep -Fq 'StarLine не смог загрузить каталог тарифов' "$CLIENT"
 
 echo 'STARLINE_READ_WRITE_SETTINGS_AND_READBACK_SMOKE_OK'
