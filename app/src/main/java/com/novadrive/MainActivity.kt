@@ -100,12 +100,15 @@ import com.novadrive.data.source.starline.StarLineCommand
 import com.novadrive.data.source.starline.StarLineControl
 import com.novadrive.data.source.starline.StarLineObservedActionCatalog
 import com.novadrive.data.source.tenet.TenetIovFeatureCatalog
+import com.novadrive.data.source.tenet.TenetAccountApiClient
+import com.novadrive.data.source.tenet.TenetAccountApiException
 import com.novadrive.data.source.tenet.TenetIovEvidence
 import com.novadrive.data.history.StarLineHistoryDiff
 import com.novadrive.data.history.VehicleHistoryEvent
 import com.novadrive.data.history.VehicleHistoryStore
 import com.novadrive.security.AndroidSecretVault
 import com.novadrive.ui.StarLineSetupDialog
+import com.novadrive.ui.TenetAccountSetupDialog
 import com.novadrive.ui.VehicleMapView
 import com.novadrive.ui.TenetT7Visualization
 import com.novadrive.ui.formatSimBalance
@@ -131,22 +134,16 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Outlined.Person)
 }
 
-private enum class IntegrationDialog(val title: String, val body: String) {
-    TENET(
-        "TENET IOV · статус интеграции",
-        "По твоему подтверждению, IOV уже активирован в официальном приложении TENET: доступны дистанционный запуск, двери и климат. Это не означает, что NovaDrive получил собственную IOV-сессию.\n\nВ декомпиляции TENET 2.0.1 найден отдельный мост IovTelematics. Для его initialize нужны VIN, IOV token, accountId, environmentKey, channelId и необязательный taskId.\n\nВ NovaDrive подготовлены модель состояния, каталог SDK-возможностей и адаптерный интерфейс. Реальная связь будет включена после получения разрешённого SDK и параметров интеграции от TENET/поставщика. Пароль от официального приложения здесь не нужен; команды пока не отправляются."
-    ),
-    COMMAND(
-        "Управление пока недоступно",
-        "Команда не отправлена. Для TENET требуется отдельная IOV-сессия NovaDrive; для StarLine используется самостоятельное Open API-подключение."
-    )
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NovaDriveApp() {
     var selectedTab by rememberSaveable { mutableStateOf(RootTab.CAR) }
-    var dialog by remember { mutableStateOf<IntegrationDialog?>(null) }
+    var tenetSetupVisible by rememberSaveable { mutableStateOf(false) }
+    var tenetAccountAuthenticated by rememberSaveable { mutableStateOf(false) }
+    var tenetAccountUserId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var tenetAccountBusy by rememberSaveable { mutableStateOf(false) }
+    var tenetAccountMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var tenetAccountGarageCount by rememberSaveable { mutableStateOf<Int?>(null) }
     var starLineSetupVisible by rememberSaveable { mutableStateOf(false) }
     var starLineDevice by remember { mutableStateOf<StarLineDevice?>(null) }
     var starLineState by remember { mutableStateOf<StarLineState?>(null) }
@@ -159,11 +156,88 @@ private fun NovaDriveApp() {
     var securityCommandBusy by remember { mutableStateOf(false) }
     var securityCommandMessage by remember { mutableStateOf<String?>(null) }
     val appContext = LocalContext.current.applicationContext
-    val starLineApi = remember(appContext) { StarLineHttpApiClient(AndroidSecretVault(appContext)) }
+    val secretVault = remember(appContext) { AndroidSecretVault(appContext) }
+    val starLineApi = remember(secretVault) { StarLineHttpApiClient(secretVault) }
+    val tenetAccountApi = remember(secretVault) { TenetAccountApiClient(secretVault) }
     val historyStore = remember(appContext) { VehicleHistoryStore(appContext) }
     var historyEvents by remember(historyStore) { mutableStateOf(historyStore.readAll()) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(tenetAccountApi) {
+        try {
+            val restored = tenetAccountApi.restoreSession()
+            tenetAccountAuthenticated = restored.authenticated
+            tenetAccountUserId = restored.userId
+            if (restored.authenticated) {
+                try {
+                    tenetAccountGarageCount = tenetAccountApi.loadCars().size
+                    tenetAccountMessage = "Сохранённая сессия аккаунта TENET работает. Автомобилей в гараже: ${tenetAccountGarageCount ?: 0}. IOV-сессия NovaDrive пока не создана."
+                } catch (failure: Exception) {
+                    tenetAccountMessage = "Сессия аккаунта сохранена, но проверка гаража не прошла: ${failure.message ?: failure::class.java.simpleName}"
+                }
+            }
+        } catch (_: Exception) {
+            tenetAccountAuthenticated = false
+            tenetAccountUserId = null
+        }
+    }
+
+    fun connectTenetAccount(login: String, passwordChars: CharArray, vin: String) {
+        if (tenetAccountBusy) {
+            passwordChars.fill('\u0000')
+            return
+        }
+        tenetAccountBusy = true
+        tenetAccountMessage = "Входим в TENET и проверяем автомобиль в гараже…"
+        scope.launch {
+            try {
+                val result = tenetAccountApi.loginAndFindVehicle(login, passwordChars, vin)
+                tenetAccountAuthenticated = result.authenticated
+                tenetAccountUserId = result.userId
+                tenetAccountGarageCount = result.vehicleCount
+                tenetAccountMessage = buildString {
+                    append(result.message)
+                    result.matchedVehicle?.let { vehicle ->
+                        append("\nАвтомобиль: ")
+                        append(vehicle.description.ifBlank { "TENET" })
+                        vehicle.carId?.let { append(" · ID ").append(it) }
+                    }
+                }
+                snackbarHostState.showSnackbar(
+                    if (result.matchedVehicle != null) "Аккаунт TENET авторизован, VIN найден в гараже."
+                    else "Результат авторизации TENET получен. Проверь сообщение подключения."
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Do not discard a previously stored session just because a re-login failed.
+                val restored = runCatching { tenetAccountApi.restoreSession() }.getOrNull()
+                tenetAccountAuthenticated = restored?.authenticated == true
+                tenetAccountUserId = restored?.userId
+                tenetAccountMessage = failure.message ?: "Не удалось выполнить вход в TENET."
+                snackbarHostState.showSnackbar(tenetAccountMessage ?: "Ошибка TENET.")
+            } finally {
+                passwordChars.fill('\u0000')
+                tenetAccountBusy = false
+            }
+        }
+    }
+
+    fun disconnectTenetAccount() {
+        if (tenetAccountBusy) return
+        scope.launch {
+            try {
+                tenetAccountApi.logout()
+                tenetAccountAuthenticated = false
+                tenetAccountUserId = null
+                tenetAccountGarageCount = null
+                tenetAccountMessage = "Сессия аккаунта TENET удалена из NovaDrive."
+            } catch (failure: Exception) {
+                tenetAccountMessage = failure.message ?: "Не удалось очистить сессию TENET."
+            }
+        }
+    }
 
     fun refreshStarLineControlLibrary(deviceId: String) {
         if (deviceId.isBlank()) return
@@ -326,9 +400,15 @@ private fun NovaDriveApp() {
                     starLineConnected = starLineDevice != null,
                     starLineOnline = starLineState?.isOnline,
                     starLineState = starLineState,
-                    starLineError = starLineError
+                    starLineError = starLineError,
+                    tenetAccountAuthenticated = tenetAccountAuthenticated,
+                    tenetGarageCount = tenetAccountGarageCount
                 )
-                RootTab.CONTROL -> ControlScreen()
+                RootTab.CONTROL -> ControlScreen(
+                    accountAuthenticated = tenetAccountAuthenticated,
+                    garageCount = tenetAccountGarageCount,
+                    onConnectAccount = { tenetSetupVisible = true }
+                )
                 RootTab.SECURITY -> SecurityScreen(
                     onConnect = { starLineSetupVisible = true },
                     device = starLineDevice,
@@ -346,9 +426,12 @@ private fun NovaDriveApp() {
                 )
                 RootTab.HISTORY -> HistoryScreen(events = historyEvents, onClear = { historyStore.clear(); historyEvents = emptyList() })
                 RootTab.PROFILE -> ProfileScreen(
-                    onTenet = { dialog = IntegrationDialog.TENET },
+                    onTenet = { tenetSetupVisible = true },
                     onStarLine = { starLineSetupVisible = true },
-                    starLineDevice = starLineDevice
+                    starLineDevice = starLineDevice,
+                    tenetAccountAuthenticated = tenetAccountAuthenticated,
+                    tenetAccountUserId = tenetAccountUserId,
+                    tenetGarageCount = tenetAccountGarageCount
                 )
             }
         }
@@ -433,15 +516,15 @@ private fun NovaDriveApp() {
         )
     }
 
-    dialog?.let { current ->
-        AlertDialog(
-            onDismissRequest = { dialog = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(current.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
-            text = { Text(current.body, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-            confirmButton = {
-                TextButton(onClick = { dialog = null }) { Text("Понятно") }
-            }
+    if (tenetSetupVisible) {
+        TenetAccountSetupDialog(
+            accountAuthenticated = tenetAccountAuthenticated,
+            accountUserId = tenetAccountUserId,
+            isBusy = tenetAccountBusy,
+            statusMessage = tenetAccountMessage,
+            onConnect = ::connectTenetAccount,
+            onLogout = ::disconnectTenetAccount,
+            onDismiss = { if (!tenetAccountBusy) tenetSetupVisible = false }
         )
     }
 }
@@ -484,7 +567,9 @@ private fun HomeScreen(
     starLineConnected: Boolean,
     starLineOnline: Boolean?,
     starLineState: StarLineState?,
-    starLineError: String?
+    starLineError: String?,
+    tenetAccountAuthenticated: Boolean,
+    tenetGarageCount: Int?
 ) {
     val context = LocalContext.current
     val updatedAtLabel = starLineState?.updatedAtEpochSeconds?.let { epoch ->
@@ -510,10 +595,19 @@ private fun HomeScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item { VehicleHeroCard(onConnections = onConnections, starLineConnected = starLineConnected, starLineOnline = starLineOnline, state = starLineState) }
+        item { VehicleHeroCard(onConnections = onConnections, starLineConnected = starLineConnected, starLineOnline = starLineOnline, state = starLineState, tenetAccountAuthenticated = tenetAccountAuthenticated) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConnectionPill(label = "TENET IOV", value = "НЕ ПОДКЛЮЧЁН К NOVADRIVE", accent = Color(0xFFFFC56B), modifier = Modifier.weight(1f))
+                ConnectionPill(
+                    label = "TENET / IOV",
+                    value = when {
+                        tenetAccountAuthenticated && tenetGarageCount != null -> "АККАУНТ · ${tenetGarageCount} АВТО · IOV SDK НЕТ"
+                        tenetAccountAuthenticated -> "АККАУНТ ПОДКЛЮЧЁН · IOV SDK НЕТ"
+                        else -> "АККАУНТ НЕ ПОДКЛЮЧЁН"
+                    },
+                    accent = if (tenetAccountAuthenticated) Color(0xFF72E6C2) else Color(0xFFFFC56B),
+                    modifier = Modifier.weight(1f)
+                )
                 ConnectionPill(
                     label = "STARLINE",
                     value = when {
@@ -704,7 +798,13 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun VehicleHeroCard(onConnections: () -> Unit, starLineConnected: Boolean, starLineOnline: Boolean?, state: StarLineState?) {
+private fun VehicleHeroCard(
+    onConnections: () -> Unit,
+    starLineConnected: Boolean,
+    starLineOnline: Boolean?,
+    state: StarLineState?,
+    tenetAccountAuthenticated: Boolean
+) {
     Box(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(Color(0xFF1E3545), Color(0xFF14232F), Color(0xFF101923))))
@@ -728,6 +828,7 @@ private fun VehicleHeroCard(onConnections: () -> Unit, starLineConnected: Boolea
                             starLineConnected && starLineOnline == true -> "StarLine на связи"
                             starLineConnected && starLineOnline == false -> "StarLine не на связи"
                             starLineConnected -> "Данные StarLine получены"
+                            tenetAccountAuthenticated -> "Аккаунт TENET подключён · IOV ещё не подключён"
                             else -> "TENET активирован · NovaDrive не подключён"
                         },
                         color = Color(0xFFE0EAF0), fontSize = 10.sp
@@ -945,7 +1046,11 @@ private fun IntegrationBanner(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ControlScreen() {
+private fun ControlScreen(
+    accountAuthenticated: Boolean,
+    garageCount: Int?,
+    onConnectAccount: () -> Unit
+) {
     var selectedFeature by remember { mutableStateOf<com.novadrive.data.source.tenet.TenetIovFeature?>(null) }
     var pendingAction by remember { mutableStateOf<String?>(null) }
     var showConnectionInfo by rememberSaveable { mutableStateOf(false) }
@@ -958,7 +1063,11 @@ private fun ControlScreen() {
         item {
             SectionHeader(
                 "TENET IOV · УПРАВЛЕНИЕ",
-                "Официальное приложение TENET работает. Собственная сессия NovaDrive ещё не подключена."
+                if (accountAuthenticated) {
+                    "Аккаунт TENET авторизован${garageCount?.let { " · автомобилей в гараже: $it" }.orEmpty()}. Собственная IOV-сессия NovaDrive ещё не создана."
+                } else {
+                    "Официальное приложение TENET работает, но аккаунт ещё не подключён к NovaDrive."
+                }
             )
         }
         item {
@@ -984,6 +1093,32 @@ private fun ControlScreen() {
                         shape = RoundedCornerShape(13.dp)
                     ) {
                         Text("Что нужно для подключения")
+                    }
+                }
+            }
+        }
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(
+                        if (accountAuthenticated) "Аккаунт TENET подключён" else "Подключи аккаунт TENET",
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (accountAuthenticated) {
+                            "Основная авторизация выполнена. Данные аккаунта хранятся на устройстве зашифрованно. Это ещё не телематическая IOV-сессия."
+                        } else {
+                            "Войди логином и паролем TENET прямо здесь. NovaDrive проверит список автомобилей и совпадение VIN. Пароль не сохраняется."
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    OutlinedButton(onClick = onConnectAccount, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (accountAuthenticated) "Проверить аккаунт TENET" else "Войти в TENET")
                     }
                 }
             }
@@ -1568,7 +1703,14 @@ private fun HistoryScreen(events: List<VehicleHistoryEvent>, onClear: () -> Unit
 }
 
 @Composable
-private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineDevice: StarLineDevice?) {
+private fun ProfileScreen(
+    onTenet: () -> Unit,
+    onStarLine: () -> Unit,
+    starLineDevice: StarLineDevice?,
+    tenetAccountAuthenticated: Boolean,
+    tenetAccountUserId: Long?,
+    tenetGarageCount: Int?
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
@@ -1581,7 +1723,11 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
             ConnectionCard(
                 title = "TENET IOV",
                 subtitle = "Штатная телематика автомобиля",
-                status = "IOV активирован в TENET · NovaDrive ожидает SDK",
+                status = when {
+                    tenetAccountAuthenticated && tenetGarageCount != null -> "АККАУНТ ВОЙДЁН · ${tenetGarageCount} АВТО · IOV SDK НЕТ"
+                    tenetAccountAuthenticated -> "АККАУНТ ВОЙДЁН · IOV SDK НЕ ПОДКЛЮЧЁН"
+                    else -> "АККАУНТ TENET НЕ ПОДКЛЮЧЁН"
+                },
                 icon = Icons.Outlined.DirectionsCar,
                 onClick = onTenet
             )
@@ -1601,7 +1747,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.7.2 · интерактивный статус IOV и каталог TENET")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.8.0 · вход TENET Gateway и подготовка IOV")
                 }
             }
         }
