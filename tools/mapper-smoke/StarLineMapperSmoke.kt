@@ -134,5 +134,41 @@ fun main() {
     check(trackPoints[0].speedIndex == 2)
     check(trackPoints[1].nodeType == "STOP" && trackPoints[1].waitingTimeRaw == 300)
 
+    // Documented POST /json/v1/device/{id}/ways schema: root `way[]`,
+    // TRACK contains `nodes[]`, and for this endpoint x=latitude/y=longitude.
+    val officialNodeA = JSONObject(mapOf(
+        "type" to "POINT", "t" to 1_795_100_000L,
+        "x" to 56.14482, "y" to 47.17119, "s" to 34.0, "d" to 92.0,
+        "ins_data" to JSONObject(mapOf("side" to 0, "max" to 0.1, "avg" to 0.05))
+    ))
+    val officialNodeB = JSONObject(mapOf(
+        "type" to "POINT", "t" to 1_795_100_060L,
+        "x" to 56.14510, "y" to 47.17200, "s" to 41.0, "d" to 95.0,
+        "ins_data" to JSONObject(mapOf("side" to 0, "max" to 0.2, "avg" to 0.07))
+    ))
+    val officialTrack = JSONObject(mapOf(
+        "type" to "TRACK", "mileage" to 1_250.0, "moving_time" to 180,
+        "nodes" to JSONArray(listOf(officialNodeA, officialNodeB))
+    ))
+    val officialStop = JSONObject(mapOf(
+        "type" to "STOP", "t" to 1_795_100_240L,
+        "x" to 56.14520, "y" to 47.17220,
+        "waiting_time" to 120, "travel_time" to 180
+    ))
+    val officialTrackResponse = JSONObject(mapOf(
+        "code" to 200, "codestring" to "OK", "mileage" to 1_370.0,
+        "travel_time" to 240, "waiting_time" to 120,
+        "way" to JSONArray(listOf(officialTrack, officialStop,
+            JSONObject(mapOf("type" to "TZ", "t" to 1_795_100_000L)),
+            JSONObject(mapOf("type" to "NO_SIGNAL", "t" to 1_795_100_300L))))
+    ))
+    val officialMapped = StarLineTrackPayloadMapper.mapDetailed(officialTrackResponse)
+    check(!officialMapped.truncated)
+    check(officialMapped.points.size == 3)
+    check(officialMapped.points[0].latitude == 56.14482 && officialMapped.points[0].longitude == 47.17119)
+    check(officialMapped.points[0].speedValue == 34.0 && officialMapped.points[0].speedUnit == "км/ч")
+    check(officialMapped.points[0].directionDegrees == 92.0)
+    check(officialMapped.points.last().nodeType == "STOP" && officialMapped.points.last().waitingTimeRaw == 120)
+
     println("STARLINE_A97_STATE_HISTORY_AND_OFFICIAL_TRACK_SCHEMA_SMOKE_OK")
 }

@@ -5,9 +5,10 @@ import org.json.JSONObject
 import java.util.ArrayDeque
 
 /**
- * Maps the compact track schema used by StarLine 2's decompiled DataNode and
- * StopNode models. Traversal is iterative so a malformed/deep response cannot
- * overflow the main process stack. A hard node cap also bounds parsing work.
+ * Maps the documented StarLine `/ways` response (`way[]` -> TRACK -> nodes[])
+ * and retains a legacy compact shape for earlier fixtures. Coordinate order is
+ * endpoint-specific: `/ways` nodes use x=latitude/y=longitude, while `/data`
+ * position uses a different mapping. Iterative traversal and hard caps bound work.
  */
 internal data class StarLineTrackMapping(
     val points: List<StarLineTrackPoint>,
@@ -25,36 +26,61 @@ internal object StarLineTrackPayloadMapper {
         val pending = ArrayDeque<Any>()
         pending.addLast(root)
         var visitedNodes = 0
+        // The documented /ways response has a top-level `way` array. In this
+        // endpoint (unlike /data position) x is latitude and y is longitude.
+        // Older StarLine 2 compact fixtures used x=longitude/y=latitude; keep
+        // that legacy mapping only for responses without the documented `way`.
+        val documentedWaysSchema = root.optJSONArray("way") != null
 
         while (pending.isNotEmpty() && visitedNodes < MAX_VISITED_NODES && points.size < MAX_TRACK_POINTS) {
             when (val value = pending.removeLast()) {
                 is JSONObject -> {
                     visitedNodes++
-                    // StarLine's compact track node keys: y=latitude, x=longitude,
-                    // t=Unix timestamp (seconds), s=speed and i=speed classifier/index.
-                    val latitude = firstDouble(value, "y", "latitude", "lat")
-                    val longitude = firstDouble(value, "x", "longitude", "lng", "lon")
-                    if (latitude != null && longitude != null &&
-                        latitude in -90.0..90.0 && longitude in -180.0..180.0
-                    ) {
+                    val nodeType = firstString(value, "type")?.uppercase()
+                    val hasNestedTrackNodes = value.optJSONArray("nodes") != null
+                    val isTrackContainer = documentedWaysSchema && nodeType == "TRACK" && hasNestedTrackNodes
+                    val isTimezoneMarker = documentedWaysSchema && nodeType == "TZ"
+                    val isNoSignalMarker = documentedWaysSchema && nodeType == "NO_SIGNAL"
+
+                    val latitude = if (documentedWaysSchema) {
+                        firstDouble(value, "x", "latitude", "lat")
+                    } else {
+                        firstDouble(value, "y", "latitude", "lat")
+                    }
+                    val longitude = if (documentedWaysSchema) {
+                        firstDouble(value, "y", "longitude", "lng", "lon")
+                    } else {
+                        firstDouble(value, "x", "longitude", "lng", "lon")
+                    }
+                    // A TRACK object wraps its `nodes`; do not insert its summary
+                    // coordinate as a fake movement sample. STOP entries are real
+                    // route markers and are retained as a point in the route.
+                    val isPointCandidate = !isTrackContainer && !isTimezoneMarker && !isNoSignalMarker &&
+                        latitude != null && longitude != null &&
+                        latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
+                        (!documentedWaysSchema || nodeType == "POINT" || nodeType == "STOP" || nodeType == null)
+                    if (isPointCandidate) {
                         val speedKmh = firstDouble(value, "speed_kmh", "speedKmh")
+                        val documentedSpeed = if (documentedWaysSchema) firstDouble(value, "s") else null
                         points += StarLineTrackPoint(
-                            latitude = latitude,
-                            longitude = longitude,
+                            latitude = latitude!!,
+                            longitude = longitude!!,
                             timestampEpochSeconds = firstLong(value, "t", "timestamp", "ts", "time"),
-                            directionDegrees = firstDouble(value, "direction", "dir", "heading"),
-                            speedValue = speedKmh ?: firstDouble(value, "s", "speed"),
+                            directionDegrees = if (documentedWaysSchema) firstDouble(value, "d", "direction", "dir", "heading")
+                                else firstDouble(value, "direction", "dir", "heading"),
+                            speedValue = speedKmh ?: documentedSpeed ?: firstDouble(value, "s", "speed"),
                             speedUnit = when {
                                 speedKmh != null -> "км/ч"
+                                documentedSpeed != null -> "км/ч"
                                 else -> firstString(value, "speed_unit", "speedUnit", "unit")
                             },
                             speedIndex = firstInt(value, "i", "speedIndex"),
-                            nodeType = firstString(value, "type")?.uppercase(),
+                            nodeType = nodeType,
                             waitingTimeRaw = firstInt(value, "waiting_time", "waitingTime")
                         )
                     }
 
-                    // Add children in reverse to preserve depth-first array order.
+                    // Preserve source order by pushing child containers in reverse.
                     val children = ArrayList<Any>()
                     val keys = value.keys()
                     while (keys.hasNext()) {

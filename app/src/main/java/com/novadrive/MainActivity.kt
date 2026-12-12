@@ -1201,7 +1201,7 @@ private fun NovaDriveApp() {
         if (isQuickTelemetryRequest) quickTelemetryCommandBusy = true else securityCommandBusy = true
         securityCommandMessage = when {
             isQuickTelemetryRequest -> "Запрашиваем новые данные StarLine…"
-            command == StarLineCommand.START_ENGINE -> "Проверяем свежий GPS и условия безопасности перед запуском…"
+            command == StarLineCommand.START_ENGINE -> "Проверяем доступность команды и актуальное состояние A97…"
             command == StarLineCommand.STOP_ENGINE -> "Проверяем состояние двигателя и условия безопасной остановки…"
             command == StarLineCommand.ARM -> "Проверяем состояние автомобиля перед постановкой на охрану…"
             command == StarLineCommand.DISARM -> "Проверяем состояние охраны перед снятием…"
@@ -1406,7 +1406,6 @@ private fun NovaDriveApp() {
                     device = starLineDevice,
                     state = starLineState,
                     engineRunningConfirmed = engineStartUiConfirmed,
-                    startedByNovaDrive = starLineDevice?.id?.let { starLineApi.wasRemoteStartStartedByNovaDrive(it) } == true,
                     controls = starLineControls,
                     controlsLoading = starLineControlsLoading,
                     controlsError = starLineControlsError,
@@ -1417,7 +1416,6 @@ private fun NovaDriveApp() {
                     lastRefreshAtEpochSeconds = starLineLastRefreshAtEpochSeconds,
                     commandBusy = securityCommandBusy,
                     quickTelemetryBusy = quickTelemetryCommandBusy,
-                    commandMessage = securityCommandMessage,
                     refreshing = starLineRefreshing,
                     onOpenSmartComfort = {
                         profileToolParentRoute = null
@@ -1839,19 +1837,21 @@ private fun HomeScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        val apiRemainingSeconds = starLineState?.remoteStartTimerRaw?.takeIf { it in 1..3_600 }?.toLong()
+        val apiTimerBase = starLineState?.stateUpdatedAtEpochSeconds ?: lastRefreshAtEpochSeconds
+        val apiRuntimeDeadline = if (apiRemainingSeconds != null && apiTimerBase != null) apiTimerBase + apiRemainingSeconds else null
+        val displayedRuntimeDeadline = engineRuntimeEndsAtEpochSeconds ?: apiRuntimeDeadline
+        val heaterActive = starLineState?.webastoActive == true ||
+            (starLineState?.webastoTimerRaw?.let { it > 0 } == true) || starLineState?.smartComfortActive == true
         item {
             VehicleHeroCard(
                 onConnections = onConnections,
                 starLineConnected = starLineConnected,
                 state = starLineState,
                 engineRunningConfirmed = engineRunningConfirmed,
-                engineRuntimeEndsAtEpochSeconds = engineRuntimeEndsAtEpochSeconds
+                engineRuntimeEndsAtEpochSeconds = displayedRuntimeDeadline,
+                heaterActive = heaterActive
             )
-        }
-        if (resolveEngineRunningState(starLineState, engineRunningConfirmed) == true && engineRuntimeEndsAtEpochSeconds != null) {
-            item {
-                EngineRuntimeCard(deadlineEpochSeconds = engineRuntimeEndsAtEpochSeconds!!)
-            }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1969,54 +1969,13 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun EngineRuntimeCard(deadlineEpochSeconds: Long) {
-    var remaining by remember(deadlineEpochSeconds) {
-        mutableStateOf((deadlineEpochSeconds - java.time.Instant.now().epochSecond).coerceAtLeast(0L))
-    }
-    LaunchedEffect(deadlineEpochSeconds) {
-        while (true) {
-            remaining = (deadlineEpochSeconds - java.time.Instant.now().epochSecond).coerceAtLeast(0L)
-            if (remaining <= 0L) break
-            kotlinx.coroutines.delay(1_000L)
-        }
-    }
-    val totalMinutes = remaining / 60L
-    val hours = totalMinutes / 60L
-    val minutes = totalMinutes % 60L
-    val seconds = remaining % 60L
-    Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF12352F))
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF1D6655)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Timer, null, tint = Color(0xFF8BF0D0), modifier = Modifier.size(23.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("ДВИГАТЕЛЬ РАБОТАЕТ", color = Color(0xFF9BEBD3), fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text(if (remaining > 0) "До автоматической остановки" else "Время работы по таймеру истекло", color = Color(0xFFCEE8E0), fontSize = 11.sp)
-            }
-            Text(
-                if (hours > 0) "%02d:%02d:%02d".format(hours, minutes, seconds) else "%02d:%02d".format(minutes, seconds),
-                color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.5.sp
-            )
-        }
-    }
-}
-
-@Composable
 private fun VehicleHeroCard(
     onConnections: () -> Unit,
     starLineConnected: Boolean,
     state: StarLineState?,
     engineRunningConfirmed: Boolean,
-    engineRuntimeEndsAtEpochSeconds: Long?
+    engineRuntimeEndsAtEpochSeconds: Long?,
+    heaterActive: Boolean
 ) {
     Box(
         modifier = Modifier.fillMaxWidth().animateContentSize().clip(RoundedCornerShape(28.dp))
@@ -2067,6 +2026,7 @@ private fun VehicleHeroCard(
                     alarmTriggered = state?.alarmTriggered,
                     engineRunning = resolveEngineRunningState(state, engineRunningConfirmed),
                     engineRuntimeEndsAtEpochSeconds = engineRuntimeEndsAtEpochSeconds,
+                    heaterActive = heaterActive,
                     modifier = Modifier.padding(start = 5.dp)
                 )
             }
@@ -2082,13 +2042,7 @@ private fun VehicleHeroCard(
                         false -> "ОХРАНА СНЯТА"
                         null -> if (state != null) "ОХРАНА: НЕТ ДАННЫХ" else "НЕТ СВЯЗИ СО STARLINE"
                     }
-                    val engineLabel = when (resolveEngineRunningState(state, engineRunningConfirmed)) {
-                        true -> "ДВИГАТЕЛЬ РАБОТАЕТ"
-                        false -> "ДВИГАТЕЛЬ ОСТАНОВЛЕН"
-                        null -> "ДВИГАТЕЛЬ: НЕТ ДАННЫХ"
-                    }
                     Text(securityLabel, color = if (state?.alarmTriggered == true) Color(0xFFFF9AA3) else Color(0xFFE0EAF0), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(engineLabel, color = Color(0xFFB2C7D2), fontSize = 8.sp, maxLines = 1)
                     if (state?.alarmTriggered == true) Text("ТРЕВОГА · ПРОВЕРЬ АВТОМОБИЛЬ", color = Color(0xFFFF9AA3), fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
                 Spacer(Modifier.width(4.dp))
@@ -2253,7 +2207,6 @@ private fun StarLineControlScreen(
     device: StarLineDevice?,
     state: StarLineState?,
     engineRunningConfirmed: Boolean,
-    startedByNovaDrive: Boolean,
     controls: List<StarLineControl>,
     controlsLoading: Boolean,
     controlsError: String?,
@@ -2264,7 +2217,6 @@ private fun StarLineControlScreen(
     lastRefreshAtEpochSeconds: Long?,
     commandBusy: Boolean,
     quickTelemetryBusy: Boolean,
-    commandMessage: String?,
     refreshing: Boolean,
     onOpenSmartComfort: () -> Unit,
     onCommand: (StarLineCommand) -> Unit,
@@ -2286,11 +2238,9 @@ private fun StarLineControlScreen(
     val startAvailable = StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
     val stopAvailable = StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
     val movementNow = Instant.now().epochSecond
-    val movementPositionFresh = state?.let { StarLinePositionFreshness.isFresh(it, movementNow) } == true
     val movementForSafety = state?.let { it.copy(isMoving = StarLinePositionFreshness.currentMovement(it, movementNow)) }
-    val movementResolved = movementForSafety?.isMoving != null
-    // Unknown or stale movement is not a pass: START always requires a fresh confirmed stop.
-    val startBlockReason = movementForSafety?.let { StarLineCommandSafety.startBlockReason(it, requireFreshMovement = true) }
+    // Missing/stale optional GPS does not block START; a fresh positive moving flag does.
+    val startBlockReason = movementForSafety?.let { StarLineCommandSafety.startBlockReason(it) }
     val stopBlockReason = movementForSafety?.let {
         StarLineCommandSafety.stopBlockReason(it)
     }
@@ -2298,7 +2248,7 @@ private fun StarLineControlScreen(
         (state?.engineRunning == true || state?.remoteStartActive == true) &&
             state?.isOnline != false && movementForSafety?.isMoving == null
     var showTimedStartDialog by rememberSaveable(device?.id) { mutableStateOf(false) }
-    var selectedTimedStartMinutes by rememberSaveable(device?.id) { mutableStateOf(5) }
+    var selectedTimedStartMinutes by rememberSaveable(device?.id) { mutableStateOf(10) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2409,6 +2359,39 @@ private fun StarLineControlScreen(
                                 }
                             }
                         }
+                        if (startAvailable || stopAvailable) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (startAvailable) {
+                                    Button(
+                                        onClick = {
+                                            if (has("ign_start_nn")) showTimedStartDialog = true
+                                            else onCommand(StarLineCommand.START_ENGINE)
+                                        },
+                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
+                                            !engineRunningForUi && startBlockReason == null,
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                        contentPadding = PaddingValues(vertical = 12.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Запустить", fontSize = 11.sp)
+                                    }
+                                }
+                                if (stopAvailable) {
+                                    OutlinedButton(
+                                        onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
+                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
+                                            (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                        contentPadding = PaddingValues(vertical = 12.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Остановить", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (refreshing) androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
@@ -2418,136 +2401,6 @@ private fun StarLineControlScreen(
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-                }
-            }
-            item {
-                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.PowerSettingsNew, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(9.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("ДВИГАТЕЛЬ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
-                                Text(
-                                    when {
-                                        resolvedEngineState == false -> "Двигатель не работает"
-                                        state?.remoteStartActive == true -> "Дистанционный запуск активен"
-                                        resolvedEngineState == true -> "Двигатель работает · состояние подтверждено A97"
-                                        else -> "Состояние двигателя неизвестно"
-                                    }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp
-                                )
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("ПРОВЕРКА ПЕРЕД ЗАПУСКОМ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            ReadinessLine("Ответ блока A97", state != null && starLineError.isNullOrBlank(), unknownLabel = "Нет ответа от A97")
-                            ReadinessLine(
-                                "Автомобиль стоит",
-                                movementForSafety?.isMoving?.not(),
-                                unknownLabel = "Нет достоверных данных GPS о движении"
-                            )
-                            if (state?.let { StarLinePositionFreshness.hasMovementFlagSpeedConflict(it, movementNow) } == true) {
-                                Text(
-                                    "A97 передал флаг движения, но скорость GPS — 0 км/ч. Для проверки стоянки используется скорость.",
-                                    fontSize = 9.sp,
-                                    lineHeight = 13.sp,
-                                    color = MaterialTheme.colorScheme.tertiary
-                                )
-                            }
-                            ReadinessLine("Двери закрыты", state?.anyDoorOpen?.not(), unknownLabel = "Состояние дверей не передано")
-                            ReadinessLine("Капот закрыт", state?.hoodOpen?.not(), unknownLabel = "Состояние капота не передано")
-                            ReadinessLine("Багажник закрыт", state?.trunkOpen?.not(), unknownLabel = "Состояние багажника не передано")
-                            ReadinessLine("Двигатель остановлен", resolvedEngineState?.not(), unknownLabel = "Состояние двигателя не передано")
-                            ReadinessLine(
-                                "Дистанционный запуск активен",
-                                when {
-                                    resolvedEngineState == false -> false
-                                    state?.remoteStartActive == true || (startedByNovaDrive && resolvedEngineState == true) -> true
-                                    state?.remoteStartActive == false -> false
-                                    else -> null
-                                },
-                                unknownLabel = "Флаг дистанционного запуска не передан"
-                            )
-                            Text(
-                                when {
-                                    !movementPositionFresh -> "GPS-статус движения устарел. Перед командой NovaDrive автоматически запросит новую GPS-точку и отправит команду только после подтверждения стоянки."
-                                    !movementResolved -> "A97 не передал скорость или флаг движения. Перед командой NovaDrive запросит актуальную GPS-точку и продолжит только после подтверждения стоянки."
-                                    else -> "GPS-статус движения получен недавно. Перед отправкой NovaDrive повторно проверит состояние A97."
-                                },
-                                fontSize = 9.sp,
-                                lineHeight = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { onCommand(StarLineCommand.START_ENGINE) },
-                                enabled = !commandBusy && !controlsLoading && device?.isShared != true && state != null && startAvailable && !engineRunningForUi && startBlockReason == null,
-                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp)
-                            ) {
-                                Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Запустить", fontSize = 11.sp)
-                            }
-                            OutlinedButton(
-                                onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
-                                enabled = !commandBusy && !controlsLoading && device?.isShared != true && state != null && stopAvailable &&
-                                    (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
-                                modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp)
-                            ) {
-                                Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Остановить", fontSize = 11.sp)
-                            }
-                        }
-                        if (has("ign_start_nn")) {
-                            OutlinedButton(
-                                onClick = { showTimedStartDialog = true },
-                                enabled = !commandBusy && state != null && startBlockReason == null,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Outlined.Timer, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(7.dp))
-                                Text("Запуск на заданное время…", fontSize = 11.sp)
-                            }
-                            Text("Команда ign_start_nn обнаружена в каталоге этого A97. Официальное приложение StarLine 2 предлагает 5–60 минут.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 14.sp)
-                        }
-                        when {
-                            device == null -> Text("Выбери устройство StarLine A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            device.isShared -> Text("Устройство предоставлено в общий доступ; команды записи отключены.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            commandBusy -> Text(commandMessage ?: "Выполняем текущую команду и проверяем ответ A97…", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 15.sp)
-                            !commandMessage.isNullOrBlank() -> Text(toFriendlyCommandMessage(commandMessage), fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 15.sp)
-                            controlsLoading -> Text("Загружаем каталог команд A97…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            !startAvailable -> Text("Запуск отключён: каталог A97 не подтвердил ign_start или capability ign. Объявленные aliases: ${advertisedKeys.filter { it.startsWith("ign") }.sorted().joinToString().ifBlank { "нет" }}.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            state == null -> Text("Нет свежего состояния A97. Автоматически повторим запрос; команда пока недоступна.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            startBlockReason != null -> Text(startBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            engineRunningForUi -> Text("Двигатель уже работает. Повторный запуск заблокирован.", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, lineHeight = 15.sp)
-                            else -> Text(
-                                if (movementPositionFresh) "Запуск разрешён. Перед отправкой NovaDrive ещё раз проверит состояние A97."
-                                else "Перед запуском автоматически обновим GPS и проверим, что автомобиль стоит.",
-                                fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, lineHeight = 15.sp
-                            )
-                        }
-                        when {
-                            device?.isShared == true -> Unit
-                            commandBusy || controlsLoading -> Unit
-                            !stopAvailable -> Text("Остановка отключена: каталог A97 не подтвердил ign_stop или capability ign.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            state == null -> Text("Для остановки требуется свежее состояние A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            stopCanRefreshGpsBeforeAttempt -> Text(
-                                "GPS-статус устарел. При остановке автоматически запросим новую точку; команда отправится только после подтверждения стоянки.",
-                                fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 15.sp
-                            )
-                            stopBlockReason != null -> Text(stopBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                        }
-                        if (has("ign") && (!has("ign_start") || !has("ign_stop"))) {
-                            Text("Каталог A97 объявил ign как capability управления двигателем. Для дистанционного действия NovaDrive отправляет отдельные команды ign_start и ign_stop; запрос ign=1/0 не используется.", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 14.sp)
                         }
                     }
                 }
@@ -2719,8 +2572,9 @@ private fun StarLineControlScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Выбери продолжительность. Этот режим доступен только при наличии ign_start_nn в каталоге выбранного A97.", fontSize = 12.sp, lineHeight = 17.sp)
                     Text("$selectedTimedStartMinutes минут", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Text("Для A97 минимальная продолжительность дистанционного запуска по документации StarLine — 10 минут.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(5, 10, 15, 20).forEach { value ->
+                        listOf(10, 15, 20).forEach { value ->
                             OutlinedButton(onClick = { selectedTimedStartMinutes = value }, enabled = !commandBusy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
                                 Text(if (selectedTimedStartMinutes == value) "✓ $value" else "$value", fontSize = 10.sp)
                             }
@@ -2733,7 +2587,7 @@ private fun StarLineControlScreen(
                             }
                         }
                     }
-                    Text("Перед запуском NovaDrive при необходимости запросит свежую GPS-точку. Команда уйдёт только после подтверждения стоянки, закрытых дверей, капота и багажника и выключенного двигателя. Не запускай двигатель в закрытом гараже.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
+                    Text("A97 сохраняет собственные аппаратные блокировки запуска. Не запускай двигатель в закрытом гараже; автомобиль должен быть безопасно припаркован.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
@@ -2746,41 +2600,6 @@ private fun StarLineControlScreen(
                 TextButton(onClick = { showTimedStartDialog = false }, enabled = !commandBusy) { Text("Отмена") }
             }
         )
-    }
-}
-
-@Composable
-private fun ReadinessLine(label: String, ready: Boolean?, unknownLabel: String) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Icon(
-            when (ready) {
-                true -> Icons.Outlined.CheckCircle
-                false -> Icons.Outlined.WarningAmber
-                null -> Icons.Outlined.Info
-            },
-            contentDescription = null,
-            tint = when (ready) {
-                true -> MaterialTheme.colorScheme.primary
-                false -> MaterialTheme.colorScheme.error
-                null -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(top = 1.dp).size(15.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        if (ready == null) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
-                Text(unknownLabel, fontSize = 9.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        } else {
-            Text(label, modifier = Modifier.weight(1f), fontSize = 10.sp, lineHeight = 13.sp)
-            Text(
-                if (ready) "Да" else "Нет",
-                fontSize = 9.sp,
-                color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
     }
 }
 

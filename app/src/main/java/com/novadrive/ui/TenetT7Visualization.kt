@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -54,6 +58,7 @@ fun TenetT7Visualization(
     alarmTriggered: Boolean? = null,
     engineRunning: Boolean? = null,
     engineRuntimeEndsAtEpochSeconds: Long? = null,
+    heaterActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val bodyFlags = listOf(driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen, hoodOpen, trunkOpen)
@@ -103,7 +108,7 @@ fun TenetT7Visualization(
     )
     val statusText = when {
         alarm -> "ТРЕВОГА"
-        engineRunning == true -> "ДВИГАТЕЛЬ РАБОТАЕТ"
+        engineRunning == true -> "ДВИГАТЕЛЬ ЗАПУЩЕН"
         bodyOpen -> if (openElements.size == 1) "ОТКРЫТО: ${openElements.first()}" else "КУЗОВ ОТКРЫТ"
         armed == true && engineRunning == false -> "ОХРАНА ВКЛЮЧЕНА · ДВИГАТЕЛЬ ОСТАНОВЛЕН"
         armed == false && engineRunning == false && allClosed -> "ОХРАНА СНЯТА · ДВИГАТЕЛЬ ОСТАНОВЛЕН"
@@ -206,15 +211,28 @@ fun TenetT7Visualization(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-                if (engineRunning == true && remainingSeconds > 0L) {
+                if (engineRunning == true) {
                     val minutes = remainingSeconds / 60L
                     val seconds = remainingSeconds % 60L
-                    Text(
-                        "ОСТАЛОСЬ %02d:%02d".format(minutes, seconds),
-                        color = Color(0xFFBFEAFF),
-                        fontSize = 6.sp,
-                        lineHeight = 8.sp
-                    )
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (heaterActive) Icons.Outlined.Thermostat else Icons.Outlined.PowerSettingsNew,
+                            contentDescription = if (heaterActive) "Подогрев активен" else "Двигатель запущен",
+                            tint = if (heaterActive) Color(0xFFFFA33A) else Color(0xFFBFEAFF),
+                            modifier = Modifier.width(9.dp).height(9.dp)
+                        )
+                        if (remainingSeconds > 0L) {
+                            Text(
+                                "%02d:%02d".format(minutes, seconds),
+                                color = if (heaterActive) Color(0xFFFFB45C) else Color(0xFFBFEAFF),
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp
+                            )
+                        }
+                    }
                 }
             }
         }

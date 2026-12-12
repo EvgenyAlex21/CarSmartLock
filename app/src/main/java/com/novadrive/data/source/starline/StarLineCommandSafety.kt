@@ -1,14 +1,19 @@
 package com.novadrive.data.source.starline
 
-/** Conservative preflight rules. Unknown safety telemetry fails closed; online=null is tolerated only after the caller has forced a fresh API read, because this A97 schema may omit the online field. */
+/**
+ * Local preflight guard. The Open API command payload does not require door/GPS fields;
+ * the A97 firmware remains responsible for its configured neutral/parking interlocks.
+ * NovaDrive blocks only on positively observed unsafe states. Missing optional telemetry
+ * is not treated as proof that the vehicle is unsafe and no longer disables START by itself.
+ */
 object StarLineCommandSafety {
-    fun startBlockReason(state: StarLineState, requireFreshMovement: Boolean = true): String? = when {
+    fun startBlockReason(state: StarLineState): String? = when {
         state.isOnline == false -> "Запуск заблокирован: StarLine сообщил, что блок не в сети."
-        requireFreshMovement && state.isMoving != false -> "Запуск заблокирован: нет подтверждения, что автомобиль стоит."
-        state.anyDoorOpen != false -> "Запуск заблокирован: проверь состояние дверей."
-        state.hoodOpen != false -> "Запуск заблокирован: проверь состояние капота."
-        state.trunkOpen != false -> "Запуск заблокирован: проверь состояние багажника."
-        state.engineRunning != false -> "Запуск заблокирован: двигатель уже работает или его состояние неизвестно."
+        state.isMoving == true -> "Запуск заблокирован: GPS показывает движение автомобиля."
+        state.anyDoorOpen == true -> "Запуск заблокирован: открыта дверь автомобиля."
+        state.hoodOpen == true -> "Запуск заблокирован: открыт капот."
+        state.trunkOpen == true -> "Запуск заблокирован: открыт багажник."
+        state.engineRunning == true -> "Запуск заблокирован: двигатель уже работает."
         state.remoteStartActive == true -> "Запуск заблокирован: дистанционный запуск уже активен."
         else -> null
     }

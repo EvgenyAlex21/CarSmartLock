@@ -60,7 +60,7 @@ class StarLineEngineCommandTest {
     }
 
     @Test
-    fun startingRequiresFreshStationaryAndClosedVehicleState() {
+    fun startingBlocksExplicitlyUnsafeStateButAllowsMissingOptionalTelemetry() {
         val ready = StarLineState(
             isOnline = true,
             isMoving = false,
@@ -71,10 +71,8 @@ class StarLineEngineCommandTest {
             remoteStartActive = false
         )
         assertNull(StarLineCommandSafety.startBlockReason(ready))
-        assertEquals(
-            "Запуск заблокирован: нет подтверждения, что автомобиль стоит.",
-            StarLineCommandSafety.startBlockReason(ready.copy(isMoving = null))
-        )
+        assertNull(StarLineCommandSafety.startBlockReason(ready.copy(isMoving = null)))
+        assertTrue(StarLineCommandSafety.startBlockReason(ready.copy(isMoving = true))!!.contains("движение"))
         assertTrue(StarLineCommandSafety.startBlockReason(ready.copy(hoodOpen = true))!!.contains("капота"))
         // The separate remote-start flag can be omitted by a firmware family;
         // a confirmed stopped engine is sufficient unless the flag is explicitly active.

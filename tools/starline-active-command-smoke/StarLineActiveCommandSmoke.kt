@@ -60,7 +60,7 @@ fun main() {
     check(StarLineCommandSafety.startBlockReason(safe) == null)
     check(StarLineCommandSafety.startBlockReason(safe.copy(isOnline = null)) == null)
     check(StarLineCommandSafety.startBlockReason(safe.copy(isOnline = false)) != null)
-    check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = null)) != null)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = null)) == null)
     check(StarLineCommandSafety.startBlockReason(safe.copy(hoodOpen = true)) != null)
     check(StarLineCommandSafety.startBlockReason(safe.copy(remoteStartActive = null)) == null)
     check(StarLineCommandSafety.startBlockReason(safe.copy(remoteStartActive = true)) != null)
@@ -120,7 +120,7 @@ fun main() {
     check(StarLinePositionFreshness.currentMovement(movingBySpeed, 1_100L) == true)
     val fallbackToFlag = parkedFresh.copy(positionSpeedRaw = null, isMoving = false)
     check(StarLinePositionFreshness.currentMovement(fallbackToFlag, 1_100L) == false)
-    check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = true), requireFreshMovement = false) == null)
+    // A positively observed current movement state remains a hard local safety block.
     check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = true)) != null)
 
     println("STARLINE_ACTIVE_COMMAND_PROTOCOL_AND_SAFETY_OK")

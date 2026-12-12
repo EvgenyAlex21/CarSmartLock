@@ -627,15 +627,20 @@ class StarLineHttpApiClient(
         )
         ensureApiSuccess(response)
         val data = response.optJSONObject("data") ?: response.optJSONObject("result") ?: response
-        // StarLine 3.9.2692's own track models serialize DataNode as
-        // t/y/x/s/i and StopNode as t/y/x/s/i/type/waiting_time.
+        // Some StarLine gateways wrap the endpoint body; validate its `code` too.
+        ensureApiSuccess(data)
+        // `/ways` is not the same coordinate contract as `/data.position`:
+        // its documented way[] -> TRACK -> nodes[] uses x=latitude, y=longitude.
         val normalized = StarLineTrackPayloadMapper.mapDetailed(data)
         val track = StarLineTrack(
             points = normalized.points,
             beginEpochSeconds = beginEpochSeconds,
             endEpochSeconds = endEpochSeconds,
-            distanceKm = firstDouble(data, "distance_km", "mileage_km"),
-            durationSeconds = firstLong(data, "duration_seconds", "duration_sec", "travel_time_seconds"),
+            // Official /ways contract returns mileage in metres and travel_time in seconds.
+            // Legacy aliases are kept as fallbacks for older StarLine 2 responses.
+            distanceKm = firstDouble(data, "distance_km", "mileage_km")
+                ?: firstDouble(data, "mileage")?.div(1_000.0),
+            durationSeconds = firstLong(data, "duration_seconds", "duration_sec", "travel_time_seconds", "travel_time", "moving_time"),
             fetchedAtEpochSeconds = now,
             truncated = normalized.truncated
         )
@@ -1461,48 +1466,13 @@ class StarLineHttpApiClient(
             )
         }
 
-        // The A97 movement flag belongs to the GPS position object, whose timestamp
-        // may be much older than the main state snapshot while the vehicle is parked.
-        // Never use a stale `is_move=true` as a current movement signal: ask the A97
-        // for a fresh position and require the newer timestamp before any engine POST.
-        val needsFreshMovement = when (command) {
-            StarLineCommand.START_ENGINE ->
-                !StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
-                    StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null
-            // When A97 explicitly says remote start is active, it is the strongest
-            // command-specific evidence for STOP. Otherwise keep the fresh-GPS gate.
-            StarLineCommand.STOP_ENGINE ->
-                !StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
-                    StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null
-            else -> false
-        }
-        if (needsFreshMovement) {
-            val positionResult = sendAdvertisedActionLocked(
-                deviceId = deviceId,
-                command = StarLineCommand.UPDATE_POSITION,
-                nowMillis = nowMillis,
-                confirmationAttemptsOverride = COMMAND_CONFIRMATION_ATTEMPTS
-            )
-            val refreshed = positionResult.observedState
-            if (!positionResult.accepted || !positionResult.confirmed || refreshed == null ||
-                !StarLinePositionFreshness.isFresh(refreshed, Instant.now().epochSecond) ||
-                StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond) == null
-            ) {
-                return StarLineCommandResult(
-                    accepted = false,
-                    message = "Команда двигателя не отправлена: A97 пока не вернул свежую GPS-точку со статусом движения. Запрос координат: ${positionResult.message}",
-                    observedState = refreshed ?: before,
-                    requestMayHaveReachedServer = positionResult.requestMayHaveReachedServer
-                )
-            }
-            before = refreshed.copy(
-                isMoving = StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond)
-            )
-        } else {
-            before = before.copy(
-                isMoving = StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond)
-            )
-        }
+        // Optional GPS telemetry is useful for a warning, but it is not an Open API
+        // request prerequisite. Do not send an extra update_position command or block
+        // START merely because the selected device omits/stales its movement fields.
+        // A positively observed moving state is still blocked by startBlockReason below.
+        before = before.copy(
+            isMoving = StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond)
+        )
 
         // The unresolved marker survives process death. A lost HTTP response must
         // not let a second tap send the same engine operation blindly.
