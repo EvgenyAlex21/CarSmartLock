@@ -1,0 +1,88 @@
+import com.novadrive.data.source.starline.StarLinePayloadMapper
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Synthetic test-only fixture. All values and coordinates are invented. */
+fun main() {
+    val state = JSONObject(mapOf(
+        "arm" to true, "alarm" to false, "run" to false, "ign" to false,
+        "r_start" to true, "r_start_timer" to 17, "arm_auth_wait" to false,
+        "arm_moving_pb" to false, "hijack" to false, "door" to true, "driver_door" to true,
+        "front_pass_door" to false, "rear_left_door" to false, "rear_right_door" to false,
+        "hood" to false, "trunk" to false, "hbrake" to true, "pbrake" to false,
+        "shock_bpass" to false, "tilt_bpass" to true, "add_sens_bpass" to false,
+        "motohrs" to 44.5, "valet" to false, "hfree" to true, "webasto" to false,
+        "dvr" to true, "dvr_timer" to 120, "webasto_timer" to JSONObject.NULL,
+        "parking_pay_timer" to JSONObject.NULL, "parking_pay_auto_extend" to false,
+        "parking_pay_auto_stop" to true, "parking_pay_city" to false, "parking_pay_ind" to true,
+        "general_out_1" to true, "general_out_2" to JSONObject.NULL,
+        "general_out_3" to 0, "general_out_4" to "off", "ts" to 1796848790L
+    ))
+    val common = JSONObject(mapOf(
+        "ts" to 1796848790L, "etemp" to 6.5, "ctemp" to 19.2, "battery" to 12.4,
+        "gps_lvl" to 3, "gsm_lvl" to 17, "battery_type" to "volt",
+        "heater_air_temp" to JSONObject.NULL, "heater_liquid_temp" to JSONObject.NULL,
+        "mayak_temp" to JSONObject.NULL, "motohours_reset_ts" to JSONObject.NULL
+    ))
+    val position = JSONObject(mapOf(
+        "ts" to 1796848700L, "x" to -73.9857, "y" to 40.7484,
+        "dir" to 90, "is_move" to false, "rpm" to 0, "s" to 0, "r" to 1.2,
+        "sat_qty" to 7
+    ))
+    val obd = JSONObject(mapOf(
+        "ts" to 1796848790L, "mileage" to 12345, "mileage_ts" to 1796830165L,
+        "fuel_percent" to 61, "fuel_converted" to 37, "fuel_litres" to JSONObject.NULL,
+        "dist_to_empty" to 318, "fuel_ts" to 1796848790L, "fuel_reserve_ts" to 1796830049L
+    ))
+    val alarm = JSONObject(mapOf(
+        "add_h" to false, "add_l" to true, "door" to true, "hbrake" to true,
+        "hijack" to false, "hood" to false, "ign" to false, "move" to false,
+        "pbrake" to false, "shock_h" to false, "shock_l" to true,
+        "tilt" to false, "trunk" to false, "ts" to 1796848000L
+    ))
+    val remoteStart = JSONObject(mapOf(
+        "battery" to JSONObject(mapOf("has" to true)),
+        "cron" to JSONObject(mapOf("has" to true)),
+        "period" to JSONObject(mapOf("has" to false)),
+        "temp" to JSONObject(mapOf("has" to true)),
+        "wakeup_ts" to 1796850000L
+    ))
+    val root = JSONObject(mapOf("data" to JSONObject(mapOf(
+        "status" to 3, "alias" to "Synthetic A97", "category" to "alarm", "type" to 7,
+        "typename" to "StarLine A97", "firmware_version" to "synthetic-test", "battery_type" to "volt",
+        "slm_mode" to false, "activity_ts" to 1796848700L,
+        "state" to state, "common" to common, "position" to position,
+        "obd" to obd, "alarm_state" to alarm, "r_start" to remoteStart,
+        "functions" to JSONArray((0 until 29).map { JSONObject(mapOf("value" to "fn_$it")) }),
+        "comfort_options" to JSONArray(emptyList()), "reed_list" to JSONArray(emptyList()),
+        "balance" to JSONArray(listOf(JSONObject(mapOf(
+            "key" to "slot-1", "value" to 75.5, "currency" to "TEST", "country" to "XX", "operator" to "synthetic",
+            "state" to 1, "slot" to 1, "mcc" to 999, "extra_low_balance" to false,
+            "has_tariff_offer" to true, "ts" to 1796848700L, "option_expires_ts" to JSONObject.NULL
+        )))),
+        "electric_status" to JSONObject(mapOf("battery_percents" to JSONObject.NULL, "battery_wt" to JSONObject.NULL, "charging" to JSONObject.NULL)),
+        "sys_extra_state" to JSONObject(mapOf("tag_low_voltage" to false))
+    ))))
+
+    val mapped = StarLinePayloadMapper.map(root)
+    check(mapped.dataStatusCode == 3)
+    check(mapped.isOnline == null) // status code is intentionally not guessed as online/offline
+    check(mapped.isArmed == true && mapped.alarmTriggered == false)
+    check(mapped.remoteStartActive == true && mapped.remoteStartTimerRaw == 17)
+    check(mapped.hijackMode == false)
+    check(mapped.engineTemperatureCelsius == 6.5 && mapped.cabinTemperatureCelsius == 19.2)
+    check(mapped.batteryVoltage == 12.4)
+    check(mapped.latitude == 40.7484 && mapped.longitude == -73.9857)
+    check(mapped.anyDoorOpen == true && mapped.driverDoorOpen == true)
+    check(mapped.hbrakeFlag == true && mapped.pbrakeFlag == false)
+    check(mapped.alarmFlags?.additionalLow == true && mapped.alarmFlags?.shockLow == true)
+    check(mapped.fuelPercent == 61.0 && mapped.rangeKm == 318.0)
+    check(mapped.fuelConvertedRaw == 37.0 && mapped.fuelLitres == null)
+    check(mapped.mileageKm == 12345.0 && mapped.motorHours == 44.5)
+    check(mapped.supportedFunctions.size == 29)
+    check(mapped.remoteStartCapabilities?.battery == true && mapped.remoteStartCapabilities?.temperature == true)
+    check(mapped.systemExtraState?.lowVoltageWarning == false)
+    check(mapped.simBalance?.mcc == 999 && mapped.simBalance?.hasTariffOffer == true)
+    check(mapped.dvrTimerRaw == 120 && mapped.webastoTimerRaw == null)
+    println("STARLINE_A97_SYNTHETIC_MAPPER_SMOKE_OK")
+}

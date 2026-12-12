@@ -11,12 +11,7 @@ import com.novadrive.data.source.ConnectorNotReadyException
 import com.novadrive.data.source.VehicleConnector
 import java.time.Instant
 
-/**
- * Boundary for the personal StarLine Open API integration.
- * Read operations use published Open API examples; capability discovery is
- * marked provisional until cross-checked against the current developer portal.
- * No consumer-app-only endpoints are used here.
- */
+/** Boundary for the personal StarLine Open API integration. */
 interface StarLineOpenApiClient {
     suspend fun authenticate(appId: String, appSecret: String, login: String, password: String)
     suspend fun restoreSession(): Boolean
@@ -31,41 +26,173 @@ interface StarLineOpenApiClient {
 data class StarLineDevice(
     val id: String,
     val name: String,
+    /** The API's numeric status is preserved as a code; it is not guessed to mean online/offline. */
+    val statusCode: Int? = null,
+    val activityAtEpochSeconds: Long? = null,
     val isOnline: Boolean? = null,
     val model: String? = null,
+    val firmwareVersion: String? = null,
     val serialNumber: String? = null
 )
 
-/** Normalized StarLine data. Only fields actually returned by the API mapper are populated. */
-data class StarLineControl(
-    val key: String,
-    val title: String
+data class StarLineControl(val key: String, val title: String)
+
+data class StarLineAlarmFlags(
+    val additionalHigh: Boolean? = null,
+    val additionalLow: Boolean? = null,
+    val door: Boolean? = null,
+    val hbrakeFlag: Boolean? = null,
+    val hijack: Boolean? = null,
+    val hood: Boolean? = null,
+    val ignition: Boolean? = null,
+    val moving: Boolean? = null,
+    val pbrakeFlag: Boolean? = null,
+    val shockHigh: Boolean? = null,
+    val shockLow: Boolean? = null,
+    val tilt: Boolean? = null,
+    val trunk: Boolean? = null,
+    val updatedAtEpochSeconds: Long? = null
 )
 
+data class StarLineSimBalance(
+    val value: Double? = null,
+    val currency: String? = null,
+    val country: String? = null,
+    val operator: String? = null,
+    val state: String? = null,
+    val slot: Int? = null,
+    val mcc: Int? = null,
+    val extraLowBalance: Boolean? = null,
+    val hasTariffOffer: Boolean? = null,
+    val updatedAtEpochSeconds: Long? = null,
+    val optionExpiresAtEpochSeconds: Long? = null
+)
+
+data class StarLineElectricStatus(
+    val batteryPercent: Double? = null,
+    val batteryWtRaw: Double? = null,
+    val isCharging: Boolean? = null
+)
+
+data class StarLineSystemExtraState(
+    val lowVoltageWarning: Boolean? = null
+)
+
+data class StarLineRemoteStartCapabilities(
+    val battery: Boolean? = null,
+    val schedule: Boolean? = null,
+    val period: Boolean? = null,
+    val temperature: Boolean? = null
+)
+
+/**
+ * Normalized A97 response. Fields are nullable when the device/API does not
+ * provide them. Raw identifiers, phone numbers, coordinates and credentials
+ * are never included in diagnostic summaries.
+ */
 data class StarLineState(
     val isOnline: Boolean? = null,
+    val deviceAlias: String? = null,
+    val deviceTypeName: String? = null,
+    val deviceType: Int? = null,
+    val firmwareVersion: String? = null,
+    val category: String? = null,
+    val batteryType: String? = null,
+    val slmMode: Boolean? = null,
+    val registrationDateEpochSeconds: Long? = null,
+    val activityAtEpochSeconds: Long? = null,
+    val commonUpdatedAtEpochSeconds: Long? = null,
+    val stateUpdatedAtEpochSeconds: Long? = null,
+    val positionUpdatedAtEpochSeconds: Long? = null,
+    val obdUpdatedAtEpochSeconds: Long? = null,
+    val fuelUpdatedAtEpochSeconds: Long? = null,
+    val fuelReserveAtEpochSeconds: Long? = null,
+    val mileageUpdatedAtEpochSeconds: Long? = null,
+    val commonRegistrationDateEpochSeconds: Long? = null,
+    val dataStatusCode: Int? = null,
     val isArmed: Boolean? = null,
+    val armAuthWait: Boolean? = null,
+    val armMovingPb: Boolean? = null,
+    val hijackMode: Boolean? = null,
     val alarmTriggered: Boolean? = null,
     val engineRunning: Boolean? = null,
     val ignitionOn: Boolean? = null,
     val remoteStartActive: Boolean? = null,
+    val remoteStartTimerRaw: Int? = null,
+    val remoteStartWakeupAtEpochSeconds: Long? = null,
+    val remoteStartCapabilities: StarLineRemoteStartCapabilities? = null,
     val anyDoorOpen: Boolean? = null,
+    val driverDoorOpen: Boolean? = null,
+    val frontPassengerDoorOpen: Boolean? = null,
+    val rearLeftDoorOpen: Boolean? = null,
+    val rearRightDoorOpen: Boolean? = null,
     val hoodOpen: Boolean? = null,
     val trunkOpen: Boolean? = null,
-    val handbrakeOn: Boolean? = null,
-    val brakePedalPressed: Boolean? = null,
+    val hbrakeFlag: Boolean? = null,
+    val pbrakeFlag: Boolean? = null,
     val shockSensorBypassed: Boolean? = null,
     val tiltSensorBypassed: Boolean? = null,
+    val valetMode: Boolean? = null,
+    val handsFreeMode: Boolean? = null,
+    val webastoActive: Boolean? = null,
+    val dvrActive: Boolean? = null,
+    val dvrTimerRaw: Int? = null,
+    val additionalSensorBypassed: Boolean? = null,
+    val highLockMode: Boolean? = null,
+    val neutralGear: Boolean? = null,
+    val outputActive: Boolean? = null,
+    val relayActive: Boolean? = null,
+    val smartComfortActive: Boolean? = null,
+    val stayHomeMode: Boolean? = null,
+    val superuserMode: Boolean? = null,
+    val parkingPayAutoExtend: Boolean? = null,
+    val parkingPayAutoStop: Boolean? = null,
+    val parkingPayCity: Boolean? = null,
+    val parkingPayIndicator: Boolean? = null,
+    val parkingPayTimerRaw: Int? = null,
+    val webastoTimerRaw: Int? = null,
+    val motorHours: Double? = null,
+    val generalOutput1: String? = null,
+    val generalOutput2: String? = null,
+    val generalOutput3: String? = null,
+    val generalOutput4: String? = null,
+    val alarmFlags: StarLineAlarmFlags? = null,
+    val electricStatus: StarLineElectricStatus? = null,
+    val systemExtraState: StarLineSystemExtraState? = null,
     val engineTemperatureCelsius: Double? = null,
     val cabinTemperatureCelsius: Double? = null,
+    /** Raw values from optional heater telemetry; units are not inferred from the outline. */
+    val heaterAirTemperatureRaw: Double? = null,
+    val heaterLiquidTemperatureRaw: Double? = null,
+    val mayakTemperatureRaw: Double? = null,
+    val motorHoursResetAtEpochSeconds: Long? = null,
     val batteryVoltage: Double? = null,
+    val gpsSignalLevel: Int? = null,
     val gpsSatellites: Int? = null,
     val gsmSignalLevel: Int? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val updatedAtEpochSeconds: Long? = null,
+    val isMoving: Boolean? = null,
+    val directionDegrees: Double? = null,
+    val engineRpm: Int? = null,
+    /** Raw `position.s`; the unit is not described in the supplied schema. */
+    val positionSpeedRaw: Double? = null,
+    /** Raw `position.r`; retained without assigning an undocumented meaning. */
+    val positionRRaw: Double? = null,
     val mileageKm: Double? = null,
-    val fuelPercent: Double? = null
+    val fuelPercent: Double? = null,
+    /** Raw `obd.fuel_converted`; not treated as litres without a unit contract. */
+    val fuelConvertedRaw: Double? = null,
+    val rangeKm: Double? = null,
+    /** Only populated from the explicitly named fuel_litres field; fuel_converted is not guessed. */
+    val fuelLitres: Double? = null,
+    val simBalance: StarLineSimBalance? = null,
+    val supportedFunctions: List<String> = emptyList(),
+    val comfortOptions: List<String> = emptyList(),
+    val reedSensorCount: Int = 0,
+    val updatedAtEpochSeconds: Long? = null,
+    /** True when a recent server response was reused to respect StarLine API quotas. */
+    val isCachedResponse: Boolean = false
 )
 
 enum class StarLineCommand {
@@ -82,10 +209,7 @@ data class StarLineCommandResult(
     val message: String? = null
 )
 
-/**
- * Adapter for one selected StarLine device. The connector is optional: TENET
- * continues to work when no StarLine hardware/account is configured.
- */
+/** Optional connector; TENET keeps working when StarLine is not configured. */
 class StarLineConnector(
     private val client: StarLineOpenApiClient? = null,
     private val deviceId: String? = null
@@ -97,37 +221,13 @@ class StarLineConnector(
 
     override val connectionInfo: ConnectionInfo
         get() = when {
-            !isReady -> ConnectionInfo(
-                source = source,
-                status = ConnectionStatus.NOT_CONFIGURED,
-                displayName = "StarLine",
-                detail = "Подключение необязательное · устройство ещё не выбрано"
-            )
-            lastError != null -> ConnectionInfo(
-                source = source,
-                status = ConnectionStatus.ERROR,
-                displayName = "StarLine",
-                detail = "Ошибка получения данных",
-                lastUpdated = lastSuccessfulAt,
-                lastError = lastError
-            )
-            lastSuccessfulAt != null -> ConnectionInfo(
-                source = source,
-                status = ConnectionStatus.CONNECTED,
-                displayName = "StarLine",
-                detail = "Устройство отвечает",
-                lastUpdated = lastSuccessfulAt
-            )
-            else -> ConnectionInfo(
-                source = source,
-                status = ConnectionStatus.CONFIGURED,
-                displayName = "StarLine",
-                detail = "Настроено · ожидается первая проверка"
-            )
+            !isReady -> ConnectionInfo(source, ConnectionStatus.NOT_CONFIGURED, "StarLine", "Подключение необязательное · устройство ещё не выбрано")
+            lastError != null -> ConnectionInfo(source, ConnectionStatus.ERROR, "StarLine", "Ошибка получения данных", lastSuccessfulAt, lastError)
+            lastSuccessfulAt != null -> ConnectionInfo(source, ConnectionStatus.CONNECTED, "StarLine", "Данные устройства получены", lastSuccessfulAt)
+            else -> ConnectionInfo(source, ConnectionStatus.CONFIGURED, "StarLine", "Настроено · ожидается первая проверка")
         }
 
-    override val isReady: Boolean
-        get() = client != null && !deviceId.isNullOrBlank()
+    override val isReady: Boolean get() = client != null && !deviceId.isNullOrBlank()
 
     suspend fun discoverDevices(): List<StarLineDevice> {
         val api = client ?: throw ConnectorNotReadyException("StarLine Open API не настроен.")
@@ -146,24 +246,31 @@ class StarLineConnector(
             VehicleSnapshot(
                 isOnline = sourced(state.isOnline),
                 engineRunning = sourced(state.engineRunning),
+                speedKph = null,
                 mileageKm = sourced(state.mileageKm),
                 fuelPercent = sourced(state.fuelPercent),
-                ignitionOn = sourced(state.ignitionOn),
-                remoteStartActive = sourced(state.remoteStartActive),
+                fuelLitres = sourced(state.fuelLitres),
+                rangeKm = sourced(state.rangeKm),
                 cabinTemperatureCelsius = sourced(state.cabinTemperatureCelsius),
                 engineTemperatureCelsius = sourced(state.engineTemperatureCelsius),
+                engineRpm = sourced(state.engineRpm),
+                motorHours = sourced(state.motorHours),
                 batteryVoltage = sourced(state.batteryVoltage),
                 latitude = sourced(state.latitude),
                 longitude = sourced(state.longitude),
                 securityArmed = sourced(state.isArmed),
                 alarmTriggered = sourced(state.alarmTriggered),
+                hijackMode = sourced(state.hijackMode),
+                ignitionOn = sourced(state.ignitionOn),
+                remoteStartActive = sourced(state.remoteStartActive),
                 anyDoorOpen = sourced(state.anyDoorOpen),
                 hoodOpen = sourced(state.hoodOpen),
                 trunkOpen = sourced(state.trunkOpen),
-                handbrakeOn = sourced(state.handbrakeOn),
-                brakePedalPressed = sourced(state.brakePedalPressed),
+                hbrakeFlag = sourced(state.hbrakeFlag),
+                pbrakeFlag = sourced(state.pbrakeFlag),
                 shockSensorBypassed = sourced(state.shockSensorBypassed),
                 tiltSensorBypassed = sourced(state.tiltSensorBypassed),
+                gpsSignalLevel = sourced(state.gpsSignalLevel),
                 gpsSatellites = sourced(state.gpsSatellites),
                 gsmSignalLevel = sourced(state.gsmSignalLevel),
                 updatedAt = observedAt
@@ -187,16 +294,10 @@ class StarLineConnector(
         }
         return try {
             val result = api.sendCommand(id, mapped)
-            if (result.accepted) {
-                CommandExecution.Accepted(source, result.commandId, result.message ?: "StarLine принял команду")
-            } else {
-                CommandExecution.Rejected(result.message ?: "StarLine отклонил команду", source)
-            }
+            if (result.accepted) CommandExecution.Accepted(source, result.commandId, result.message ?: "StarLine принял команду")
+            else CommandExecution.Rejected(result.message ?: "StarLine отклонил команду", source)
         } catch (error: Exception) {
-            CommandExecution.Rejected(
-                reason = error.message?.take(240) ?: "Ошибка отправки команды StarLine",
-                source = source
-            )
+            CommandExecution.Rejected(error.message?.take(240) ?: "Ошибка отправки команды StarLine", source)
         }
     }
 }

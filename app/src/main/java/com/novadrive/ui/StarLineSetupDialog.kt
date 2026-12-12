@@ -47,15 +47,12 @@ import com.novadrive.data.source.starline.StarLineDevice
 import com.novadrive.data.source.starline.StarLineHttpApiClient
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineControl
-import com.novadrive.security.AndroidSecretVault
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StarLineSetupDialog(onDismiss: () -> Unit, onConnected: (StarLineDevice, StarLineState) -> Unit, onDisconnected: () -> Unit) {
+fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onConnected: (StarLineDevice, StarLineState) -> Unit, onDisconnected: () -> Unit) {
     val context = LocalContext.current.applicationContext
-    val vault = remember { AndroidSecretVault(context) }
-    val api = remember { StarLineHttpApiClient(vault) }
     val scope = rememberCoroutineScope()
 
     var appId by remember(api) { mutableStateOf(api.savedAppId().orEmpty()) }
@@ -236,11 +233,17 @@ fun StarLineSetupDialog(onDismiss: () -> Unit, onConnected: (StarLineDevice, Sta
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(device.name, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        "${device.model ?: "StarLine"} · ${when (device.isOnline) { true -> "онлайн"; false -> "нет связи"; null -> "состояние связи неизвестно" }}",
+                                        buildString {
+                                            append(device.model ?: "StarLine")
+                                            device.statusCode?.let { append(" · код состояния $it") }
+                                            if (device.statusCode == null && device.isOnline == null) append(" · статус не передан API")
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Text("ID: ${device.id}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    device.activityAtEpochSeconds?.let { timestamp ->
+                                        Text("Активность: ${formatTimestamp(timestamp)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                                 if (selectedDeviceId == device.id) {
                                     androidx.compose.material3.Icon(Icons.Outlined.CheckCircle, contentDescription = "Выбрано", tint = MaterialTheme.colorScheme.primary)
@@ -256,14 +259,120 @@ fun StarLineSetupDialog(onDismiss: () -> Unit, onConnected: (StarLineDevice, Sta
                     Text("Состояние выбранного устройства", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            StateLine("Связь", state.isOnline?.let { if (it) "Онлайн" else "Нет связи" })
+                            StateLine("Ответ Open API", "Получен")
+                            StateLine("Связь с устройством", state.isOnline?.let { if (it) "На связи" else "Нет связи" } ?: "Отдельный флаг не передан API")
+                            StateLine("Последнее обновление", state.updatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Последняя активность", state.activityAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Дата регистрации устройства", state.registrationDateEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Дата регистрации common", state.commonRegistrationDateEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Обновление состояния", state.stateUpdatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Обновление координат", state.positionUpdatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Обновление OBD", state.obdUpdatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Код состояния API", state.dataStatusCode?.toString())
+                            StateLine("Категория", state.category)
+                            StateLine("Режим SLM", state.slmMode?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Тип батареи", state.batteryType)
                             StateLine("Охрана", state.isArmed?.let { if (it) "Включена" else "Выключена" })
+                            StateLine("Тревога", state.alarmTriggered?.let { if (it) "Активна" else "Нет активной тревоги" })
                             StateLine("Двигатель", state.engineRunning?.let { if (it) "Работает" else "Не работает" })
+                            StateLine("Зажигание", state.ignitionOn?.let { if (it) "Включено" else "Выключено" })
+                            StateLine("Автозапуск", state.remoteStartActive?.let { if (it) "Активен" else "Не активен" })
+                            StateLine("Таймер автозапуска · raw", state.remoteStartTimerRaw?.toString())
+                            StateLine("Плановое пробуждение автозапуска", state.remoteStartWakeupAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Возможности автозапуска", state.remoteStartCapabilities?.let { caps ->
+                                listOfNotNull(
+                                    caps.battery?.let { "battery=$it" },
+                                    caps.schedule?.let { "cron=$it" },
+                                    caps.period?.let { "period=$it" },
+                                    caps.temperature?.let { "temp=$it" }
+                                ).joinToString(" · ")
+                            })
+                            StateLine("Ожидание авторизации охраны", state.armAuthWait?.let { if (it) "Ожидает" else "Нет" })
+                            StateLine("Постановка при движении", state.armMovingPb?.let { if (it) "Активна" else "Нет" })
                             StateLine("Температура двигателя", state.engineTemperatureCelsius?.let { "%.1f °C".format(it) })
                             StateLine("Температура салона", state.cabinTemperatureCelsius?.let { "%.1f °C".format(it) })
+                            StateLine("Температура воздуха отопителя · raw", state.heaterAirTemperatureRaw?.toString())
+                            StateLine("Температура жидкости отопителя · raw", state.heaterLiquidTemperatureRaw?.toString())
+                            StateLine("Температура маяка · raw", state.mayakTemperatureRaw?.toString())
+                            StateLine("Сброс моточасов", state.motorHoursResetAtEpochSeconds?.let(::formatTimestamp))
                             StateLine("Напряжение АКБ", state.batteryVoltage?.let { "%.2f В".format(it) })
-                            StateLine("GPS", if (state.latitude != null && state.longitude != null) "%.5f, %.5f".format(state.latitude, state.longitude) else null)
-                            Text("Команды управления пока отключены до проверки контрактов и безопасного тестирования A97.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            StateLine("Процент батареи", state.electricStatus?.batteryPercent?.let { "%.0f%%".format(it) })
+                            StateLine("Зарядка", state.electricStatus?.isCharging?.let { if (it) "Идёт" else "Не идёт" })
+                            StateLine("Предупреждение о низком напряжении", state.systemExtraState?.lowVoltageWarning?.let { if (it) "Есть" else "Нет" })
+                            StateLine("GSM · уровень", state.gsmSignalLevel?.toString())
+                            StateLine("GPS · уровень", state.gpsSignalLevel?.toString())
+                            StateLine("Спутники GPS", state.gpsSatellites?.toString())
+                            StateLine("Пробег OBD", state.mileageKm?.let { "%.0f км".format(it) })
+                            StateLine("Моточасы", state.motorHours?.let { "%.1f ч".format(it) })
+                            StateLine("Обороты двигателя", state.engineRpm?.let { "$it об/мин" })
+                            StateLine("Топливо", state.fuelPercent?.let { "%.0f%%".format(it) })
+                            StateLine("Запас хода", state.rangeKm?.let { "%.0f км".format(it) })
+                            StateLine("Последнее обновление топлива", state.fuelUpdatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Последнее обновление пробега", state.mileageUpdatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Таймер автозапуска · raw", state.remoteStartTimerRaw?.toString())
+                            StateLine("Таймер Webasto · raw", state.webastoTimerRaw?.toString())
+                            StateLine("Таймер видеорегистратора · raw", state.dvrTimerRaw?.toString())
+                            StateLine("Таймер парковки · raw", state.parkingPayTimerRaw?.toString())
+                            StateLine("position.s · raw", state.positionSpeedRaw?.toString())
+                            StateLine("position.r · raw", state.positionRRaw?.toString())
+                            StateLine("fuel_converted · raw", state.fuelConvertedRaw?.toString())
+                            StateLine("battery_wt · raw", state.electricStatus?.batteryWtRaw?.toString())
+                            StateLine("Явное значение топлива, литры", state.fuelLitres?.let { "%.1f л".format(it) })
+                            StateLine("Баланс SIM", state.simBalance?.let { balance -> balance.value?.let { "%.2f ${balance.currency.orEmpty()}" } })
+                            StateLine("Оператор SIM", state.simBalance?.operator)
+                            StateLine("Страна SIM", state.simBalance?.country)
+                            StateLine("Низкий баланс SIM", state.simBalance?.extraLowBalance?.let { if (it) "Да" else "Нет" })
+                            StateLine("SIM тарифное предложение", state.simBalance?.hasTariffOffer?.let { if (it) "Есть" else "Нет" })
+                            StateLine("SIM slot", state.simBalance?.slot?.toString())
+                            StateLine("SIM MCC", state.simBalance?.mcc?.toString())
+                            StateLine("Срок тарифа SIM", state.simBalance?.optionExpiresAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Прошивка", state.firmwareVersion)
+                            StateLine("Модель", state.deviceTypeName)
+                            StateLine("GPS", if (state.latitude != null && state.longitude != null) "Координаты получены" else null)
+                            StateLine("Датчик добавочного типа отключён", state.additionalSensorBypassed?.let { if (it) "Да" else "Нет" })
+                            StateLine("Свободные руки", state.handsFreeMode?.let { if (it) "Включены" else "Выключены" })
+                            StateLine("Сервисный режим Valet", state.valetMode?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Webasto", state.webastoActive?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Видеорегистратор", state.dvrActive?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Smart Comfort", state.smartComfortActive?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Антиограбление / hijack", state.hijackMode?.let { if (it) "Включено" else "Выключено" })
+                            StateLine("High lock · hlock", state.highLockMode?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Neutral", state.neutralGear?.let { if (it) "Да" else "Нет" })
+                            StateLine("Общий выход", state.outputActive?.let { if (it) "Активен" else "Не активен" })
+                            StateLine("Реле", state.relayActive?.let { if (it) "Активно" else "Не активно" })
+                            StateLine("Stay home", state.stayHomeMode?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Superuser", state.superuserMode?.let { if (it) "Включён" else "Выключен" })
+                            StateLine("Парковка · auto extend", state.parkingPayAutoExtend?.toString())
+                            StateLine("Парковка · auto stop", state.parkingPayAutoStop?.toString())
+                            StateLine("Парковка · city", state.parkingPayCity?.toString())
+                            StateLine("Парковка · indicator", state.parkingPayIndicator?.toString())
+                            StateLine("Выход 1", state.generalOutput1)
+                            StateLine("Выход 2", state.generalOutput2)
+                            StateLine("Выход 3", state.generalOutput3)
+                            StateLine("Выход 4", state.generalOutput4)
+                            state.alarmFlags?.let { flags ->
+                                Text("Флаги датчиков", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                                listOf(
+                                    "Двери" to flags.door,
+                                    "Капот" to flags.hood,
+                                    "Багажник" to flags.trunk,
+                                    "Удар · высокий уровень" to flags.shockHigh,
+                                    "Удар · низкий уровень" to flags.shockLow,
+                                    "Наклон" to flags.tilt,
+                                    "Попытка угона" to flags.hijack,
+                                    "H-brake flag" to flags.hbrakeFlag,
+                                    "P-brake flag" to flags.pbrakeFlag,
+                                    "Дополнительный вход · высокий" to flags.additionalHigh,
+                                    "Дополнительный вход · низкий" to flags.additionalLow,
+                                    "Движение" to flags.moving
+                                ).forEach { (label, active) -> StateLine(label, active?.let { if (it) "Сработал" else "Нет" }) }
+                            }
+                            Text(
+                                if (state.isCachedResponse) "Показаны последние данные из локального кэша. Запрос состояния выполняется не чаще одного раза в 3 минуты для соблюдения лимитов StarLine."
+                                else "Состояние получено через Open API. Для команды используем отдельную проверку поддержки и подтверждение выполнения.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     OutlinedButton(
@@ -377,6 +486,13 @@ fun StarLineSetupDialog(onDismiss: () -> Unit, onConnected: (StarLineDevice, Sta
         }
     )
 }
+
+
+private fun formatTimestamp(epochSeconds: Long): String = runCatching {
+    DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.ofEpochSecond(epochSeconds))
+}.getOrDefault("Время неизвестно")
 
 @Composable
 private fun StateLine(label: String, value: String?) {

@@ -3,6 +3,8 @@ package com.novadrive.data.source.starline
 import com.novadrive.security.AndroidSecretVault
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -39,6 +41,11 @@ class StarLineHttpApiClient(
         .callTimeout(30, TimeUnit.SECONDS)
         .build()
 ) : StarLineOpenApiClient {
+
+    private val stateRequestMutex = Mutex()
+    @Volatile private var cachedStateDeviceId: String? = null
+    @Volatile private var cachedState: StarLineState? = null
+    @Volatile private var cachedStateFetchedAtEpochSeconds: Long = 0L
 
     override suspend fun authenticate(
         appId: String,
@@ -121,9 +128,14 @@ class StarLineHttpApiClient(
             StarLineDevice(
                 id = id,
                 name = name,
+                // `status` is preserved as an opaque code. It is not mapped to
+                // online/offline because firmware families use different codes.
+                statusCode = firstInt(item, "status"),
+                activityAtEpochSeconds = firstLong(item, "activity_ts", "ts_activity"),
                 isOnline = firstBoolean(item, "online", "is_online", "connected"),
-                model = firstString(item, "model", "type", "device_type"),
-                serialNumber = firstString(item, "serial", "serial_number", "imei")
+                model = firstString(item, "typename", "model", "type", "device_type"),
+                firmwareVersion = firstString(item, "firmware_version", "fw_version"),
+                serialNumber = null
             )
         }.distinctBy { it.id }
     }
@@ -152,50 +164,25 @@ class StarLineHttpApiClient(
 
     override suspend fun loadState(deviceId: String): StarLineState = withContext(Dispatchers.IO) {
         require(deviceId.isNotBlank()) { "Не выбран StarLine." }
-        ensureSession()
-        val root = authenticatedGet("/json/v3/device/${pathSegment(deviceId)}/data")
-        ensureApiSuccess(root)
-        lastSanitizedSchema = buildSanitizedSchema(root)
-        val payload = root.optJSONObject("data") ?: root
-        val state = payload.optJSONObject("state") ?: payload
-        val common = payload.optJSONObject("common") ?: payload
-        val position = payload.optJSONObject("position") ?: payload.optJSONObject("gps")
+        stateRequestMutex.withLock {
+            val now = Instant.now().epochSecond
+            val cached = cachedState
+            if (cached != null && cachedStateDeviceId == deviceId &&
+                now - cachedStateFetchedAtEpochSeconds < MIN_STATE_REFRESH_INTERVAL_SECONDS
+            ) {
+                return@withLock cached.copy(isCachedResponse = true)
+            }
 
-        val timestamp = firstLong(payload, "timestamp", "time", "updated_at", "updatedAt")
-            ?: firstLong(common, "timestamp", "time", "updated_at")
-            ?: firstLong(root, "timestamp", "time")
-
-        // StarLine's v3 position object uses x=longitude and y=latitude.
-        // This coordinate order is documented in StarLine support discussion.
-        val longitude = position?.let { firstDouble(it, "x", "lon", "longitude") }
-        val latitude = position?.let { firstDouble(it, "y", "lat", "latitude") }
-
-        StarLineState(
-            isOnline = firstBoolean(state, "online", "is_online")
-                ?: firstBoolean(payload, "online", "is_online"),
-            isArmed = firstBoolean(state, "arm", "armed", "is_armed"),
-            alarmTriggered = firstBoolean(state, "alarm", "alert", "alarm_triggered"),
-            engineRunning = firstBoolean(state, "run", "engine_running"),
-            ignitionOn = firstBoolean(state, "ign", "ignition"),
-            remoteStartActive = firstBoolean(state, "r_start", "remote_start"),
-            anyDoorOpen = firstBoolean(state, "door", "doors_open"),
-            hoodOpen = firstBoolean(state, "hood", "hood_open"),
-            trunkOpen = firstBoolean(state, "trunk", "trunk_open"),
-            handbrakeOn = firstBoolean(state, "handbrake", "hand_brake"),
-            brakePedalPressed = firstBoolean(state, "brake", "brake_pedal"),
-            shockSensorBypassed = firstBoolean(state, "shock_bypass", "shock_sensor_bypassed"),
-            tiltSensorBypassed = firstBoolean(state, "tilt_bypass", "tilt_sensor_bypassed"),
-            engineTemperatureCelsius = firstDouble(common, "etemp", "engine_temperature"),
-            cabinTemperatureCelsius = firstDouble(common, "ctemp", "cabin_temperature"),
-            batteryVoltage = firstDouble(common, "battery", "voltage", "bat_voltage"),
-            gpsSatellites = firstInt(common, "sat", "satellites", "gps_satellites"),
-            gsmSignalLevel = firstInt(common, "gsm", "gsm_level", "signal"),
-            latitude = latitude,
-            longitude = longitude,
-            updatedAtEpochSeconds = timestamp,
-            mileageKm = firstDouble(common, "mileage", "mileage_km") ?: firstDouble(state, "mileage"),
-            fuelPercent = firstDouble(common, "fuel", "fuel_level", "fuel_percent")
-        )
+            ensureSession()
+            val root = authenticatedGet("/json/v3/device/${pathSegment(deviceId)}/data")
+            ensureApiSuccess(root)
+            lastSanitizedSchema = buildSanitizedSchema(root)
+            val mapped = StarLinePayloadMapper.map(root)
+            cachedStateDeviceId = deviceId
+            cachedState = mapped
+            cachedStateFetchedAtEpochSeconds = now
+            mapped
+        }
     }
 
     override suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult {
@@ -506,6 +493,9 @@ class StarLineHttpApiClient(
         private const val SLID_HOST = "id.starline.ru"
         private const val API_HOST = "developer.starline.ru"
         private const val SESSION_LIFETIME_SECONDS = 23L * 60L * 60L // Renew before the documented 24h limit.
+        // Home Assistant's official integration advises >=90 s and uses 180 s by default.
+        // Keep 3-minute polling to leave room under StarLine's 1000-request/day quota.
+        private const val MIN_STATE_REFRESH_INTERVAL_SECONDS = 180L
         private const val SESSION_RENEWAL_MARGIN_SECONDS = 120L
         private const val JSON_MEDIA_TYPE_TEXT = "application/json; charset=utf-8"
         private val JSON_MEDIA_TYPE = JSON_MEDIA_TYPE_TEXT.toMediaType()

@@ -38,6 +38,10 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SatelliteAlt
+import androidx.compose.material.icons.outlined.SignalCellularAlt
+import androidx.compose.material.icons.outlined.SimCard
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Speed
@@ -245,6 +249,7 @@ private fun NovaDriveApp() {
 
     if (starLineSetupVisible) {
         StarLineSetupDialog(
+            api = starLineApi,
             onDismiss = { starLineSetupVisible = false },
             onConnected = { device, state ->
                 starLineDevice = device
@@ -318,6 +323,17 @@ private fun HomeScreen(
                 .format(Instant.ofEpochSecond(epoch))
         }.getOrNull()
     }
+    val activityLabel = starLineState?.let { state ->
+        val epoch = state.updatedAtEpochSeconds ?: state.activityAtEpochSeconds
+        epoch?.let {
+            val ageSeconds = (Instant.now().epochSecond - it).coerceAtLeast(0)
+            when {
+                ageSeconds < 60 -> "данные обновлены менее минуты назад"
+                ageSeconds < 3600 -> "данные обновлены ${ageSeconds / 60} мин. назад"
+                else -> "последнее обновление ${DateTimeFormatter.ofPattern("dd.MM · HH:mm").withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(it))}"
+            }
+        } ?: "время обновления не предоставлено API"
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
@@ -329,7 +345,12 @@ private fun HomeScreen(
                 ConnectionPill(label = "TENET IOV", value = "НЕ ПОДКЛЮЧЕНО", accent = Color(0xFFFFC56B), modifier = Modifier.weight(1f))
                 ConnectionPill(
                     label = "STARLINE",
-                    value = when { !starLineConnected -> "НЕ ПОДКЛЮЧЕНА"; starLineOnline == true -> "ОНЛАЙН"; starLineOnline == false -> "НЕТ СВЯЗИ"; else -> "ПОДКЛЮЧЕНА" },
+                    value = when {
+                        !starLineConnected -> "НЕ ПОДКЛЮЧЕНА"
+                        activityLabel == null -> "ПОДКЛЮЧЕНА"
+                        starLineState?.isCachedResponse == true -> "ПОСЛЕДНИЕ ДАННЫЕ"
+                        else -> "ДАННЫЕ ПОЛУЧЕНЫ"
+                    },
                     accent = if (starLineConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
@@ -344,6 +365,15 @@ private fun HomeScreen(
                     })
                     if (updatedAtLabel != null) {
                         Text("Обновлено: $updatedAtLabel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    }
+                    if (activityLabel != null) {
+                        Text(activityLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    }
+                    if (starLineState?.isCachedResponse == true) {
+                        Text("Ожидается следующий опрос сервера (интервал 3 минуты)", color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp)
+                    }
+                    starLineState?.dataStatusCode?.let { code ->
+                        Text("Код состояния StarLine: $code", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
                 }
                 OutlinedButton(
@@ -365,7 +395,7 @@ private fun HomeScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Пробег", starLineState?.mileageKm?.let { "%.0f".format(it) } ?: "—", "км", Icons.Outlined.Speed, Modifier.weight(1f))
-                MetricCard("Запас хода", "—", "км", Icons.Outlined.Route, Modifier.weight(1f))
+                MetricCard("Запас хода", starLineState?.rangeKm?.let { "%.0f".format(it) } ?: "—", "км", Icons.Outlined.Route, Modifier.weight(1f))
             }
         }
         item {
@@ -378,6 +408,19 @@ private fun HomeScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard("Двигатель", starLineState?.engineTemperatureCelsius?.let { "%.1f".format(it) } ?: "—", "°C", Icons.Outlined.Thermostat, Modifier.weight(1f))
                 MetricCard("Салон", starLineState?.cabinTemperatureCelsius?.let { "%.1f".format(it) } ?: "—", "°C", Icons.Outlined.Air, Modifier.weight(1f))
+            }
+        }
+        if (starLineState != null && (starLineState.gpsSignalLevel != null || starLineState.gpsSatellites != null || starLineState.gsmSignalLevel != null || starLineState.simBalance != null)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricCard("GPS · спутники", starLineState.gpsSatellites?.toString() ?: "—", "шт.", Icons.Outlined.SatelliteAlt, Modifier.weight(1f))
+                    MetricCard("GSM · уровень", starLineState.gsmSignalLevel?.toString() ?: "—", "уровень", Icons.Outlined.SignalCellularAlt, Modifier.weight(1f))
+                }
+            }
+            starLineState.simBalance?.let { balance ->
+                item {
+                    MetricCard("Баланс SIM", balance.value?.let { "%.2f".format(it) } ?: "—", balance.currency ?: "", Icons.Outlined.SimCard, Modifier.fillMaxWidth())
+                }
             }
         }
         if (starLineState?.alarmTriggered == true) {
@@ -433,7 +476,12 @@ private fun VehicleHeroCard(onConnections: () -> Unit, starLineConnected: Boolea
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (starLineOnline == true) Color(0xFF72E6C2) else Color(0xFFFFC56B)))
                 Spacer(Modifier.width(7.dp))
                 Text(
-                    when { starLineConnected && starLineOnline == true -> "StarLine на связи"; starLineConnected && starLineOnline == false -> "StarLine: нет связи"; starLineConnected -> "StarLine подключён"; else -> "Телематика не подключена" },
+                    when {
+                        starLineConnected && starLineOnline == true -> "StarLine на связи"
+                        starLineConnected && starLineOnline == false -> "StarLine: нет связи"
+                        starLineConnected -> "StarLine подключён · данные доступны через API"
+                        else -> "Телематика не подключена"
+                    },
                     color = Color(0xFFE0EAF0), fontSize = 12.sp
                 )
             }
@@ -647,14 +695,78 @@ private fun SecurityScreen(onConnect: () -> Unit, device: StarLineDevice?, state
                     Text(if (device == null) "StarLine не подключён" else device.name, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(
                         if (device == null) "После подключения A97 здесь появятся состояние охраны, тревоги, датчики и доступные команды."
-                        else "Устройство найдено · ${when (device.isOnline) { true -> "онлайн"; false -> "нет связи"; null -> "связь не определена" }}. Данные ниже получены через Open API.",
+                        else buildString {
+                            append("Устройство найдено · данные получены через Open API")
+                            device.statusCode?.let { append(" · код состояния API: $it") }
+                            state?.updatedAtEpochSeconds?.let { append(" · обновлено ${formatTimestamp(it)}") }
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp
                     )
                     if (device != null) {
                         FeatureRow(Icons.Outlined.Shield, "Охрана", state?.isArmed?.let { if (it) "Включена" else "Выключена" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Info, "Связь устройства", state?.isOnline?.let { if (it) "На связи" else "Нет связи" } ?: "Не определена: API не передал отдельный флаг")
+                        FeatureRow(Icons.Outlined.WarningAmber, "Тревога", state?.alarmTriggered?.let { if (it) "Есть активная тревога" else "Активной тревоги нет" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.PowerSettingsNew, "Автозапуск", state?.remoteStartActive?.let { if (it) "Активен" else "Не активен" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Info, "Ожидание подтверждения охраны", state?.armAuthWait?.let { if (it) "Ожидает" else "Нет" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.DirectionsCar, "Двери", state?.anyDoorOpen?.let { if (it) "Одна или несколько открыты" else "Закрыты" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.DirectionsCar, "Дверь водителя", state?.driverDoorOpen?.let { if (it) "Открыта" else "Закрыта" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.DirectionsCar, "Передняя пассажирская", state?.frontPassengerDoorOpen?.let { if (it) "Открыта" else "Закрыта" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.DirectionsCar, "Задняя левая", state?.rearLeftDoorOpen?.let { if (it) "Открыта" else "Закрыта" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.DirectionsCar, "Задняя правая", state?.rearRightDoorOpen?.let { if (it) "Открыта" else "Закрыта" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Lock, "Капот", state?.hoodOpen?.let { if (it) "Открыт" else "Закрыт" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Lock, "Багажник", state?.trunkOpen?.let { if (it) "Открыт" else "Закрыт" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Speed, "Движение", state?.isMoving?.let { if (it) "Автомобиль движется" else "Стоит" } ?: "Нет данных")
                         FeatureRow(Icons.Outlined.Thermostat, "Температура двигателя", state?.engineTemperatureCelsius?.let { "%.1f °C".format(it) } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Air, "Температура салона", state?.cabinTemperatureCelsius?.let { "%.1f °C".format(it) } ?: "Нет данных")
                         FeatureRow(Icons.Outlined.BatteryChargingFull, "Аккумулятор", state?.batteryVoltage?.let { "%.2f В".format(it) } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.SignalCellularAlt, "GSM", state?.gsmSignalLevel?.let { "Уровень ${it}" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.SatelliteAlt, "GPS", state?.let { s -> listOfNotNull(s.gpsSatellites?.let { "$it спутников" }, s.gpsSignalLevel?.let { "уровень $it" }).joinToString(" · ").ifBlank { "Нет данных" } })
+                        FeatureRow(Icons.Outlined.Speed, "Пробег", state?.mileageKm?.let { "%.0f км".format(it) } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.LocalGasStation, "Топливо", state?.fuelPercent?.let { "%.0f%%".format(it) } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Route, "Запас хода", state?.rangeKm?.let { "%.0f км".format(it) } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Speed, "Моточасы", state?.motorHours?.let { "%.1f ч".format(it) } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Speed, "Обороты двигателя", state?.engineRpm?.let { "$it об/мин" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Info, "H-brake flag", state?.hbrakeFlag?.let { it.toString() } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Info, "P-brake flag", state?.pbrakeFlag?.let { it.toString() } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.BatteryChargingFull, "Низкое напряжение", state?.systemExtraState?.lowVoltageWarning?.let { if (it) "Предупреждение" else "Нет предупреждения" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Settings, "Сервисный режим", state?.valetMode?.let { if (it) "Включён" else "Выключен" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Info, "Свободные руки", state?.handsFreeMode?.let { if (it) "Включены" else "Выключены" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Info, "Датчик удара отключён", state?.shockSensorBypassed?.let { if (it) "Да" else "Нет" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Info, "Датчик наклона отключён", state?.tiltSensorBypassed?.let { if (it) "Да" else "Нет" } ?: "Нет данных")
+                        FeatureRow(Icons.Outlined.Settings, "Возможности автозапуска", state?.remoteStartCapabilities?.let { capabilities ->
+                            listOfNotNull(
+                                capabilities.battery?.takeIf { it }?.let { "по напряжению" },
+                                capabilities.schedule?.takeIf { it }?.let { "по расписанию" },
+                                capabilities.period?.takeIf { it }?.let { "периодический" },
+                                capabilities.temperature?.takeIf { it }?.let { "по температуре" }
+                            ).joinToString().ifBlank { "Нет подтверждённых режимов" }
+                        } ?: "Нет данных")
+                        state?.alarmFlags?.let { flags ->
+                            SectionHeader("ФЛАГИ ДАТЧИКОВ И СОБЫТИЙ", "Последний блок alarm_state")
+                            FeatureRow(Icons.Outlined.WarningAmber, "Двери / капот / багажник", listOfNotNull(
+                                flags.door?.let { "двери: ${if (it) "срабатывание" else "нет"}" },
+                                flags.hood?.let { "капот: ${if (it) "срабатывание" else "нет"}" },
+                                flags.trunk?.let { "багажник: ${if (it) "срабатывание" else "нет"}" }
+                            ).joinToString(" · ").ifBlank { "Нет данных" })
+                            FeatureRow(Icons.Outlined.WarningAmber, "Удар / наклон", listOfNotNull(
+                                flags.shockHigh?.let { "удар высокий: ${if (it) "да" else "нет"}" },
+                                flags.shockLow?.let { "удар низкий: ${if (it) "да" else "нет"}" },
+                                flags.tilt?.let { "наклон: ${if (it) "да" else "нет"}" }
+                            ).joinToString(" · ").ifBlank { "Нет данных" })
+                            FeatureRow(Icons.Outlined.Info, "Дополнительные флаги", listOfNotNull(
+                                flags.hijack?.let { "антиограбление: ${if (it) "да" else "нет"}" },
+                                flags.ignition?.let { "зажигание: ${if (it) "да" else "нет"}" },
+                                flags.moving?.let { "движение: ${if (it) "да" else "нет"}" },
+                                flags.additionalHigh?.let { "вход H: ${if (it) "да" else "нет"}" },
+                                flags.additionalLow?.let { "вход L: ${if (it) "да" else "нет"}" }
+                            ).joinToString(" · ").ifBlank { "Нет данных" })
+                            flags.updatedAtEpochSeconds?.let { FeatureRow(Icons.Outlined.History, "Время alarm_state", formatUiTimestamp(it)) }
+                        }
+                        state?.simBalance?.let { balance -> FeatureRow(Icons.Outlined.SimCard, "Баланс SIM", balance.value?.let { "%.2f ${balance.currency.orEmpty()}" } ?: "Нет данных") }
+                        state?.firmwareVersion?.let { FeatureRow(Icons.Outlined.Memory, "Прошивка", it) }
+                        FeatureRow(Icons.Outlined.Settings, "Возможности из ответа", "${state?.supportedFunctions?.size ?: 0} функций · ${state?.comfortOptions?.size ?: 0} comfort options · ${state?.reedSensorCount ?: 0} reed sensors")
+                        state?.updatedAtEpochSeconds?.let { FeatureRow(Icons.Outlined.History, "Последнее обновление", formatUiTimestamp(it)) }
                     }
                     Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                         Text("Настроить StarLine")
@@ -664,16 +776,29 @@ private fun SecurityScreen(onConnect: () -> Unit, device: StarLineDevice?, state
                 }
             }
         }
-        item {
-            SectionHeader("ЧТО ПОЯВИТСЯ ПОСЛЕ ПОДКЛЮЧЕНИЯ")
-            Spacer(Modifier.height(4.dp))
-            FeatureRow(Icons.Outlined.Lock, "Охрана", "Постановка и снятие с охраны")
-            FeatureRow(Icons.Outlined.WarningAmber, "Тревоги", "История срабатываний и причины")
-            FeatureRow(Icons.Outlined.Thermostat, "Датчики", "Температура, удар и наклон — если поддерживаются")
-            FeatureRow(Icons.Outlined.Route, "Местоположение", "GPS и история маршрутов при наличии GPS-модуля")
+        if (device == null) {
+            item {
+                SectionHeader("ЧТО ПОЯВИТСЯ ПОСЛЕ ПОДКЛЮЧЕНИЯ")
+                Spacer(Modifier.height(4.dp))
+                FeatureRow(Icons.Outlined.Lock, "Охрана", "Постановка и снятие с охраны")
+                FeatureRow(Icons.Outlined.WarningAmber, "Тревоги", "История срабатываний и причины")
+                FeatureRow(Icons.Outlined.Thermostat, "Датчики", "Температура, удар и наклон — если поддерживаются")
+                FeatureRow(Icons.Outlined.Route, "Местоположение", "GPS и история маршрутов при наличии GPS-модуля")
+            }
+        } else if (state?.supportedFunctions?.isNotEmpty() == true) {
+            item {
+                SectionHeader("ВОЗМОЖНОСТИ УСТРОЙСТВА", "${state?.supportedFunctions?.size ?: 0} идентификаторов функций получено из ответа A97")
+                Text("Это перечень возможностей, а не подтверждение безопасного исполнения каждой команды.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            }
         }
     }
 }
+
+private fun formatUiTimestamp(epochSeconds: Long): String = runCatching {
+    DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.ofEpochSecond(epochSeconds))
+}.getOrDefault("время неизвестно")
 
 @Composable
 private fun FeatureRow(icon: ImageVector, title: String, detail: String) {
@@ -749,7 +874,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.3.0 · StarLine read-only")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.4.1 · StarLine A97 field mapping")
                 }
             }
         }
