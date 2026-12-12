@@ -1,5 +1,7 @@
 package com.carsmartlock.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,18 +12,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,9 +41,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.carsmartlock.data.source.starline.StarLineDevice
 import com.carsmartlock.data.source.starline.StarLineHttpApiClient
 import com.carsmartlock.data.source.starline.StarLineState
@@ -45,7 +53,12 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onConnected: (StarLineDevice, StarLineState) -> Unit, onDisconnected: () -> Unit) {
+fun StarLineSetupDialog(
+    api: StarLineHttpApiClient,
+    onDismiss: () -> Unit,
+    onConnected: (StarLineDevice, StarLineState) -> Unit,
+    onDisconnected: () -> Unit
+) {
     val scope = rememberCoroutineScope()
 
     var appId by remember(api) { mutableStateOf(api.savedAppId().orEmpty()) }
@@ -60,6 +73,7 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
     var selectedDeviceId by remember { mutableStateOf<String?>(null) }
     var selectedState by remember { mutableStateOf<StarLineState?>(null) }
     val devices = remember { mutableStateListOf<StarLineDevice>() }
+    val cs = MaterialTheme.colorScheme
 
     fun loadSelected(deviceId: String) {
         scope.launch {
@@ -73,7 +87,7 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                     selectedState?.let { state -> onConnected(device, state) }
                 }
                 info = "Получено реальное состояние устройства через StarLine API."
-            } catch (failure: Exception) {
+            } catch (_: Exception) {
                 error = "Не удалось обновить состояние автомобиля. Проверь подключение StarLine и попробуй ещё раз."
             } finally {
                 busy = false
@@ -98,7 +112,7 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                     info = "Сессия восстановлена, но устройства не найдены."
                 }
             }
-        } catch (failure: Exception) {
+        } catch (_: Exception) {
             error = "Не удалось восстановить подключение StarLine. Проверь интернет и повтори вход."
         } finally {
             loadingExisting = false
@@ -107,62 +121,100 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        containerColor = cs.surface,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Подключение StarLine", fontWeight = FontWeight.Bold)
-                Text("Личная интеграция через Open API", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingsIconBadge(Icons.Outlined.Security, size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Подключение StarLine", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("Личная интеграция через Open API", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                }
             }
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (loadingExisting) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Проверяем сохранённую сессию…", style = MaterialTheme.typography.bodySmall)
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = cs.surfaceVariant.copy(alpha = 0.45f)),
+                        border = settingsCardBorder()
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("Проверяем сохранённую сессию…", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                        }
                     }
                 }
 
-                Text("Реквизиты приложения", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
-                    value = appId,
-                    onValueChange = { appId = it },
-                    label = { Text("App ID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = appSecret,
-                    onValueChange = { appSecret = it },
-                    label = { Text("App Secret") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("StarLine ID", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
-                    value = login,
-                    onValueChange = { login = it },
-                    label = { Text("Email или телефон") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("Пароль StarLine ID") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "Пароль используется только для входа и не сохраняется. App ID, Secret и токены хранятся в зашифрованном виде через Android Keystore. При неизменных реквизитах приложение повторно использует SLID token, чтобы не запрашивать авторизацию без необходимости.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                SettingsCard(padding = 14.dp, spacing = 10.dp) {
+                    SettingsCardTitle("Реквизиты приложения")
+                    OutlinedTextField(
+                        value = appId,
+                        onValueChange = { appId = it },
+                        label = { Text("App ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    OutlinedTextField(
+                        value = appSecret,
+                        onValueChange = { appSecret = it },
+                        label = { Text("App Secret") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+
+                SettingsCard(padding = 14.dp, spacing = 10.dp) {
+                    SettingsCardTitle("StarLine ID")
+                    OutlinedTextField(
+                        value = login,
+                        onValueChange = { login = it },
+                        label = { Text("Email или телефон") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Пароль StarLine ID") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    )
+                    Text(
+                        "Пароль используется только для входа и не сохраняется. App ID, Secret и токены хранятся в зашифрованном виде через Android Keystore.",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+
                 Button(
                     onClick = {
                         scope.launch {
@@ -188,9 +240,11 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                                 }
                             } catch (failure: Exception) {
                                 error = when {
-                                    failure.message.orEmpty().contains("captcha", ignoreCase = true) || failure.message.orEmpty().contains("challenge", ignoreCase = true) ->
+                                    failure.message.orEmpty().contains("captcha", ignoreCase = true) ||
+                                        failure.message.orEmpty().contains("challenge", ignoreCase = true) ->
                                         "StarLine запросил дополнительное подтверждение входа. Заверши его в официальном приложении и попробуй снова."
-                                    failure.message.orEmpty().contains("401") || failure.message.orEmpty().contains("unauthorized", ignoreCase = true) ->
+                                    failure.message.orEmpty().contains("401") ||
+                                        failure.message.orEmpty().contains("unauthorized", ignoreCase = true) ->
                                         "StarLine не подтвердил авторизацию. Проверь логин и пароль."
                                     failure.message.orEmpty().contains("429") ->
                                         "Слишком много запросов к StarLine. Попробуй позже."
@@ -204,65 +258,114 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                     },
                     enabled = !busy && !loadingExisting && appId.isNotBlank() && appSecret.isNotBlank() && login.isNotBlank() &&
                         (password.isNotBlank() || api.canReuseSlidToken(appId, appSecret, login)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     if (busy) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            Modifier.size(18.dp),
+                            color = cs.onPrimary,
+                            strokeWidth = 2.dp
+                        )
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (api.canReuseSlidToken(appId, appSecret, login)) "Обновить подключение" else "Авторизоваться и найти устройства")
+                    Text(
+                        if (api.canReuseSlidToken(appId, appSecret, login)) {
+                            "Обновить подключение"
+                        } else {
+                            "Авторизоваться и найти устройства"
+                        },
+                        fontSize = 14.sp
+                    )
                 }
 
                 if (devices.isNotEmpty()) {
-                    Text("Устройства аккаунта", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                    Text("Устройства аккаунта", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     devices.forEach { device ->
+                        val selected = selectedDeviceId == device.id
                         Card(
                             onClick = { loadSelected(device.id) },
+                            shape = RoundedCornerShape(18.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = if (selectedDeviceId == device.id) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                containerColor = if (selected) cs.primaryContainer else cs.surface
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) cs.primary.copy(alpha = 0.45f) else cs.outline.copy(alpha = 0.35f)
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                Modifier.fillMaxWidth().padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(device.name, fontWeight = FontWeight.SemiBold)
+                                SettingsIconBadge(
+                                    Icons.Outlined.Security,
+                                    tint = if (selected) cs.primary else cs.onSurfaceVariant,
+                                    size = 40.dp
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(
+                                    Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(device.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                                     Text(
                                         buildString {
                                             append(device.model ?: "StarLine")
                                             device.isOnline?.let { append(if (it) " · на связи" else " · нет связи") }
                                             if (device.isShared) append(" · общий доступ · просмотр")
                                         },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        fontSize = 12.sp,
+                                        color = cs.onSurfaceVariant
                                     )
                                     if (device.isShared && device.accessRoles.isNotEmpty()) {
-                                        Text("Роли API: ${device.accessRoles.joinToString()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            "Роли API: ${device.accessRoles.joinToString()}",
+                                            fontSize = 11.sp,
+                                            color = cs.onSurfaceVariant
+                                        )
                                     }
                                     device.activityAtEpochSeconds?.let(::formatEpochTimestamp)?.let { timestamp ->
-                                        Text("Активность: $timestamp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text("Активность: $timestamp", fontSize = 11.sp, color = cs.onSurfaceVariant)
                                     }
                                 }
-                                if (selectedDeviceId == device.id) {
-                                    androidx.compose.material3.Icon(Icons.Outlined.CheckCircle, contentDescription = "Выбрано", tint = MaterialTheme.colorScheme.primary)
+                                if (selected) {
+                                    Icon(
+                                        Icons.Outlined.CheckCircle,
+                                        contentDescription = "Выбрано",
+                                        tint = cs.primary
+                                    )
                                 } else {
-                                    TextButton(onClick = { loadSelected(device.id) }) { Text("Выбрать") }
+                                    TextButton(onClick = { loadSelected(device.id) }) {
+                                        Text("Выбрать")
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Icon(Icons.Outlined.Refresh, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(info, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(cs.surfaceVariant.copy(alpha = 0.4f))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        Icons.Outlined.Refresh,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(16.dp).padding(top = 1.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(info, fontSize = 12.sp, lineHeight = 17.sp, color = cs.onSurfaceVariant)
                 }
-                error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                }
+
+                error?.let { SettingsErrorCard(it) }
+
                 if (api.savedLogin() != null) {
                     TextButton(
                         onClick = {
@@ -279,7 +382,9 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                         },
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Отключить и забыть StarLine", color = MaterialTheme.colorScheme.error) }
+                    ) {
+                        Text("Отключить и забыть StarLine", color = cs.error)
+                    }
                 }
             }
         },

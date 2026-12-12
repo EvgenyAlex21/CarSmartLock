@@ -210,9 +210,9 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
 
 private enum class ProfileToolRoute { APP_SETTINGS, NOTIFICATION_CENTER, VEHICLE_PROFILE, REMINDERS, GEOFENCES, NOTIFICATIONS, PERMISSIONS, DEVICE_SETTINGS, SMART_COMFORT, OBD, TRACKS, SIM }
 
-private const val AUTO_STATE_REFRESH_INTERVAL_MS = 60_000L
-private const val AUTO_GPS_STALE_AFTER_SECONDS = 600L
-private const val AUTO_GPS_REQUEST_INTERVAL_SECONDS = 1_800L
+private const val AUTO_STATE_REFRESH_INTERVAL_MS = 20_000L
+private const val AUTO_GPS_STALE_AFTER_SECONDS = 300L
+private const val AUTO_GPS_REQUEST_INTERVAL_SECONDS = 600L
 private const val AUTO_GPS_LAST_REQUEST_VAULT_PREFIX = "starline.auto_gps_last_request."
 private const val AUTO_HISTORY_SYNC_INTERVAL_SECONDS = 3_600L
 private const val AUTO_HISTORY_WINDOW_SECONDS = 7L * 24L * 60L * 60L
@@ -1048,6 +1048,37 @@ private fun CarSmartLockMainApp(
         localNotificationSettings = LocalNotificationCategory.entries.associateWith(localFeaturesStore::notificationEnabled)
     }
 
+
+    fun notifyFromStateHistoryEvents(events: List<VehicleHistoryEvent>) {
+        if (events.isEmpty()) return
+        events.forEach { event ->
+            val text = "${event.title} ${event.detail}".lowercase()
+            val category = when {
+                listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "hijack").any(text::contains) &&
+                    ("датчик" in text || "флаг" in text || "тревог" in text || "паник" in text) -> LocalNotificationCategory.ALARM
+                "антиограб" in text && listOf("включ", "актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_ON
+                "антиограб" in text && listOf("выключ", "снят", "не актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_OFF
+                ("охран" in text || text.contains("arm")) && listOf("включ", "постав").any(text::contains) -> LocalNotificationCategory.ARM
+                ("охран" in text || text.contains("disarm") || text.contains("снят")) && listOf("выключ", "снят").any(text::contains) -> LocalNotificationCategory.DISARM
+                ("двигател" in text || "автозапуск" in text || "зажиган" in text) &&
+                    listOf("работа", "запущ", "актив", "включен").any(text::contains) -> LocalNotificationCategory.ENGINE_START
+                ("двигател" in text || "автозапуск" in text) &&
+                    listOf("не работа", "останов", "выключ", "не актив").any(text::contains) -> LocalNotificationCategory.ENGINE_OFF
+                listOf("двер", "капот", "багаж", "замок", "кузов").any(text::contains) -> LocalNotificationCategory.GENERAL
+                "напряжен" in text || "аккумулятор" in text || "низк" in text -> LocalNotificationCategory.GENERAL
+                else -> null
+            } ?: return@forEach
+            LocalVehicleNotificationManager.notify(
+                appContext,
+                localFeaturesStore,
+                category,
+                (event.id + event.occurredAtEpochSeconds).hashCode(),
+                event.title,
+                event.detail.ifBlank { event.source }
+            )
+        }
+    }
+
     fun processLocalVehicleFeatures(state: StarLineState?) {
         val activeReminders = localReminders.filterNot { it.archived }
         val earlyReminders = activeReminders.filter { reminder ->
@@ -1239,7 +1270,9 @@ private fun CarSmartLockMainApp(
                 if (selected != null) {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
                     val state = starLineApi.loadState(selected.id, forceFresh = true)
-                    historyEvents = historyStore.append(StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name))
+                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineDevice = selected
                     starLineState = state
                     processLocalVehicleFeatures(state)
@@ -1283,7 +1316,9 @@ private fun CarSmartLockMainApp(
                     val previous = starLineState
                     val fresh = starLineApi.loadState(deviceId, forceFresh = true)
                     if (starLineDevice?.id == deviceId) {
-                        historyEvents = historyStore.append(StarLineHistoryDiff.between(previous, fresh, sourceLabel = selected.name))
+                        val __stateDiffEvents = StarLineHistoryDiff.between(previous, fresh, sourceLabel = selected.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                         starLineState = fresh
                         processLocalVehicleFeatures(fresh)
                         starLineApi.observeRemoteStartOwnershipFromState(deviceId, fresh)
@@ -1313,7 +1348,9 @@ private fun CarSmartLockMainApp(
                                 val gpsResult = starLineApi.sendCommand(deviceId, StarLineCommand.UPDATE_POSITION)
                                 val gpsState = gpsResult.observedState
                                 if (gpsState != null && starLineDevice?.id == deviceId) {
-                                    historyEvents = historyStore.append(StarLineHistoryDiff.between(starLineState, gpsState, sourceLabel = selected.name))
+                                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, gpsState, sourceLabel = selected.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                                     starLineState = gpsState
                                     processLocalVehicleFeatures(gpsState)
                                     starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
@@ -1378,7 +1415,9 @@ private fun CarSmartLockMainApp(
                 } else {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
                     val state = starLineApi.loadState(selected.id, forceFresh = true)
-                    historyEvents = historyStore.append(StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name))
+                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineDevice = selected
                     starLineState = state
                     processLocalVehicleFeatures(state)
@@ -1753,7 +1792,9 @@ private fun CarSmartLockMainApp(
                 val startedAtEpochSeconds = Instant.now().epochSecond
                 val result = starLineApi.startEngineForMinutes(device.id, minutes)
                 result.observedState?.let { updated ->
-                    historyEvents = historyStore.append(StarLineHistoryDiff.between(starLineState, updated, sourceLabel = device.name))
+                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = device.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineState = updated
                     processLocalVehicleFeatures(updated)
                     starLineApi.observeRemoteStartOwnershipFromState(device.id, updated)
@@ -1766,7 +1807,9 @@ private fun CarSmartLockMainApp(
                         delay(1_500)
                         val snapshot = runCatching { starLineApi.loadState(device.id, forceFresh = true) }.getOrNull() ?: continue
                         if (starLineDevice?.id == device.id) {
-                            historyEvents = historyStore.append(StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = device.name))
+                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = device.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                             starLineState = snapshot
                             processLocalVehicleFeatures(snapshot)
                             starLineApi.observeRemoteStartOwnershipFromState(device.id, snapshot)
@@ -1839,7 +1882,9 @@ private fun CarSmartLockMainApp(
                 val result = starLineApi.sendCommand(device.id, command)
                 val updated = result.observedState
                 if (updated != null) {
-                    historyEvents = historyStore.append(StarLineHistoryDiff.between(starLineState, updated, sourceLabel = device.name))
+                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = device.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineState = updated
                     processLocalVehicleFeatures(updated)
                     starLineApi.observeRemoteStartOwnershipFromState(device.id, updated)
@@ -1864,7 +1909,9 @@ private fun CarSmartLockMainApp(
                         delay(1_500)
                         val snapshot = runCatching { starLineApi.loadState(device.id, forceFresh = true) }.getOrNull() ?: continue
                         if (starLineDevice?.id == device.id) {
-                            historyEvents = historyStore.append(StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = device.name))
+                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = device.name)
+                        historyEvents = historyStore.append(__stateDiffEvents)
+                        notifyFromStateHistoryEvents(__stateDiffEvents)
                             starLineState = snapshot
                             processLocalVehicleFeatures(snapshot)
                             starLineApi.observeRemoteStartOwnershipFromState(device.id, snapshot)
@@ -2783,7 +2830,7 @@ private fun MetricCard(
 ) {
     Card(
         modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -2864,7 +2911,7 @@ private fun LocationCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -2877,7 +2924,7 @@ private fun LocationCard(
                     when (moving) {
                         true -> "Движется"
                         false -> "Стоит"
-                        null -> if (positionFresh) "Статус неизвестен" else "Нет свежего GPS-статуса"
+                        null -> if (positionFresh) "Статус движения не передан" else "GPS устарел — запроси координаты"
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp
@@ -2948,7 +2995,7 @@ private fun StarLineControlScreen(
     }
     val stopCanRefreshGpsBeforeAttempt =
         (state?.engineRunning == true || state?.remoteStartActive == true) &&
-            state?.isOnline != false && movementForSafety?.isMoving == null
+            state?.isOnline != false
     var showTimedStartDialog by rememberSaveable(device?.id) { mutableStateOf(false) }
     var selectedTimedStartMinutes by rememberSaveable(device?.id) { mutableStateOf(10) }
 
@@ -3121,7 +3168,7 @@ private fun StarLineControlScreen(
                             if (has("getbalance") || has("disarm_trunk")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     if (has("getbalance")) ActionCommandButton("Баланс SIM", !commandBusy && !quickTelemetryBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.GET_SIM_BALANCE) }
-                                    if (has("disarm_trunk")) ActionCommandButton("Снять охрану багажника", !commandBusy && state?.isArmed == true && state.isMoving == false, Modifier.weight(1f)) { onCommand(StarLineCommand.DISARM_TRUNK) }
+                                    if (has("disarm_trunk")) ActionCommandButton("Снять охрану багажника", !commandBusy && state?.isArmed == true, Modifier.weight(1f)) { onCommand(StarLineCommand.DISARM_TRUNK) }
                                 }
                             }
                             if (has("call")) {
@@ -3137,11 +3184,11 @@ private fun StarLineControlScreen(
                             if (has("motohours_reset")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.RESET_MOTOR_HOURS) },
-                                    enabled = !commandBusy && !engineRunningForUi && state != null && state.isOnline != false && movementForSafety?.isMoving == false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
+                                    enabled = !commandBusy && !engineRunningForUi && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Сбросить счётчик моточасов (${state?.motorHours?.let { String.format(java.util.Locale.US, "%.1f ч", it) } ?: "— ч"})", fontSize = 11.sp) }
-                                if (!commandBusy && (movementForSafety?.isMoving != false || state?.engineRunning != false || state?.remoteStartActive == true || state?.motorHours == null)) {
-                                    Text("Сброс доступен только на стоящем автомобиле, при выключенном двигателе и полученном значении моточасов.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (!commandBusy && (state?.engineRunning != false || state?.remoteStartActive == true || state?.motorHours == null)) {
+                                    Text("Сброс доступен при выключенном двигателе и полученном значении моточасов.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (has("panic")) {
@@ -3199,7 +3246,7 @@ private fun StarLineControlScreen(
                                 if (state?.webastoActive == true) {
                                     OutlinedButton(onClick = { onCommand(StarLineCommand.WEBASTO_DISABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
                                 } else {
-                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !commandBusy && state?.webastoActive == false && state.isMoving == false && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !commandBusy && state?.webastoActive == false && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
                                 }
                             }
                         }
@@ -3330,11 +3377,15 @@ private fun toFriendlyCommandMessage(message: String): String = when {
     message.contains("уже включена", ignoreCase = true) -> "Охрана уже включена."
     message.contains("уже выключена", ignoreCase = true) -> "Охрана уже выключена."
     message.contains("недавно отправлялась", ignoreCase = true) || message.contains("ещё не разрешён", ignoreCase = true) ->
-        "Предыдущий запрос ещё обрабатывается. Обнови состояние автомобиля перед повторной попыткой."
+        "Предыдущий запрос ещё обрабатывается. Подожди несколько секунд или потяни обновление состояния."
+    message.contains("тихую постановку", ignoreCase = true) || message.contains("тихое снятие", ignoreCase = true) || message.contains("Тихая охрана отклонена", ignoreCase = true) -> message
+    message.contains("тихом режиме", ignoreCase = true) -> message
     message.contains("заблокирована проверкой безопасности", ignoreCase = true) || message.contains("Запуск заблокирован", ignoreCase = true) || message.contains("Остановка заблокирована", ignoreCase = true) -> message
+    message.contains("Тихая постановка заблокирована", ignoreCase = true) || message.contains("Тихое снятие заблокировано", ignoreCase = true) -> message
     message.contains("не содержат", ignoreCase = true) || message.contains("не объявил", ignoreCase = true) ->
         "Эта команда не поддерживается текущей конфигурацией StarLine."
-    else -> "Не удалось подтвердить команду. Обнови состояние автомобиля перед повторной попыткой."
+    message.contains("StarLine принял", ignoreCase = true) -> message
+    else -> message.takeIf { it.isNotBlank() } ?: "Не удалось подтвердить команду. Обнови состояние и попробуй снова."
 }
 
 private fun isSecurityHistoryEvent(event: VehicleHistoryEvent): Boolean {
@@ -3498,7 +3549,7 @@ private fun SecurityScreen(
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.WarningAmber, null, tint = if (state.alarmTriggered == true || eventSensorFlags.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -3527,7 +3578,7 @@ private fun SecurityScreen(
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 7.dp)) {
                         Text("РЕЖИМЫ И НАСТРОЙКИ ДАТЧИКОВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 7.dp))
                         FeatureRow(Icons.Outlined.Security, "Антиограбление", state.hijackMode?.let { if (it) "Включено" else "Выключено" } ?: "Нет данных от StarLine")
@@ -3548,7 +3599,7 @@ private fun SecurityScreen(
                 }
             }
             item {
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("ПОСЛЕДНИЕ СОБЫТИЯ ОХРАНЫ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         if (recentSecurityEvents.isEmpty()) {
@@ -3743,24 +3794,11 @@ private fun HistoryScreen(
         }
         if (filteredEvents.isEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(Modifier.size(58.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                        }
-                        Text(if (events.isEmpty()) "Пока нет событий" else if (selectedCategory == "all") "За этот период событий нет" else "Нет событий в этой категории", fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Новые изменения охраны, двигателя, дверей, тревог и локальных функций будут добавляться автоматически.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp
-                        )
-                    }
-                }
+                SettingsEmptyState(
+                    Icons.Outlined.History,
+                    if (events.isEmpty()) "Пока нет событий" else if (selectedCategory == "all") "За этот период событий нет" else "Нет событий в этой категории",
+                    "Новые изменения охраны, двигателя, дверей, тревог и локальных функций будут добавляться автоматически. При включённых уведомлениях CarSmartLock также покажет системный push."
+                )
             }
         } else {
             items(filteredEvents, key = { it.id }) { event ->
@@ -3781,19 +3819,23 @@ private fun HistoryScreen(
                     text.contains("охран") || text.contains("arm") || text.contains("disarm") -> Icons.Outlined.Security
                     else -> Icons.Outlined.History
                 }
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                ) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.Top) {
                         Box(
-                            Modifier.size(36.dp).clip(CircleShape).background(accent.copy(alpha = 0.11f)),
+                            Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(eventIcon, null, tint = accent)
+                            Icon(eventIcon, null, tint = accent, modifier = Modifier.size(20.dp))
                         }
-                        Spacer(Modifier.width(11.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(event.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text(event.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                            Text("${formatUiTimestamp(event.occurredAtEpochSeconds)} · ${event.source}", color = accent, fontSize = 10.sp)
+                            Text(event.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp)
+                            Text(event.detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)
+                            Text("${formatUiTimestamp(event.occurredAtEpochSeconds)} · ${event.source}", color = accent, fontSize = 12.sp)
                         }
                     }
                 }
@@ -4120,7 +4162,7 @@ private fun ConnectionCard(title: String, subtitle: String, status: String, icon
     Card(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

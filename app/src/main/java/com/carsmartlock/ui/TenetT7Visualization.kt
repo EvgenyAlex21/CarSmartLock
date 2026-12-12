@@ -261,46 +261,121 @@ fun TenetT7Visualization(
                 }
             }
 
-            val openMarkers = buildList {
-                if (driverDoorOpen == true) add(Offset(w * 0.59f, h * 0.61f) to Offset(w * 0.55f, h * 0.70f))
-                if (passengerDoorOpen == true) add(Offset(w * 0.57f, h * 0.51f) to Offset(w * 0.53f, h * 0.43f))
-                if (rearLeftDoorOpen == true) add(Offset(w * 0.75f, h * 0.61f) to Offset(w * 0.80f, h * 0.70f))
-                if (rearRightDoorOpen == true) add(Offset(w * 0.74f, h * 0.51f) to Offset(w * 0.79f, h * 0.43f))
-                if (hoodOpen == true) add(Offset(w * 0.24f, h * 0.53f) to Offset(w * 0.17f, h * 0.43f))
-                if (trunkOpen == true) add(Offset(w * 0.90f, h * 0.57f) to Offset(w * 0.96f, h * 0.47f))
+            data class OpenPanel(
+                val hinge: Offset,
+                val closedEnd: Offset,
+                val openEnd: Offset,
+                val label: String,
+                val labelAt: Offset
+            )
+            val panels = buildList {
+                if (driverDoorOpen == true) add(
+                    OpenPanel(
+                        hinge = Offset(w * 0.58f, h * 0.60f),
+                        closedEnd = Offset(w * 0.58f, h * 0.72f),
+                        openEnd = Offset(w * 0.68f, h * 0.76f),
+                        label = "Дверь",
+                        labelAt = Offset(w * 0.66f, h * 0.78f)
+                    )
+                )
+                if (passengerDoorOpen == true) add(
+                    OpenPanel(
+                        hinge = Offset(w * 0.57f, h * 0.50f),
+                        closedEnd = Offset(w * 0.57f, h * 0.40f),
+                        openEnd = Offset(w * 0.67f, h * 0.36f),
+                        label = "Дверь",
+                        labelAt = Offset(w * 0.66f, h * 0.34f)
+                    )
+                )
+                if (rearLeftDoorOpen == true) add(
+                    OpenPanel(
+                        hinge = Offset(w * 0.74f, h * 0.60f),
+                        closedEnd = Offset(w * 0.74f, h * 0.72f),
+                        openEnd = Offset(w * 0.84f, h * 0.76f),
+                        label = "Дверь",
+                        labelAt = Offset(w * 0.82f, h * 0.78f)
+                    )
+                )
+                if (rearRightDoorOpen == true) add(
+                    OpenPanel(
+                        hinge = Offset(w * 0.73f, h * 0.50f),
+                        closedEnd = Offset(w * 0.73f, h * 0.40f),
+                        openEnd = Offset(w * 0.83f, h * 0.36f),
+                        label = "Дверь",
+                        labelAt = Offset(w * 0.81f, h * 0.34f)
+                    )
+                )
+                if (hoodOpen == true) add(
+                    OpenPanel(
+                        hinge = Offset(w * 0.28f, h * 0.52f),
+                        closedEnd = Offset(w * 0.18f, h * 0.52f),
+                        openEnd = Offset(w * 0.16f, h * 0.38f),
+                        label = "Капот",
+                        labelAt = Offset(w * 0.14f, h * 0.36f)
+                    )
+                )
+                if (trunkOpen == true) add(
+                    OpenPanel(
+                        hinge = Offset(w * 0.88f, h * 0.55f),
+                        closedEnd = Offset(w * 0.96f, h * 0.55f),
+                        openEnd = Offset(w * 0.97f, h * 0.42f),
+                        label = "Багаж",
+                        labelAt = Offset(w * 0.90f, h * 0.40f)
+                    )
+                )
                 if (anyDoorOpen == true && listOf(driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen).none { it == true }) {
-                    add(Offset(w * 0.60f, h * 0.61f) to Offset(w * 0.55f, h * 0.70f))
-                    add(Offset(w * 0.75f, h * 0.61f) to Offset(w * 0.80f, h * 0.70f))
+                    add(
+                        OpenPanel(
+                            hinge = Offset(w * 0.58f, h * 0.60f),
+                            closedEnd = Offset(w * 0.58f, h * 0.72f),
+                            openEnd = Offset(w * 0.68f, h * 0.76f),
+                            label = "Двери",
+                            labelAt = Offset(w * 0.66f, h * 0.78f)
+                        )
+                    )
                 }
             }
-            openMarkers.forEach { (hinge, panelEnd) ->
+            panels.forEach { panel ->
                 val markerColor = if (alarm) Color(0xFFFF6572) else Color(0xFFFFC56B)
-                val panelMotion = 0.88f + pulse * 0.18f
-                val animatedPanelEnd = Offset(
-                    hinge.x + (panelEnd.x - hinge.x) * panelMotion,
-                    hinge.y + (panelEnd.y - hinge.y) * panelMotion
+                val swing = 0.55f + pulse * 0.45f
+                val tip = Offset(
+                    panel.closedEnd.x + (panel.openEnd.x - panel.closedEnd.x) * swing,
+                    panel.closedEnd.y + (panel.openEnd.y - panel.closedEnd.y) * swing
+                )
+                val panelPath = Path().apply {
+                    moveTo(panel.hinge.x, panel.hinge.y)
+                    lineTo(tip.x, tip.y)
+                    val orthoX = -(tip.y - panel.hinge.y) * 0.12f
+                    val orthoY = (tip.x - panel.hinge.x) * 0.12f
+                    lineTo(tip.x + orthoX, tip.y + orthoY)
+                    lineTo(panel.hinge.x + orthoX * 0.4f, panel.hinge.y + orthoY * 0.4f)
+                    close()
+                }
+                drawPath(
+                    path = panelPath,
+                    color = markerColor.copy(alpha = 0.22f + pulse * 0.18f)
                 )
                 drawLine(
-                    color = markerColor.copy(alpha = 0.55f + pulse * 0.40f),
-                    start = hinge,
-                    end = animatedPanelEnd,
-                    strokeWidth = 2.1.dp.toPx(),
+                    color = markerColor.copy(alpha = 0.85f + pulse * 0.15f),
+                    start = panel.hinge,
+                    end = tip,
+                    strokeWidth = 3.2.dp.toPx(),
                     cap = StrokeCap.Round
                 )
                 drawCircle(
-                    color = markerColor.copy(alpha = 0.14f + pulse * 0.12f),
-                    radius = minDimension * (0.045f + pulse * 0.008f),
-                    center = hinge
+                    color = markerColor.copy(alpha = 0.95f),
+                    radius = minDimension * 0.022f,
+                    center = panel.hinge
                 )
                 drawCircle(
-                    color = markerColor.copy(alpha = 0.9f),
-                    radius = minDimension * 0.018f,
-                    center = hinge,
-                    style = Stroke(width = 1.5.dp.toPx())
+                    color = markerColor.copy(alpha = 0.35f + pulse * 0.25f),
+                    radius = minDimension * (0.05f + pulse * 0.012f),
+                    center = tip,
+                    style = Stroke(width = 1.6.dp.toPx())
                 )
             }
 
-            if (alarm && !alarmCause.isNullOrBlank()) {
+                        if (alarm && !alarmCause.isNullOrBlank()) {
                 val eventPoint = when {
                     alarmCause.contains("КАПОТ") -> Offset(w * 0.24f, h * 0.53f)
                     alarmCause.contains("БАГАЖНИК") -> Offset(w * 0.90f, h * 0.57f)
@@ -330,6 +405,30 @@ fun TenetT7Visualization(
                 }
             }
         }
+        if (openElements.isNotEmpty()) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 4.dp, top = 2.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)
+            ) {
+                openElements.take(3).forEach { name ->
+                    Surface(
+                        color = Color(0xCC1A2A32),
+                        contentColor = Color(0xFFFFC56B),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            name.replaceFirstChar { it.uppercase() },
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            fontSize = 7.sp,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter),
             color = Color(0xE817252D),

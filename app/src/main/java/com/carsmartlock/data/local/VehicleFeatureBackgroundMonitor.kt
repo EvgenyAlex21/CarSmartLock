@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.carsmartlock.data.history.StarLineHistoryDiff
 import com.carsmartlock.data.history.VehicleHistoryEvent
 import com.carsmartlock.data.history.VehicleHistoryStore
 import com.carsmartlock.data.source.starline.StarLineHttpApiClient
@@ -15,14 +16,6 @@ import com.carsmartlock.security.AndroidSecretVault
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-   
-                                                                                
-                                                                   
-  
-                                                                              
-                                                                             
-                                       
-   
 object VehicleFeatureBackgroundMonitor {
     private const val UNIQUE_WORK_NAME = "carsmartlock_vehicle_feature_monitor"
     private const val TELEMETRY_INTERVAL_MINUTES = 30L
@@ -74,6 +67,39 @@ class VehicleFeatureMonitorWorker(
             if (!api.restoreSession()) return Result.success()
             val deviceId = api.savedDeviceId()?.takeIf { it.isNotBlank() } ?: return Result.success()
             val state = api.loadState(deviceId, forceFresh = true)
+
+            runCatching {
+                val prefs = context.getSharedPreferences("carsmartlock_bg_state_v1", Context.MODE_PRIVATE)
+                val prevJson = prefs.getString("last_state_$deviceId", null)
+                val previous = prevJson?.let { decodeBgState(it) }
+                val diffs = StarLineHistoryDiff.between(previous, state, sourceLabel = "StarLine")
+                if (diffs.isNotEmpty()) {
+                    historyStore.append(diffs)
+                    diffs.forEach { event ->
+                        val text = "${event.title} ${event.detail}".lowercase()
+                        val category = when {
+                            listOf("тревог", "удар", "наклон", "паник", "взлом", "проник").any(text::contains) -> LocalNotificationCategory.ALARM
+                            "антиограб" in text && listOf("включ", "актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_ON
+                            "антиограб" in text && listOf("выключ", "снят", "не актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_OFF
+                            "охран" in text && listOf("включ", "постав").any(text::contains) -> LocalNotificationCategory.ARM
+                            "охран" in text && listOf("выключ", "снят").any(text::contains) -> LocalNotificationCategory.DISARM
+                            ("двигател" in text || "автозапуск" in text) && listOf("работа", "запущ", "актив").any(text::contains) -> LocalNotificationCategory.ENGINE_START
+                            ("двигател" in text || "автозапуск" in text) && listOf("не работа", "останов", "выключ", "не актив").any(text::contains) -> LocalNotificationCategory.ENGINE_OFF
+                            listOf("двер", "капот", "багаж", "замок", "кузов", "зажиган").any(text::contains) -> LocalNotificationCategory.GENERAL
+                            else -> null
+                        } ?: return@forEach
+                        LocalVehicleNotificationManager.notify(
+                            context,
+                            featureStore,
+                            category,
+                            (event.id + event.occurredAtEpochSeconds).hashCode(),
+                            event.title,
+                            event.detail.ifBlank { event.source }
+                        )
+                    }
+                }
+                prefs.edit().putString("last_state_$deviceId", encodeBgState(state)).apply()
+            }
 
             processReminders(featureStore, historyStore, state.mileageKm, state.motorHours)
 
@@ -167,4 +193,44 @@ class VehicleFeatureMonitorWorker(
             }
         }
     }
+
+    private fun encodeBgState(state: com.carsmartlock.data.source.starline.StarLineState): String {
+        return listOf(
+            state.isArmed, state.alarmTriggered, state.engineRunning, state.ignitionOn,
+            state.remoteStartActive, state.anyDoorOpen, state.driverDoorOpen,
+            state.frontPassengerDoorOpen, state.rearLeftDoorOpen, state.rearRightDoorOpen,
+            state.hoodOpen, state.trunkOpen, state.hijackMode,
+            state.systemExtraState?.lowVoltageWarning
+        ).joinToString("|") { it?.toString() ?: "null" }
+    }
+
+    private fun decodeBgState(raw: String): com.carsmartlock.data.source.starline.StarLineState? {
+        val parts = raw.split("|")
+        if (parts.size < 14) return null
+        fun b(i: Int): Boolean? = when (parts.getOrNull(i)) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+        return com.carsmartlock.data.source.starline.StarLineState(
+            isArmed = b(0),
+            alarmTriggered = b(1),
+            engineRunning = b(2),
+            ignitionOn = b(3),
+            remoteStartActive = b(4),
+            anyDoorOpen = b(5),
+            driverDoorOpen = b(6),
+            frontPassengerDoorOpen = b(7),
+            rearLeftDoorOpen = b(8),
+            rearRightDoorOpen = b(9),
+            hoodOpen = b(10),
+            trunkOpen = b(11),
+            hijackMode = b(12),
+            systemExtraState = b(13)?.let {
+                com.carsmartlock.data.source.starline.StarLineSystemExtraState(lowVoltageWarning = it)
+            },
+            isCachedResponse = false
+        )
+    }
+
 }

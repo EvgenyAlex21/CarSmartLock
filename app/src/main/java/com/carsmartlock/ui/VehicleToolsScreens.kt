@@ -1271,7 +1271,7 @@ fun SmartComfortOverviewScreen(
                             Text(when (state?.webastoActive) { true -> "Сейчас включён"; false -> "Сейчас выключен"; null -> "Состояние не получено" }, modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when (state?.webastoActive) {
                                 true -> OutlinedButton(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_DISABLE) }, enabled = !saving && !readOnly, shape = RoundedCornerShape(12.dp)) { Text("Выключить") }
-                                false -> Button(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_ENABLE) }, enabled = !saving && !readOnly && state.isMoving == false && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить") }
+                                false -> Button(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_ENABLE) }, enabled = !saving && !readOnly && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить") }
                                 null -> Text("Нет данных", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }

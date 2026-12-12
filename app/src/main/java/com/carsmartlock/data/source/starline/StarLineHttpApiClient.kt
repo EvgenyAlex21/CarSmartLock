@@ -1242,43 +1242,7 @@ class StarLineHttpApiClient(
                         observedState = before
                     )
                 }
-
-                                                                                
-                                                                                     
-                                                                                   
-                if (targetArmed &&
-                    (!StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
-                        StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null)
-                ) {
-                    val positionResult = sendAdvertisedActionLocked(
-                        deviceId = deviceId,
-                        command = StarLineCommand.UPDATE_POSITION,
-                        nowMillis = nowMillis,
-                        confirmationAttemptsOverride = COMMAND_CONFIRMATION_ATTEMPTS
-                    )
-                    val refreshed = positionResult.observedState
-                    if (!positionResult.accepted || !positionResult.confirmed || refreshed == null ||
-                        !StarLinePositionFreshness.isFresh(refreshed, Instant.now().epochSecond) ||
-                        StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond) == null
-                    ) {
-                        return@withLock StarLineCommandResult(
-                            accepted = false,
-                            message = "Постановка на охрану не отправлена: StarLine пока не вернул свежую GPS-точку со статусом движения. Запрос координат: ${positionResult.message}",
-                            observedState = refreshed ?: before,
-                            requestMayHaveReachedServer = positionResult.requestMayHaveReachedServer
-                        )
-                    }
-                    before = refreshed.copy(
-                        isMoving = StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond)
-                    )
-                } else if (targetArmed) {
-                    before = before.copy(
-                        isMoving = StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond)
-                    )
-                }
-
-                                                                                         
-                                                                                            
+                                                                           
                 val pendingTarget = vault.get(pendingArmTargetKey(deviceId))?.toBooleanStrictOrNull()
                 val pendingAt = vault.get(pendingArmAtKey(deviceId))?.toLongOrNull() ?: 0L
                 when (StarLinePendingCommandGuard.evaluate(
@@ -1319,20 +1283,15 @@ class StarLineHttpApiClient(
                     )
                 }
 
-                if (targetArmed && (before.isMoving != false || before.anyDoorOpen != false || before.hoodOpen != false || before.trunkOpen != false)) {
+                if (targetArmed && (before.anyDoorOpen == true || before.hoodOpen == true || before.trunkOpen == true)) {
                     val reasons = buildList {
-                        if (before.isMoving == true) add("автомобиль движется")
-                        else if (before.isMoving == null) add("нет подтверждения, что автомобиль стоит")
                         if (before.anyDoorOpen == true) add("открыта дверь")
-                        else if (before.anyDoorOpen == null) add("неизвестно состояние дверей")
                         if (before.hoodOpen == true) add("открыт капот")
-                        else if (before.hoodOpen == null) add("неизвестно состояние капота")
                         if (before.trunkOpen == true) add("открыт багажник")
-                        else if (before.trunkOpen == null) add("неизвестно состояние багажника")
                     }
                     return@withLock StarLineCommandResult(
                         accepted = false,
-                        message = "Постановка на охрану заблокирована проверкой безопасности: ${reasons.joinToString()}. Команда не отправлена.",
+                        message = "Постановка на охрану заблокирована: ${reasons.joinToString()}. Команда не отправлена.",
                         observedState = before
                     )
                 }
@@ -1679,13 +1638,11 @@ class StarLineHttpApiClient(
             StarLineCommand.HANDS_FREE_DISABLE -> if (before.handsFreeMode == false) "Свободные руки уже выключены." else null
             StarLineCommand.DISARM_TRUNK -> when {
                 before.isArmed != true -> "Снятие багажника с охраны доступно, когда автомобиль поставлен на охрану."
-                before.isMoving != false -> "Снятие багажника с охраны заблокировано: нет подтверждения, что автомобиль стоит."
                 else -> null
             }
             StarLineCommand.CALL_DEVICE -> null
             StarLineCommand.WEBASTO_ENABLE -> when {
                 before.isOnline != true -> "Включение Webasto заблокировано: связь с StarLine не подтверждена."
-                before.isMoving != false -> "Включение Webasto заблокировано: нет подтверждения, что автомобиль стоит."
                 before.webastoActive == true -> "Предпусковой подогреватель уже включён."
                 else -> null
             }
@@ -1697,7 +1654,6 @@ class StarLineHttpApiClient(
             }
             StarLineCommand.RESET_MOTOR_HOURS -> when {
                 before.isOnline == false -> "Сброс моточасов заблокирован: StarLine сообщил, что блок не в сети."
-                StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) != false -> "Сброс моточасов заблокирован: нужна свежая GPS-точка, подтверждающая стоянку."
                 before.engineRunning != false || before.remoteStartActive == true -> "Сброс моточасов заблокирован: двигатель и дистанционный запуск должны быть выключены."
                 before.motorHours == null -> "Сброс моточасов заблокирован: текущее значение счётчика не получено."
                 else -> null
@@ -1722,9 +1678,18 @@ class StarLineHttpApiClient(
             val age = nowMillis - pendingAt
             val gpsTimestampAdvanced = command == StarLineCommand.UPDATE_POSITION &&
                 (before.positionUpdatedAtEpochSeconds ?: 0L) > (pendingAt / 1_000L)
-            if (gpsTimestampAdvanced) {
-                                                                                      
-                                                                                
+            val alreadyAtTarget = when (command) {
+                StarLineCommand.ARM_QUIET -> before.isArmed == true
+                StarLineCommand.DISARM_QUIET -> before.isArmed == false
+                StarLineCommand.SERVICE_MODE_ENABLE -> before.valetMode == true
+                StarLineCommand.SERVICE_MODE_DISABLE -> before.valetMode == false
+                StarLineCommand.HANDS_FREE_ENABLE -> before.handsFreeMode == true
+                StarLineCommand.HANDS_FREE_DISABLE -> before.handsFreeMode == false
+                StarLineCommand.WEBASTO_ENABLE -> before.webastoActive == true
+                StarLineCommand.WEBASTO_DISABLE -> before.webastoActive == false
+                else -> false
+            }
+            if (gpsTimestampAdvanced || alreadyAtTarget) {
                 clearPendingAction(deviceId, command)
             } else {
                 if (pendingAt <= 0L || age < 0L || age < COMMAND_PENDING_TIMEOUT_MS) {
@@ -1757,36 +1722,68 @@ class StarLineHttpApiClient(
             return StarLineCommandResult(accepted = false, message = "$detail Запрос не отправлен.", observedState = before)
         }
 
-        val payload = JSONObject()
-            .put("type", wireCommand.type)
-            .put(wireCommand.valueField, wireCommand.value)
+        val candidatePayloads = buildList {
+            add(JSONObject().put("type", wireCommand.type).put(wireCommand.valueField, wireCommand.value))
+            if (wireCommand.valueField != "value") {
+                add(JSONObject().put("type", wireCommand.type).put("value", wireCommand.value))
+            }
+            add(JSONObject().put("type", wireCommand.type))
+            when (command) {
+                StarLineCommand.ARM_QUIET -> {
+                    add(JSONObject().put("type", "arm").put("arm", 1).put("silent", 1))
+                    add(JSONObject().put("type", "arm_start").put("arm_start", 1).put("silent", 1))
+                }
+                StarLineCommand.DISARM_QUIET -> {
+                    add(JSONObject().put("type", "arm").put("arm", 0).put("silent", 1))
+                    add(JSONObject().put("type", "arm_stop").put("arm_stop", 1).put("silent", 1))
+                }
+                else -> Unit
+            }
+        }.distinctBy { it.toString() }
+
         val commandAttemptAt = System.currentTimeMillis()
         lastCommandAttemptsByKey[commandAttemptKey(deviceId, command)] = commandAttemptAt
         vault.put(pendingActionKey, command.name)
         vault.put(pendingAtKey, commandAttemptAt.toString())
 
-        val response = try {
-            authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
-        } catch (cancelled: CancellationException) {
-            throw cancelled                                                                      
-        } catch (error: Exception) {
-            invalidateStateCache()
-            return StarLineCommandResult(
-                accepted = false,
-                message = "Ответ StarLine не получен. Команда могла дойти до устройства; не повторяй её сразу. (${error.message ?: "ошибка соединения"})",
-                observedState = before,
-                requestMayHaveReachedServer = true
-            )
+        var response: JSONObject? = null
+        var lastReject: String? = null
+        var mayHaveReached = false
+        for (payload in candidatePayloads) {
+            try {
+                val attempt = authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
+                mayHaveReached = true
+                ensureCommandAccepted(attempt)
+                response = attempt
+                break
+            } catch (cancelled: CancellationException) {
+                clearPendingAction(deviceId, command)
+                throw cancelled
+            } catch (rejected: StarLineApiException) {
+                lastReject = rejected.message
+                continue
+            } catch (error: Exception) {
+                clearPendingAction(deviceId, command)
+                invalidateStateCache()
+                return StarLineCommandResult(
+                    accepted = false,
+                    message = "Ответ StarLine не получен. Команда могла дойти до устройства; не повторяй её сразу. (${error.message ?: "ошибка соединения"})",
+                    observedState = before,
+                    requestMayHaveReachedServer = true
+                )
+            }
         }
-        try {
-            ensureCommandAccepted(response)
-        } catch (rejected: StarLineApiException) {
+        if (response == null) {
+            clearPendingAction(deviceId, command)
             invalidateStateCache()
+            val quietHint = if (command == StarLineCommand.ARM_QUIET || command == StarLineCommand.DISARM_QUIET) {
+                " Тихая охрана отклонена API этого устройства (code=400). Используй обычные «Поставить» / «Снять» — они проходят по другому каналу."
+            } else ""
             return StarLineCommandResult(
                 accepted = false,
-                message = "StarLine не подтвердил приём команды: ${rejected.message ?: "неизвестный ответ"}. Автоматической повторной отправки не будет.",
+                message = "StarLine не подтвердил приём команды: ${lastReject ?: "неизвестный ответ"}.$quietHint Автоматической повторной отправки не будет.",
                 observedState = before,
-                requestMayHaveReachedServer = true
+                requestMayHaveReachedServer = mayHaveReached
             )
         }
 
@@ -1824,10 +1821,15 @@ class StarLineHttpApiClient(
         val confirmationAttempts = confirmationAttemptsOverride ?: when (command) {
             StarLineCommand.UPDATE_POSITION -> COMMAND_CONFIRMATION_ATTEMPTS
             StarLineCommand.GET_SIM_BALANCE, StarLineCommand.GET_SIM_BALANCE_2 -> 1
+            StarLineCommand.ARM_QUIET, StarLineCommand.DISARM_QUIET -> 6
             else -> COMMAND_CONFIRMATION_ATTEMPTS
         }
+        val confirmationDelayMs = when (command) {
+            StarLineCommand.ARM_QUIET, StarLineCommand.DISARM_QUIET -> 1_800L
+            else -> COMMAND_CONFIRMATION_DELAY_MS
+        }
         repeat(confirmationAttempts) {
-            delay(COMMAND_CONFIRMATION_DELAY_MS)
+            delay(confirmationDelayMs)
             val latest = try {
                 loadState(deviceId, forceFresh = true)
             } catch (cancelled: CancellationException) {
@@ -1849,6 +1851,8 @@ class StarLineHttpApiClient(
                 }
             }
         }
+
+        clearPendingAction(deviceId, command)
 
         return StarLineCommandResult(
             accepted = true,
@@ -1895,6 +1899,8 @@ class StarLineHttpApiClient(
     }
 
     private fun actionAcceptedMessage(command: StarLineCommand): String = when (command) {
+        StarLineCommand.ARM_QUIET -> "StarLine принял тихую постановку. Состояние охраны пока не подтверждено повторным чтением — обнови экран через несколько секунд."
+        StarLineCommand.DISARM_QUIET -> "StarLine принял тихое снятие. Состояние охраны пока не подтверждено повторным чтением — обнови экран через несколько секунд."
         StarLineCommand.HORN_AND_LIGHTS -> "StarLine принял запрос звукового сигнала. Сам факт звучания не подтверждается телеметрией."
         StarLineCommand.DISARM_TRUNK -> "StarLine принял запрос на снятие багажника с охраны. Отдельное подтверждение состояния не предоставлено."
         StarLineCommand.PANIC -> "StarLine принял тревожную команду. Срабатывание сирены не подтверждается телеметрией."
@@ -2431,7 +2437,7 @@ class StarLineHttpApiClient(
         private const val SESSION_LIFETIME_SECONDS = 23L * 60L * 60L                                          
                                                                                           
                                                                                        
-        private const val MIN_STATE_REFRESH_INTERVAL_SECONDS = 180L
+        private const val MIN_STATE_REFRESH_INTERVAL_SECONDS = 45L
                                                                                 
                                                                            
         private const val OBD_CACHE_TTL_SECONDS = 10_800L
@@ -2439,12 +2445,12 @@ class StarLineHttpApiClient(
         private const val TRACK_CACHE_TTL_SECONDS = 90L
         private const val TRACK_REQUEST_TIMEOUT_SECONDS = 18L
         private const val MAX_TRACK_RANGE_SECONDS = 86_400L
-        private const val COMMAND_CONFIRMATION_ATTEMPTS = 5
-        private const val COMMAND_CONFIRMATION_DELAY_MS = 2_500L
-        private const val COMMAND_DEBOUNCE_MS = 15_000L
+        private const val COMMAND_CONFIRMATION_ATTEMPTS = 3
+        private const val COMMAND_CONFIRMATION_DELAY_MS = 1_200L
+        private const val COMMAND_DEBOUNCE_MS = 5_000L
                                                                                  
                                                                                           
-        private const val COMMAND_PENDING_TIMEOUT_MS = 120_000L
+        private const val COMMAND_PENDING_TIMEOUT_MS = 35_000L
                                                                                    
                                                                                       
         private const val MAX_REMOTE_START_OWNERSHIP_AGE_MS = 2L * 60L * 60L * 1_000L
