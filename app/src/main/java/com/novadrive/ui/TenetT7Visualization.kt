@@ -51,7 +51,7 @@ fun TenetT7Visualization(
     anyDoorOpen: Boolean? = null,
     armed: Boolean? = null,
     alarmTriggered: Boolean? = null,
-    engineRunning: Boolean = false,
+    engineRunning: Boolean? = null,
     engineRuntimeEndsAtEpochSeconds: Long? = null,
     modifier: Modifier = Modifier
 ) {
@@ -72,9 +72,10 @@ fun TenetT7Visualization(
     val alarm = alarmTriggered == true
     val haloColor = when {
         alarm -> Color(0xFFFF626E)
-        engineRunning -> Color(0xFF62C9FF)
+        engineRunning == true -> Color(0xFF62C9FF)
         bodyOpen -> Color(0xFFFFC56B)
         armed == true -> Color(0xFF72E6C2)
+        armed == false && engineRunning == false -> Color(0xFF8797A5)
         else -> Color(0xFF8495A2)
     }
     var remainingSeconds by remember(engineRuntimeEndsAtEpochSeconds) {
@@ -94,24 +95,31 @@ fun TenetT7Visualization(
         initialValue = 0.26f,
         targetValue = if (alarm) 0.95f else 0.72f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = when { alarm -> 520; engineRunning -> 900; else -> 1550 }, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = when { alarm -> 520; engineRunning == true -> 900; bodyOpen -> 850; armed == true -> 1550; else -> 1900 }, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "security_canopy_pulse"
     )
     val statusText = when {
         alarm -> "ТРЕВОГА"
-        engineRunning -> "ДВИГАТЕЛЬ РАБОТАЕТ"
+        engineRunning == true -> "ДВИГАТЕЛЬ РАБОТАЕТ"
         bodyOpen -> if (openElements.size == 1) "ОТКРЫТО: ${openElements.first()}" else "КУЗОВ ОТКРЫТ"
+        armed == true && engineRunning == false -> "ОХРАНА ВКЛЮЧЕНА · ДВИГАТЕЛЬ ОСТАНОВЛЕН"
+        armed == false && engineRunning == false && allClosed -> "ОХРАНА СНЯТА · ДВИГАТЕЛЬ ОСТАНОВЛЕН"
         armed == true -> "ОХРАНА ВКЛЮЧЕНА"
         armed == false && allClosed -> "КУЗОВ ЗАКРЫТ · ОХРАНА СНЯТА"
+        engineRunning == false -> "ДВИГАТЕЛЬ ОСТАНОВЛЕН"
         allClosed -> "КУЗОВ ЗАКРЫТ"
         else -> "СОСТОЯНИЕ НЕПОЛНОЕ"
     }
     val description = buildString {
         append("TENET T7")
         append(". ").append(statusText)
-        if (engineRunning) append(". Двигатель работает")
+        when (engineRunning) {
+            true -> append(". Двигатель работает")
+            false -> append(". Двигатель остановлен")
+            null -> Unit
+        }
         if (openElements.isNotEmpty()) append(". Открыто: ").append(openElements.joinToString())
     }
 
@@ -168,7 +176,7 @@ fun TenetT7Visualization(
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
-                if (engineRunning && remainingSeconds > 0L) {
+                if (engineRunning == true && remainingSeconds > 0L) {
                     val minutes = remainingSeconds / 60L
                     val seconds = remainingSeconds % 60L
                     Text(

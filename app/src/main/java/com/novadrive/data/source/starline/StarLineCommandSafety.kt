@@ -13,16 +13,24 @@ object StarLineCommandSafety {
         else -> null
     }
 
-    fun stopBlockReason(state: StarLineState, requireFreshMovement: Boolean = true): String? = when {
-        // A97 payloads used by this project often omit `online`. A successful
-        // forced state read is the connectivity proof; only explicit offline
-        // should block a command on this hardware profile.
-        state.isOnline == false -> "Остановка заблокирована: StarLine сообщил, что блок не в сети."
-        requireFreshMovement && state.isMoving != false -> "Остановка заблокирована: нет подтверждения, что автомобиль стоит."
-        state.engineRunning != true -> "Остановка заблокирована: работа двигателя не подтверждена."
-        state.remoteStartActive != true ->
-            "Останавливать можно только подтверждённый дистанционный запуск двигателя."
-        else -> null
+    fun stopBlockReason(state: StarLineState): String? {
+        // `run` and `r_start` are independent A97 fields. Either can confirm
+        // that an engine/remote-start session is active. The user explicitly
+        // requested STOP, so a local provenance marker must not disable it
+        // after an app upgrade or lost local marker. Fresh GPS standstill is
+        // the safety gate that prevents stopping the engine while moving.
+        val engineActive = state.engineRunning == true || state.remoteStartActive == true
+        val currentMovement = StarLinePositionFreshness.currentMovement(
+            state,
+            System.currentTimeMillis() / 1_000L
+        )
+        return when {
+            state.isOnline == false -> "Остановка заблокирована: StarLine сообщил, что блок не в сети."
+            !engineActive -> "Остановка заблокирована: A97 не подтвердил работающий двигатель или активный дистанционный запуск."
+            currentMovement == true -> "Остановка заблокирована: свежие GPS-данные A97 показывают движение автомобиля."
+            currentMovement != false -> "Остановка заблокирована: требуется свежая GPS-точка с подтверждением стоянки."
+            else -> null
+        }
     }
 
     fun armQuietBlockReason(state: StarLineState): String? = when {

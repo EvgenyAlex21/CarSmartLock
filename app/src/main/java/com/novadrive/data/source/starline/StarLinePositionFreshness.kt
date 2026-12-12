@@ -3,10 +3,11 @@ package com.novadrive.data.source.starline
 /**
  * A97 movement is carried in the GPS `position` object. The position timestamp
  * can lag behind the main state snapshot (for example, when a parked car has
- * not produced a new GPS fix). Never present an old `is_move` value as live.
+ * not produced a new GPS fix). A position up to ten minutes old remains usable
+ * for the location summary; commands still force a fresh safety read when stale.
  */
 object StarLinePositionFreshness {
-    const val MAX_AGE_SECONDS: Long = 180L
+    const val MAX_AGE_SECONDS: Long = 600L
 
     fun isFresh(state: StarLineState, nowEpochSeconds: Long): Boolean {
         val timestamp = state.positionUpdatedAtEpochSeconds ?: return false

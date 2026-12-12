@@ -930,7 +930,6 @@ fun SmartComfortOverviewScreen(
     state: com.novadrive.data.source.starline.StarLineState?,
     comfortOptions: List<StarLineSmartComfortOption>,
     onBack: () -> Unit,
-    onRefresh: () -> Unit,
     onSave: (List<StarLineSmartComfortOption>) -> Unit,
     loading: Boolean,
     saving: Boolean,
@@ -952,10 +951,9 @@ fun SmartComfortOverviewScreen(
             ))
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Опции конкретного устройства", modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { draft = comfortOptions }, enabled = changed && !saving && !readOnly) { Text("Сбросить") }
-                OutlinedButton(onClick = onRefresh, enabled = !loading && !saving) { Text(if (loading) "Загрузка…" else "Обновить") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Опции устройства (${comfortOptions.size} шт.)", modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (loading) androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
             }
         }
         if (!error.isNullOrBlank()) item { Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
@@ -1011,7 +1009,6 @@ fun SmartComfortOverviewScreen(
                 }
             }
         }
-        item { Text("NovaDrive отправляет только ID опций, полученные от выбранного блока, и только числовые модификаторы с известными границами/шагом. После записи список перечитывается и сравнивается. Включение опции в настройках не гарантирует физическую работу нагревателя или вентиляции: это зависит от CAN-комплектации и установленного оборудования.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     if (confirmSave) {
         AlertDialog(

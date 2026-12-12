@@ -1552,14 +1552,36 @@ class StarLineHttpApiClient(
     ): StarLineCommandResult {
         ensureSession()
         var before = loadState(deviceId, forceFresh = true)
+        if (before.isOnline == false) {
+            return StarLineCommandResult(
+                accepted = false,
+                message = "Команда двигателя не отправлена: A97 сообщил, что блок не в сети.",
+                observedState = before
+            )
+        }
+        if (command == StarLineCommand.STOP_ENGINE && before.engineRunning != true && before.remoteStartActive != true) {
+            return StarLineCommandResult(
+                accepted = false,
+                message = "Остановка не отправлена: A97 не подтвердил работающий двигатель или активный дистанционный запуск.",
+                observedState = before
+            )
+        }
 
         // The A97 movement flag belongs to the GPS position object, whose timestamp
         // may be much older than the main state snapshot while the vehicle is parked.
         // Never use a stale `is_move=true` as a current movement signal: ask the A97
         // for a fresh position and require the newer timestamp before any engine POST.
-        val needsFreshMovement = command in setOf(StarLineCommand.START_ENGINE, StarLineCommand.STOP_ENGINE) &&
-            (!StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
-                StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null)
+        val needsFreshMovement = when (command) {
+            StarLineCommand.START_ENGINE ->
+                !StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
+                    StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null
+            // When A97 explicitly says remote start is active, it is the strongest
+            // command-specific evidence for STOP. Otherwise keep the fresh-GPS gate.
+            StarLineCommand.STOP_ENGINE ->
+                !StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
+                    StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null
+            else -> false
+        }
         if (needsFreshMovement) {
             val positionResult = sendAdvertisedActionLocked(
                 deviceId = deviceId,
@@ -1598,6 +1620,9 @@ class StarLineHttpApiClient(
             val pendingCommand = runCatching { StarLineCommand.valueOf(pendingAction) }.getOrNull()
             val resolved = pendingCommand != null && StarLineCommandSafety.isConfirmed(pendingCommand, before)
             if (resolved) {
+                if (pendingCommand == StarLineCommand.START_ENGINE) {
+                    observeRemoteStartOwnershipFromState(deviceId, before)
+                }
                 clearPendingEngineCommand(deviceId)
             } else {
                 val age = nowMillis - pendingAt
@@ -1666,7 +1691,6 @@ class StarLineHttpApiClient(
         lastCommandAttemptsByKey[commandAttemptKey(deviceId, command)] = commandAttemptAt
         vault.put(pendingActionKey, command.name)
         vault.put(pendingAtKey, commandAttemptAt.toString())
-
         val response = try {
             authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
         } catch (cancelled: CancellationException) {
@@ -1689,12 +1713,21 @@ class StarLineHttpApiClient(
             cachedState = null
             cachedStateDeviceId = null
             cachedStateFetchedAtEpochSeconds = 0L
+            clearPendingEngineCommand(deviceId)
+            if (command == StarLineCommand.START_ENGINE) vault.remove(remoteStartRequestKey(deviceId))
             return StarLineCommandResult(
                 accepted = false,
                 message = "StarLine не подтвердил приём команды: ${rejected.message ?: "неизвестный ответ"}. Автоматической повторной отправки не будет.",
                 observedState = before,
                 requestMayHaveReachedServer = true
             )
+        }
+
+        if (command == StarLineCommand.START_ENGINE) {
+            // Record provenance only after a positive API acknowledgement. This is
+            // not an "engine running" signal; it is promoted only after run/r_start
+            // is subsequently observed in a fresh A97 state.
+            vault.put(remoteStartRequestKey(deviceId), commandAttemptAt.toString())
         }
 
         val commandId = firstString(response, "command_id", "commandId", "id")
@@ -1716,6 +1749,11 @@ class StarLineHttpApiClient(
                 lastObserved = latest
                 if (StarLineCommandSafety.isConfirmed(command, latest)) {
                     clearPendingEngineCommand(deviceId)
+                    if (command == StarLineCommand.START_ENGINE) {
+                        observeRemoteStartOwnershipFromState(deviceId, latest)
+                    } else if (command == StarLineCommand.STOP_ENGINE) {
+                        clearRemoteStartOwnership(deviceId)
+                    }
                     val message = if (command == StarLineCommand.START_ENGINE) {
                         "Запуск двигателя подтверждён состоянием A97."
                     } else {
@@ -2048,6 +2086,7 @@ class StarLineHttpApiClient(
         vault.get(KEY_DEVICE_ID)?.let {
             clearPendingArmCommand(it)
             clearPendingEngineCommand(it)
+            clearRemoteStartOwnership(it)
             StarLineCommand.values().forEach { command -> clearPendingAction(it, command) }
         }
         listOf(
@@ -2070,6 +2109,46 @@ class StarLineHttpApiClient(
     private fun pendingArmAtKey(deviceId: String): String = "$KEY_PENDING_ARM_AT_PREFIX${digest("SHA-256", deviceId).take(16)}"
     private fun pendingEngineActionKey(deviceId: String): String = "$KEY_PENDING_ENGINE_ACTION_PREFIX${digest("SHA-256", deviceId).take(16)}"
     private fun pendingEngineAtKey(deviceId: String): String = "$KEY_PENDING_ENGINE_AT_PREFIX${digest("SHA-256", deviceId).take(16)}"
+    private fun remoteStartOwnershipKey(deviceId: String): String = "$KEY_REMOTE_START_OWNERSHIP_PREFIX${digest("SHA-256", deviceId).take(16)}"
+    private fun remoteStartRequestKey(deviceId: String): String = "$KEY_REMOTE_START_REQUEST_PREFIX${digest("SHA-256", deviceId).take(16)}"
+
+    /**
+     * Call after every fresh A97 state read. A pending START becomes owned only
+     * when run/r_start is actually observed as active. A confirmed stop clears it.
+     */
+    fun observeRemoteStartOwnershipFromState(deviceId: String, state: StarLineState) {
+        if (deviceId.isBlank()) return
+        val active = state.engineRunning == true || state.remoteStartActive == true
+        if (active) {
+            val requestedAt = vault.get(remoteStartRequestKey(deviceId))?.toLongOrNull()
+            val ownedAt = vault.get(remoteStartOwnershipKey(deviceId))?.toLongOrNull()
+            if (requestedAt != null && requestedAt > 0L || ownedAt != null && ownedAt > 0L) {
+                vault.put(remoteStartOwnershipKey(deviceId), (requestedAt ?: ownedAt!!).toString())
+                vault.remove(remoteStartRequestKey(deviceId))
+            }
+        } else if (state.engineRunning == false && state.remoteStartActive != true) {
+            vault.remove(remoteStartOwnershipKey(deviceId))
+            // Keep a recent request marker briefly: A97 can publish the run/r_start
+            // transition asynchronously after its first accepted response.
+            val requestedAt = vault.get(remoteStartRequestKey(deviceId))?.toLongOrNull() ?: 0L
+            val age = System.currentTimeMillis() - requestedAt
+            if (requestedAt <= 0L || age < 0L || age > MAX_PENDING_REMOTE_START_REQUEST_AGE_MS) {
+                vault.remove(remoteStartRequestKey(deviceId))
+            }
+        }
+    }
+
+    private fun clearRemoteStartOwnership(deviceId: String) {
+        vault.remove(remoteStartOwnershipKey(deviceId))
+        vault.remove(remoteStartRequestKey(deviceId))
+    }
+
+    fun wasRemoteStartStartedByNovaDrive(deviceId: String): Boolean {
+        if (deviceId.isBlank()) return false
+        val startedAtMillis = vault.get(remoteStartOwnershipKey(deviceId))?.toLongOrNull() ?: return false
+        val age = System.currentTimeMillis() - startedAtMillis
+        return startedAtMillis > 0L && age in 0L..MAX_REMOTE_START_OWNERSHIP_AGE_MS
+    }
 
     fun savedDeviceId(): String? = vault.get(KEY_DEVICE_ID)
     fun savedAppId(): String? = vault.get(KEY_APP_ID)
@@ -2475,10 +2554,16 @@ class StarLineHttpApiClient(
         // Persist an unresolved target for two minutes. The next send is blocked
         // across app restarts until a fresh snapshot resolves it or the interval expires.
         private const val COMMAND_PENDING_TIMEOUT_MS = 120_000L
+        // The ownership marker expires well beyond the longest supported 60-minute
+        // timed start, but cannot authorize a stop indefinitely after a manual start.
+        private const val MAX_REMOTE_START_OWNERSHIP_AGE_MS = 2L * 60L * 60L * 1_000L
         private const val KEY_PENDING_ARM_TARGET_PREFIX = "starline.pending_arm_target."
         private const val KEY_PENDING_ARM_AT_PREFIX = "starline.pending_arm_at."
         private const val KEY_PENDING_ENGINE_ACTION_PREFIX = "starline.pending_engine_action."
         private const val KEY_PENDING_ENGINE_AT_PREFIX = "starline.pending_engine_at."
+        private const val KEY_REMOTE_START_OWNERSHIP_PREFIX = "starline.remote_start_owned."
+        private const val KEY_REMOTE_START_REQUEST_PREFIX = "starline.remote_start_requested."
+        private const val MAX_PENDING_REMOTE_START_REQUEST_AGE_MS = 15L * 60L * 1_000L
         private const val KEY_PENDING_ACTION_PREFIX = "starline.pending_action."
         private const val KEY_PENDING_ACTION_AT_PREFIX = "starline.pending_action_at."
         private val CONTROL_LIBRARY_METADATA_KEYS = setOf("url", "code", "codestring", "message", "device_id", "deviceid")

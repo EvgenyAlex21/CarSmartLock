@@ -75,17 +75,42 @@ fun main() {
     check(StarLineCommandSafety.isConfirmed(StarLineCommand.WEBASTO_ENABLE, safe.copy(webastoActive = true)))
     check(StarLineCommandSafety.isConfirmed(StarLineCommand.WEBASTO_DISABLE, safe.copy(webastoActive = false)))
 
-    val remoteStarted = safe.copy(engineRunning = true, remoteStartActive = true, isArmed = true)
+    val nowEpochSeconds = System.currentTimeMillis() / 1_000L
+    val remoteStarted = safe.copy(
+        engineRunning = true,
+        remoteStartActive = true,
+        isArmed = true,
+        isMoving = false,
+        positionUpdatedAtEpochSeconds = nowEpochSeconds,
+        positionSpeedRaw = 0.0
+    )
     check(StarLineCommandSafety.stopBlockReason(remoteStarted) == null)
-    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true)) != null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isOnline = null)) == null)
-    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
-    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
+    // A stale true is_move bit must not veto an explicit active remote-start state.
+    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true, positionUpdatedAtEpochSeconds = nowEpochSeconds - 900L)) != null)
+    // A fresh positive speed still blocks STOP, even if r_start is active.
+    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = false, positionSpeedRaw = 4.0)) != null)
+    val appOwnedRun = safe.copy(
+        engineRunning = true,
+        remoteStartActive = false,
+        isMoving = false,
+        positionUpdatedAtEpochSeconds = nowEpochSeconds,
+        positionSpeedRaw = 0.0
+    )
+    // A97 engine-running telemetry plus fresh standstill is enough for the user's explicit STOP.
+    // The local NovaDrive ownership marker must not be required after app upgrades.
+    check(StarLineCommandSafety.stopBlockReason(appOwnedRun) == null)
+    check(StarLineCommandSafety.stopBlockReason(appOwnedRun.copy(positionUpdatedAtEpochSeconds = nowEpochSeconds - 900L)) != null)
+    // A local history marker cannot authorize stopping an engine the A97 says is off.
+    check(StarLineCommandSafety.stopBlockReason(safe) != null)
+    val remoteFlagOnly = safe.copy(remoteStartActive = true, engineRunning = false, isMoving = false,
+        positionUpdatedAtEpochSeconds = nowEpochSeconds, positionSpeedRaw = 0.0)
+    check(StarLineCommandSafety.stopBlockReason(remoteFlagOnly) == null)
 
     val parkedFresh = safe.copy(isMoving = false, positionUpdatedAtEpochSeconds = 1_000L)
     check(StarLinePositionFreshness.isFresh(parkedFresh, 1_100L))
     check(StarLinePositionFreshness.currentMovement(parkedFresh, 1_100L) == false)
-    val staleMoving = parkedFresh.copy(isMoving = true, positionUpdatedAtEpochSeconds = 700L)
+    val staleMoving = parkedFresh.copy(isMoving = true, positionUpdatedAtEpochSeconds = 400L)
     check(!StarLinePositionFreshness.isFresh(staleMoving, 1_100L))
     check(StarLinePositionFreshness.currentMovement(staleMoving, 1_100L) == null)
     val conflictingFlagAtStandstill = parkedFresh.copy(isMoving = true, positionSpeedRaw = 0.0)

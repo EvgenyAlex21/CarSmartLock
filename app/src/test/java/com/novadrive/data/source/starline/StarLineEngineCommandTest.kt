@@ -83,17 +83,21 @@ class StarLineEngineCommandTest {
     }
 
     @Test
-    fun stoppingOnlyAllowsConfirmedRemoteStartWhileStationary() {
+    fun stoppingRequiresConfirmedActiveEngineAndFreshStandstill() {
+        val now = java.time.Instant.now().epochSecond
         val remoteStarted = StarLineState(
             isOnline = true,
             isMoving = false,
+            positionUpdatedAtEpochSeconds = now,
+            positionSpeedRaw = 0.0,
             engineRunning = true,
             remoteStartActive = true
         )
         assertNull(StarLineCommandSafety.stopBlockReason(remoteStarted))
-        assertTrue(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false))!!.contains("только подтверждённый"))
-        assertNull(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false), genericIgnToggle = true))
-        assertTrue(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true), genericIgnToggle = true)!!.contains("стоит"))
+        assertNull(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)))
+        assertTrue(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true, positionSpeedRaw = 6.0))!!.contains("движение"))
+        assertTrue(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(positionUpdatedAtEpochSeconds = now - 900L))!!.contains("свежей GPS-точки"))
+        assertTrue(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(engineRunning = false, remoteStartActive = false))!!.contains("не подтвердил"))
     }
 
     @Test
