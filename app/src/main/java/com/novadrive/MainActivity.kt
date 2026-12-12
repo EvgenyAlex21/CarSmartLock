@@ -1,0 +1,639 @@
+package com.novadrive
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Air
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocalGasStation
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.novadrive.ui.theme.NovaDriveTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { NovaDriveTheme { NovaDriveApp() } }
+    }
+}
+
+private enum class RootTab(val label: String, val icon: ImageVector) {
+    CAR("Авто", Icons.Outlined.DirectionsCar),
+    CONTROL("Управление", Icons.Outlined.Tune),
+    SECURITY("Охрана", Icons.Outlined.Shield),
+    HISTORY("История", Icons.Outlined.History),
+    PROFILE("Профиль", Icons.Outlined.Person)
+}
+
+private enum class IntegrationDialog(val title: String, val body: String) {
+    TENET(
+        "Подключение TENET IOV",
+        "Для реального подключения нужен официальный IOV SDK/API и разрешение на его использование сторонним приложением. Декомпиляция официального APK сама по себе не является разрешённым SDK. Пока команды автомобиля заблокированы."
+    ),
+    STARLINE(
+        "Подключение StarLine",
+        "Подключение будет выполняться через StarLine Open API. AppId и Secret нельзя встраивать в APK или отправлять в переписку. Сначала проверим одобренный сценарий авторизации и схему API, затем добавим защищённую настройку."
+    ),
+    COMMAND(
+        "Управление пока недоступно",
+        "Это предварительная версия интерфейса. Ни одна команда не отправлена. Сначала нужно настроить и проверить официальные подключения TENET и StarLine."
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NovaDriveApp() {
+    var selectedTab by rememberSaveable { mutableStateOf(RootTab.CAR) }
+    var dialog by remember { mutableStateOf<IntegrationDialog?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    fun notifyCommand() {
+        scope.launch {
+            snackbarHostState.showSnackbar("Команда не отправлена: подключение ещё не настроено")
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.systemBars,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            AppTopBar(onNotifications = {
+                scope.launch { snackbarHostState.showSnackbar("Уведомления появятся после подключения телематики") }
+            })
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp
+            ) {
+                RootTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label, maxLines = 1, fontSize = 10.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (selectedTab) {
+                RootTab.CAR -> HomeScreen(
+                    onCommand = { notifyCommand() },
+                    onConnections = { selectedTab = RootTab.PROFILE }
+                )
+                RootTab.CONTROL -> ControlScreen(onCommand = { notifyCommand() })
+                RootTab.SECURITY -> SecurityScreen(onConnect = { dialog = IntegrationDialog.STARLINE })
+                RootTab.HISTORY -> HistoryScreen()
+                RootTab.PROFILE -> ProfileScreen(
+                    onTenet = { dialog = IntegrationDialog.TENET },
+                    onStarLine = { dialog = IntegrationDialog.STARLINE }
+                )
+            }
+        }
+    }
+
+    dialog?.let { current ->
+        AlertDialog(
+            onDismissRequest = { dialog = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(current.title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold) },
+            text = { Text(current.body, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            confirmButton = {
+                TextButton(onClick = { dialog = null }) { Text("Понятно") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AppTopBar(onNotifications: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Text("NOVA DRIVE", fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = 1.8.sp)
+            Text("CONNECTED MOBILITY", fontSize = 8.sp, letterSpacing = 1.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onNotifications) {
+            Icon(Icons.Outlined.NotificationsNone, contentDescription = "Уведомления", tint = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(onCommand: () -> Unit, onConnections: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { VehicleHeroCard(onConnections = onConnections) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ConnectionPill(label = "TENET IOV", value = "НЕ ПОДКЛЮЧЕНО", accent = Color(0xFFFFC56B), modifier = Modifier.weight(1f))
+                ConnectionPill(label = "STARLINE", value = "НЕ ДОБАВЛЕНА", accent = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            }
+        }
+        item { SectionHeader("СОСТОЯНИЕ АВТОМОБИЛЯ", "Данные появятся после подключения") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Пробег", "—", "км", Icons.Outlined.Speed, Modifier.weight(1f))
+                MetricCard("Запас хода", "—", "км", Icons.Outlined.Route, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard("Топливо", "—", "%", Icons.Outlined.LocalGasStation, Modifier.weight(1f))
+                MetricCard("Аккумулятор", "—", "В", Icons.Outlined.BatteryChargingFull, Modifier.weight(1f))
+            }
+        }
+        item { SectionHeader("БЫСТРЫЕ ДЕЙСТВИЯ", "Команды будут доступны после подключения") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickAction("Запуск", Icons.Outlined.PowerSettingsNew, onCommand, Modifier.weight(1f))
+                QuickAction("Замки", Icons.Outlined.Lock, onCommand, Modifier.weight(1f))
+                QuickAction("Климат", Icons.Outlined.Thermostat, onCommand, Modifier.weight(1f))
+            }
+        }
+        item { IntegrationBanner(onConnections) }
+    }
+}
+
+@Composable
+private fun VehicleHeroCard(onConnections: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF1E3545), Color(0xFF14232F), Color(0xFF101923))))
+            .padding(20.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("МОЙ АВТОМОБИЛЬ", color = Color(0xFFB2C7D2), fontSize = 10.sp, letterSpacing = 1.8.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Box(
+                    modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.09f)).padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text("ПРЕДПРОСМОТР", color = Color(0xFF9FEBD5), fontSize = 9.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("TENET T7", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+            Text("Единый центр управления", color = Color(0xFFB2C7D2), fontSize = 13.sp)
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFFC56B)))
+                Spacer(Modifier.width(7.dp))
+                Text("Телематика не подключена", color = Color(0xFFE0EAF0), fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            OutlinedButton(
+                onClick = onConnections,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFF74E7C3)),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text("Настроить подключения", color = Color(0xFFBDF5E4), fontSize = 12.sp)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFFBDF5E4), modifier = Modifier.size(16.dp))
+            }
+        }
+        Icon(
+            imageVector = Icons.Outlined.DirectionsCar,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.10f),
+            modifier = Modifier.align(Alignment.BottomEnd).size(140.dp).padding(end = 4.dp, bottom = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun ConnectionPill(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface).padding(horizontal = 11.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+        Spacer(Modifier.width(7.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.6.sp)
+            Text(value, fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, subtitle: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = MaterialTheme.colorScheme.onSurface)
+        subtitle?.let { Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun MetricCard(title: String, value: String, unit: String, icon: ImageVector, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(title, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.width(5.dp))
+                Text(unit, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAction(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text("Неактивно", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun IntegrationBanner(onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Подключи автомобиль", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Настрой TENET и при необходимости StarLine", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun ControlScreen(onCommand: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SectionHeader("УПРАВЛЕНИЕ АВТОМОБИЛЕМ", "Команды отправляются только после проверки подключения")
+        }
+        item {
+            Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.PowerSettingsNew, null, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Двигатель", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("Удалённый запуск и остановка", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("—", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(onClick = onCommand, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = false) {
+                        Icon(Icons.Outlined.PowerSettingsNew, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Запустить двигатель")
+                    }
+                    OutlinedButton(onClick = onCommand, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = false) {
+                        Text("Остановить двигатель")
+                    }
+                }
+            }
+        }
+        item {
+            SectionHeader("ДОСТУП И КУЗОВ", "Управление через штатную телематику TENET")
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ControlTile("Закрыть двери", Icons.Outlined.Lock, onCommand, Modifier.weight(1f))
+                ControlTile("Открыть двери", Icons.Outlined.LockOpen, onCommand, Modifier.weight(1f))
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ControlTile("Багажник", Icons.Outlined.DirectionsCar, onCommand, Modifier.weight(1f))
+                ControlTile("Сигнал", Icons.Outlined.NotificationsNone, onCommand, Modifier.weight(1f))
+            }
+        }
+        item {
+            SectionHeader("КЛИМАТ", "Параметры будут загружаться из TENET IOV")
+            Spacer(Modifier.height(8.dp))
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Thermostat, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Климат-контроль", fontWeight = FontWeight.SemiBold)
+                        Text("Температура и обогрев сидений", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("— °C", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlTile(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier,
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(23.dp))
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Недоступно", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SecurityScreen(onConnect: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item { SectionHeader("ОХРАНА STARLINE", "Дополнительный модуль — подключается по желанию") }
+        item {
+            Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(30.dp))
+                    }
+                    Text("StarLine не подключён", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("После подключения A97 здесь появятся состояние охраны, тревоги, датчики и доступные команды.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                        Text("Настроить StarLine")
+                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(17.dp))
+                    }
+                }
+            }
+        }
+        item {
+            SectionHeader("ЧТО ПОЯВИТСЯ ПОСЛЕ ПОДКЛЮЧЕНИЯ")
+            Spacer(Modifier.height(4.dp))
+            FeatureRow(Icons.Outlined.Lock, "Охрана", "Постановка и снятие с охраны")
+            FeatureRow(Icons.Outlined.WarningAmber, "Тревоги", "История срабатываний и причины")
+            FeatureRow(Icons.Outlined.Thermostat, "Датчики", "Температура, удар и наклон — если поддерживаются")
+            FeatureRow(Icons.Outlined.Route, "Местоположение", "GPS и история маршрутов при наличии GPS-модуля")
+        }
+    }
+}
+
+@Composable
+private fun FeatureRow(icon: ImageVector, title: String, detail: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun HistoryScreen() {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SectionHeader("ИСТОРИЯ СОБЫТИЙ", "Единый журнал TENET и StarLine")
+        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.size(58.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                }
+                Text("Пока нет событий", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "После подключения систем здесь появятся команды, поездки, тревоги и изменения состояния автомобиля.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            SectionHeader("ПОДКЛЮЧЕНИЯ", "Каждая система авторизуется отдельно")
+        }
+        item {
+            ConnectionCard(
+                title = "TENET IOV",
+                subtitle = "Штатная телематика автомобиля",
+                status = "Не подключено",
+                icon = Icons.Outlined.DirectionsCar,
+                onClick = onTenet
+            )
+        }
+        item {
+            ConnectionCard(
+                title = "StarLine Open API",
+                subtitle = "Необязательный охранный комплекс A97",
+                status = "Не подключено",
+                icon = Icons.Outlined.Security,
+                onClick = onStarLine
+            )
+        }
+        item { SectionHeader("ПРИЛОЖЕНИЕ") }
+        item {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.1.0 · ранняя разработка")
+                }
+            }
+        }
+        item {
+            Text(
+                "NovaDrive не является официальным приложением TENET или StarLine. Подключение выполняется только через разрешённые интерфейсы производителей.",
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConnectionCard(title: String, subtitle: String, status: String, icon: ImageVector, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(status, fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
+            }
+            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ProfileOption(icon: ImageVector, title: String, detail: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+        }
+        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+    }
+}

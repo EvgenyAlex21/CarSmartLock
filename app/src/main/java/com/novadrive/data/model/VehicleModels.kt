@@ -1,0 +1,101 @@
+package com.novadrive.data.model
+
+import java.time.Instant
+
+enum class VehicleSource {
+    TENET,
+    STARLINE
+}
+
+enum class ConnectionStatus {
+    NOT_CONFIGURED,
+    NEEDS_APPROVAL,
+    NEEDS_AUTHENTICATION,
+    CONNECTING,
+    CONNECTED,
+    OFFLINE,
+    ERROR
+}
+
+data class ConnectionInfo(
+    val source: VehicleSource,
+    val status: ConnectionStatus,
+    val displayName: String,
+    val detail: String? = null,
+    val lastUpdated: Instant? = null
+)
+
+data class SourcedValue<T>(
+    val value: T,
+    val source: VehicleSource,
+    val observedAt: Instant,
+    val isStale: Boolean = false
+)
+
+data class TireState(
+    val pressureBar: Double? = null,
+    val temperatureCelsius: Double? = null,
+    val alarm: Boolean? = null
+)
+
+data class DoorState(
+    val frontLeftOpen: Boolean? = null,
+    val frontRightOpen: Boolean? = null,
+    val rearLeftOpen: Boolean? = null,
+    val rearRightOpen: Boolean? = null,
+    val hoodOpen: Boolean? = null,
+    val trunkOpen: Boolean? = null,
+    val windowsOpen: Boolean? = null
+)
+
+data class VehicleSnapshot(
+    val vin: String? = null,
+    val isOnline: SourcedValue<Boolean>? = null,
+    val engineRunning: SourcedValue<Boolean>? = null,
+    val speedKph: SourcedValue<Double>? = null,
+    val mileageKm: SourcedValue<Double>? = null,
+    val fuelPercent: SourcedValue<Double>? = null,
+    val rangeKm: SourcedValue<Double>? = null,
+    val cabinTemperatureCelsius: SourcedValue<Double>? = null,
+    val engineTemperatureCelsius: SourcedValue<Double>? = null,
+    val batteryVoltage: SourcedValue<Double>? = null,
+    val latitude: SourcedValue<Double>? = null,
+    val longitude: SourcedValue<Double>? = null,
+    val doors: SourcedValue<DoorState>? = null,
+    val tires: Map<String, SourcedValue<TireState>> = emptyMap(),
+    val securityArmed: SourcedValue<Boolean>? = null,
+    val alarmTriggered: SourcedValue<Boolean>? = null,
+    val updatedAt: Instant? = null
+)
+
+enum class VehicleCommand {
+    START_ENGINE,
+    STOP_ENGINE,
+    LOCK_DOORS,
+    UNLOCK_DOORS,
+    OPEN_TRUNK,
+    ARM_SECURITY,
+    DISARM_SECURITY,
+    HORN_AND_LIGHTS,
+    START_CLIMATE,
+    STOP_CLIMATE
+}
+
+sealed interface CommandExecution {
+    data class Accepted(
+        val source: VehicleSource,
+        val commandId: String? = null,
+        val message: String = "Команда принята системой"
+    ) : CommandExecution
+
+    data class Rejected(
+        val reason: String,
+        val source: VehicleSource? = null
+    ) : CommandExecution
+}
+
+data class UnifiedVehicleState(
+    val snapshot: VehicleSnapshot,
+    val connections: List<ConnectionInfo>,
+    val isPreview: Boolean = false
+)
