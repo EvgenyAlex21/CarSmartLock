@@ -657,7 +657,7 @@ class StarLineHttpApiClient(
         }
         val dtcs = buildList {
             for (index in 0 until (rawErrors?.length() ?: 0)) {
-                val item = rawErrors.optJSONObject(index) ?: continue
+                val item = rawErrors?.optJSONObject(index) ?: continue
                 val descriptions = item.optJSONObject("descriptions")
                 add(
                     StarLineObdError(
@@ -1272,6 +1272,13 @@ class StarLineHttpApiClient(
 
                 // A fresh read prevents issuing a duplicate command from an old cached state.
                 val before = loadState(deviceId, forceFresh = true)
+                if (before.isOnline == false) {
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "Команда охраны не отправлена: StarLine сообщил, что выбранный блок не в сети.",
+                        observedState = before
+                    )
+                }
                 if (before.isArmed == null) {
                     return@withLock StarLineCommandResult(
                         accepted = false,
@@ -1617,7 +1624,7 @@ class StarLineHttpApiClient(
         if (before.isOnline == false) {
             return StarLineCommandResult(
                 accepted = false,
-                message = "Команда не отправлена: StarLine не подтвердил связь с устройством.",
+                message = "Команда не отправлена: StarLine сообщил, что выбранное устройство не в сети.",
                 observedState = before
             )
         }
@@ -1701,19 +1708,9 @@ class StarLineHttpApiClient(
             return StarLineCommandResult(accepted = false, message = "$detail Запрос не отправлен.", observedState = before)
         }
 
-        val payload = if (timedCommand != null) {
-            // Mirrors the official StarLine 2 command model: ign_start_nn plus
-            // VariableInt(name="minutes", value=selectedMinutes).
-            JSONObject()
-                .put("type", timedCommand.type)
-                .put(timedCommand.type, 1)
-                .put("minutes", timedCommand.minutes)
-        } else {
-            checkNotNull(wireCommand)
-            JSONObject()
-                .put("type", wireCommand.type)
-                .put(wireCommand.valueField, wireCommand.value)
-        }
+        val payload = JSONObject()
+            .put("type", wireCommand.type)
+            .put(wireCommand.valueField, wireCommand.value)
         lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
         vault.put(pendingActionKey, command.name)
         vault.put(pendingAtKey, lastCommandAttemptAtEpochMillis.toString())

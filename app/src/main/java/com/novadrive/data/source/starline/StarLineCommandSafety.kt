@@ -1,9 +1,9 @@
 package com.novadrive.data.source.starline
 
-/** Conservative preflight rules for remote operations. Unknown telemetry fails closed. */
+/** Conservative preflight rules. Unknown safety telemetry fails closed; online=null is tolerated only after the caller has forced a fresh API read, because this A97 schema may omit the online field. */
 object StarLineCommandSafety {
     fun startBlockReason(state: StarLineState): String? = when {
-        state.isOnline == false -> "Запуск заблокирован: блок StarLine не подтвердил связь."
+        state.isOnline == false -> "Запуск заблокирован: StarLine сообщил, что блок не в сети."
         state.isMoving != false -> "Запуск заблокирован: нет подтверждения, что автомобиль стоит."
         state.anyDoorOpen != false -> "Запуск заблокирован: проверь состояние дверей."
         state.hoodOpen != false -> "Запуск заблокирован: проверь состояние капота."
@@ -14,7 +14,7 @@ object StarLineCommandSafety {
     }
 
     fun stopBlockReason(state: StarLineState): String? = when {
-        state.isOnline == false -> "Остановка заблокирована: блок StarLine не подтвердил связь."
+        state.isOnline != true -> "Остановка заблокирована: для безопасной остановки требуется подтверждённая связь с A97."
         state.isMoving != false -> "Остановка заблокирована: нет подтверждения, что автомобиль стоит."
         state.engineRunning != true -> "Остановка заблокирована: работа двигателя не подтверждена."
         state.remoteStartActive != true ->
@@ -23,7 +23,7 @@ object StarLineCommandSafety {
     }
 
     fun armQuietBlockReason(state: StarLineState): String? = when {
-        state.isOnline == false -> "Тихая постановка заблокирована: нет связи с A97."
+        state.isOnline == false -> "Тихая постановка заблокирована: StarLine сообщил, что блок не в сети."
         state.isArmed != false -> "Для тихой постановки охрана должна быть выключена."
         state.isMoving != false -> "Тихая постановка заблокирована: нет подтверждения, что автомобиль стоит."
         state.anyDoorOpen != false || state.hoodOpen != false || state.trunkOpen != false ->
@@ -32,7 +32,7 @@ object StarLineCommandSafety {
     }
 
     fun disarmQuietBlockReason(state: StarLineState): String? = when {
-        state.isOnline == false -> "Тихое снятие заблокировано: нет связи с A97."
+        state.isOnline == false -> "Тихое снятие заблокировано: StarLine сообщил, что блок не в сети."
         state.isArmed != true -> "Охрана уже выключена или её состояние неизвестно."
         else -> null
     }

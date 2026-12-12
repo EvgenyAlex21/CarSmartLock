@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SatelliteAlt
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.SimCard
@@ -166,13 +168,14 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Outlined.Person)
 }
 
-private enum class ProfileToolRoute { VEHICLE_PROFILE, REMINDERS, GEOFENCES, NOTIFICATIONS, STARLINE_PUSH, DIAGNOSTICS, DEVICE_SETTINGS, SMART_COMFORT, OBD, TRACKS, SIM, DEVICE_CODES }
+private enum class ProfileToolRoute { APP_SETTINGS, NOTIFICATION_CENTER, VEHICLE_PROFILE, REMINDERS, GEOFENCES, NOTIFICATIONS, STARLINE_PUSH, DIAGNOSTICS, DEVICE_SETTINGS, SMART_COMFORT, OBD, TRACKS, SIM, DEVICE_CODES }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NovaDriveApp() {
     var selectedTab by rememberSaveable { mutableStateOf(RootTab.CAR) }
     var profileToolRoute by rememberSaveable { mutableStateOf<ProfileToolRoute?>(null) }
+    var profileToolParentRoute by rememberSaveable { mutableStateOf<ProfileToolRoute?>(null) }
     var starLineSetupVisible by rememberSaveable { mutableStateOf(false) }
     var starLineDevice by remember { mutableStateOf<StarLineDevice?>(null) }
     var starLineState by remember { mutableStateOf<StarLineState?>(null) }
@@ -368,13 +371,6 @@ private fun NovaDriveApp() {
                 vin = it.vin.orEmpty(),
                 category = "Легковой"
             )
-        }
-    }
-
-    LaunchedEffect(profileToolRoute, starLineDevice?.id) {
-        val id = starLineDevice?.id
-        if (profileToolRoute == ProfileToolRoute.STARLINE_PUSH && !id.isNullOrBlank() && starLinePushDeviceId != id) {
-            refreshStarLinePushConfig(id)
         }
     }
 
@@ -629,6 +625,13 @@ private fun NovaDriveApp() {
         }
     }
 
+    LaunchedEffect(profileToolRoute, starLineDevice?.id) {
+        val id = starLineDevice?.id
+        if (profileToolRoute == ProfileToolRoute.STARLINE_PUSH && !id.isNullOrBlank() && starLinePushDeviceId != id) {
+            refreshStarLinePushConfig(id)
+        }
+    }
+
     fun refreshStarLineSimTariffs(deviceId: String) {
         if (deviceId.isBlank() || starLineSimTariffsLoading) return
         scope.launch {
@@ -807,7 +810,7 @@ private fun NovaDriveApp() {
             } catch (failure: Exception) {
                 val message = failure.message ?: "Ошибка при отправке запроса запуска StarLine."
                 securityCommandMessage = message
-                snackbarHostState.showSnackbar("Не удалось подтвердить команду. Обнови состояние автомобиля перед повторной попыткой.")
+                snackbarHostState.showSnackbar("Команда не подтверждена: ${toFriendlyCommandMessage(message)}")
             } finally {
                 securityCommandBusy = false
             }
@@ -890,7 +893,7 @@ private fun NovaDriveApp() {
             } catch (failure: Exception) {
                 val message = failure.message ?: "Ошибка при отправке команды StarLine."
                 securityCommandMessage = message
-                snackbarHostState.showSnackbar("Не удалось подтвердить команду. Обнови состояние автомобиля перед повторной попыткой.")
+                snackbarHostState.showSnackbar("Команда не подтверждена: ${toFriendlyCommandMessage(message)}")
             } finally {
                 securityCommandBusy = false
             }
@@ -902,9 +905,18 @@ private fun NovaDriveApp() {
         contentWindowInsets = WindowInsets.systemBars,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            AppTopBar(onNotifications = {
-                scope.launch { snackbarHostState.showSnackbar("Новых уведомлений пока нет") }
-            })
+            AppTopBar(
+                onNotifications = {
+                    selectedTab = RootTab.PROFILE
+                    profileToolParentRoute = null
+                    profileToolRoute = ProfileToolRoute.NOTIFICATION_CENTER
+                },
+                onSettings = {
+                    selectedTab = RootTab.PROFILE
+                    profileToolParentRoute = null
+                    profileToolRoute = ProfileToolRoute.APP_SETTINGS
+                }
+            )
         },
         bottomBar = {
             NavigationBar(
@@ -980,6 +992,27 @@ private fun NovaDriveApp() {
                     onClear = { historyStore.clear(); historyEvents = emptyList() }
                 )
                 RootTab.PROFILE -> when (profileToolRoute) {
+                    ProfileToolRoute.APP_SETTINGS -> AppSettingsScreen(
+                        deviceName = starLineDevice?.name,
+                        connected = starLineDevice != null,
+                        onBack = { profileToolRoute = null; profileToolParentRoute = null },
+                        onOpen = { route ->
+                            profileToolParentRoute = ProfileToolRoute.APP_SETTINGS
+                            profileToolRoute = route
+                        }
+                    )
+                    ProfileToolRoute.NOTIFICATION_CENTER -> NotificationCenterScreen(
+                        events = historyEvents,
+                        onBack = { profileToolRoute = null; profileToolParentRoute = null },
+                        onOpenNotificationSettings = {
+                            profileToolParentRoute = ProfileToolRoute.NOTIFICATION_CENTER
+                            profileToolRoute = ProfileToolRoute.NOTIFICATIONS
+                        },
+                        onOpenHistory = {
+                            profileToolRoute = null
+                            selectedTab = RootTab.HISTORY
+                        }
+                    )
                     ProfileToolRoute.VEHICLE_PROFILE -> VehicleProfileEditorScreen(
                         profile = localVehicleProfile,
                         hasSelectedDevice = starLineDevice != null,
@@ -1030,14 +1063,14 @@ private fun NovaDriveApp() {
                                 }
                             }
                         },
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.REMINDERS -> RemindersScreen(
                         reminders = localReminders,
                         currentMileageKm = starLineState?.mileageKm,
                         currentMotorHours = starLineState?.motorHours,
                         dueIds = localReminders.filter { !it.notified && localFeaturesStore.isReminderDue(it, starLineState?.mileageKm, starLineState?.motorHours) }.map { it.id }.toSet(),
-                        onBack = { profileToolRoute = null },
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null },
                         onAdd = { reminder ->
                             localReminders = localFeaturesStore.saveReminder(reminder)
                             processLocalVehicleFeatures(starLineState)
@@ -1050,13 +1083,13 @@ private fun NovaDriveApp() {
                         currentLatitude = starLineState?.latitude,
                         currentLongitude = starLineState?.longitude,
                         currentPositionAt = starLineState?.positionUpdatedAtEpochSeconds,
-                        onBack = { profileToolRoute = null },
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null },
                         onAdd = { zone -> localGeofences = localFeaturesStore.saveGeofence(zone) },
                         onDelete = { id -> localGeofences = localFeaturesStore.deleteGeofence(id) }
                     )
                     ProfileToolRoute.NOTIFICATIONS -> NotificationSettingsScreen(
                         enabled = localNotificationSettings,
-                        onBack = { profileToolRoute = null },
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null },
                         onToggle = { category, checked ->
                             localFeaturesStore.setNotificationEnabled(category, checked)
                             localNotificationSettings = localNotificationSettings + (category to checked)
@@ -1072,14 +1105,14 @@ private fun NovaDriveApp() {
                         error = starLinePushError,
                         onRefresh = { starLineDevice?.id?.let(::refreshStarLinePushConfig) },
                         onSave = { config -> starLineDevice?.id?.let { saveStarLinePushConfig(it, config) } },
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.DIAGNOSTICS -> VehicleDiagnosticsScreen(
                         deviceName = starLineDevice?.name,
                         state = starLineState,
                         refreshing = starLineRefreshing,
                         onRefresh = { refreshStarLine() },
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.DEVICE_SETTINGS -> DeviceSettingsOverviewScreen(
                         deviceSettings = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id },
@@ -1095,12 +1128,12 @@ private fun NovaDriveApp() {
                         onSaveSensors = { config -> starLineDevice?.id?.let { saveStarLineSensorSettings(it, config) } },
                         onOpenSmartComfort = { profileToolRoute = ProfileToolRoute.SMART_COMFORT },
                         onOpenSim = { profileToolRoute = ProfileToolRoute.SIM },
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.SMART_COMFORT -> SmartComfortOverviewScreen(
                         state = starLineState,
                         comfortOptions = starLineComfortDetails.takeIf { starLineSettingsDeviceId == starLineDevice?.id }.orEmpty(),
-                        onBack = { profileToolRoute = null },
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null },
                         onRefresh = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
                         onSave = { options -> starLineDevice?.id?.let { saveStarLineComfortOptions(it, options) } },
                         loading = starLineSettingsLoading,
@@ -1113,14 +1146,14 @@ private fun NovaDriveApp() {
                         loading = starLineObdLoading,
                         error = starLineObdError,
                         onRefresh = { starLineDevice?.id?.let(::refreshStarLineObd) },
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.TRACKS -> StarLineTrackReplayScreen(
                         track = starLineTrack.takeIf { starLineTrackDeviceId == starLineDevice?.id },
                         loading = starLineTrackLoading,
                         error = starLineTrackError,
                         onLoadDay = { date -> starLineDevice?.id?.let { refreshStarLineTrack(it, date) } },
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.SIM -> SimManagementOverviewScreen(
                         deviceName = starLineDevice?.name,
@@ -1140,12 +1173,12 @@ private fun NovaDriveApp() {
                         readOnly = starLineDevice?.isShared == true,
                         simSaveMessage = vehicleProfileSaveMessage,
                         onSaveSimSlots = { slots, phone -> starLineDevice?.id?.let { saveStarLineSimSlots(it, slots, phone) } },
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.DEVICE_CODES -> DeviceAccessCodesScreen(
                         vault = secretVault,
                         deviceId = starLineDevice?.id,
-                        onBack = { profileToolRoute = null }
+                        onBack = { profileToolRoute = profileToolParentRoute; profileToolParentRoute = null }
                     )
                     null -> ProfileScreen(
                         onStarLine = { starLineSetupVisible = true },
@@ -1153,12 +1186,10 @@ private fun NovaDriveApp() {
                         settingsLoading = starLineSettingsLoading,
                         settingsError = starLineSettingsError,
                         starLineSettings = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id },
-                        comfortOptions = starLineComfortOptions.takeIf { starLineSettingsDeviceId == starLineDevice?.id }.orEmpty(),
                         starLineDevice = starLineDevice,
                         starLineState = starLineState,
-                        controls = starLineControls,
                         vehicleProfile = localVehicleProfile,
-                        onOpenTools = { route -> profileToolRoute = route }
+                        onOpenTools = { route -> profileToolParentRoute = null; profileToolRoute = route }
                     )
                 }
             }
@@ -1307,7 +1338,7 @@ private fun NovaDriveApp() {
 }
 
 @Composable
-private fun AppTopBar(onNotifications: () -> Unit) {
+private fun AppTopBar(onNotifications: () -> Unit, onSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1330,7 +1361,10 @@ private fun AppTopBar(onNotifications: () -> Unit) {
         }
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onNotifications) {
-            Icon(Icons.Outlined.NotificationsNone, contentDescription = "Уведомления", tint = MaterialTheme.colorScheme.onSurface)
+            Icon(Icons.Outlined.NotificationsNone, contentDescription = "Уведомления и события", tint = MaterialTheme.colorScheme.onSurface)
+        }
+        IconButton(onClick = onSettings) {
+            Icon(Icons.Outlined.Settings, contentDescription = "Настройки", tint = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -1911,13 +1945,17 @@ private fun StarLineControlScreen(
                                     fontSize = 14.sp
                                 )
                             }
-                            Text(if (state?.isOnline == false) "Нет связи" else "Данные получены", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                            Text(
+                                when (state?.isOnline) { true -> "Блок на связи"; false -> "Нет связи"; null -> "API ответил; поле online не предусмотрено" },
+                                color = if (state?.isOnline == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
+                                fontSize = 10.sp
+                            )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onCommand(StarLineCommand.ARM) },
-                                enabled = !commandBusy && state?.isArmed == false && armAvailable,
+                                enabled = !commandBusy && state != null && state.isOnline != false && state.isArmed == false && armAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp),
                                 contentPadding = PaddingValues(vertical = 12.dp)
@@ -1928,7 +1966,7 @@ private fun StarLineControlScreen(
                             }
                             OutlinedButton(
                                 onClick = { onCommand(StarLineCommand.DISARM) },
-                                enabled = !commandBusy && state?.isArmed == true && disarmAvailable,
+                                enabled = !commandBusy && state != null && state.isOnline != false && state.isArmed == true && disarmAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp),
                                 contentPadding = PaddingValues(vertical = 12.dp)
@@ -1982,12 +2020,20 @@ private fun StarLineControlScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("ПРОВЕРКА ПЕРЕД ЗАПУСКОМ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            ReadinessLine("Связь с блоком", state?.isOnline, unknownLabel = "API ответил; online не передан")
+                            ReadinessLine("Связь с блоком", state?.isOnline, unknownLabel = "API ответил; поле online не предусмотрено")
                             ReadinessLine("Автомобиль стоит", state?.isMoving?.not(), unknownLabel = "Нет свежего признака движения")
                             ReadinessLine("Двери закрыты", state?.anyDoorOpen?.not(), unknownLabel = "Состояние дверей не передано")
                             ReadinessLine("Капот закрыт", state?.hoodOpen?.not(), unknownLabel = "Состояние капота не передано")
                             ReadinessLine("Багажник закрыт", state?.trunkOpen?.not(), unknownLabel = "Состояние багажника не передано")
                             ReadinessLine("Двигатель остановлен", state?.engineRunning?.not(), unknownLabel = "Состояние двигателя не передано")
+                            if (state?.isOnline == null) {
+                                Text(
+                                    "В схеме API этого A97 отдельное поле online не предусмотрено. Перед отправкой NovaDrive заново считывает состояние; явный offline блокирует команду.",
+                                    fontSize = 9.sp,
+                                    lineHeight = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2733,22 +2779,11 @@ private fun ProfileScreen(
     settingsLoading: Boolean,
     settingsError: String?,
     starLineSettings: StarLineDeviceSettings?,
-    comfortOptions: List<String>,
     starLineDevice: StarLineDevice?,
     starLineState: StarLineState?,
-    controls: List<StarLineControl>,
     vehicleProfile: LocalVehicleProfile?,
     onOpenTools: (ProfileToolRoute) -> Unit
 ) {
-    val remoteStart = starLineState?.remoteStartCapabilities
-    val remoteStartOptions = listOfNotNull(
-        remoteStart?.temperature?.takeIf { it }?.let { "По температуре" },
-        remoteStart?.period?.takeIf { it }?.let { "Периодический запуск" },
-        remoteStart?.battery?.takeIf { it }?.let { "По напряжению АКБ" },
-        remoteStart?.schedule?.takeIf { it }?.let { "По расписанию" }
-    )
-    val controlKeys = (starLineDevice?.supportedControlTypes.orEmpty() + controls.map { it.key }).distinct()
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
@@ -2772,10 +2807,10 @@ private fun ProfileScreen(
                             when (starLineState?.isOnline) {
                                 true -> "На связи"
                                 false -> "Нет связи"
-                                null -> if (starLineDevice != null) "Подключён" else "Нет данных"
+                                null -> if (starLineState != null) "API ответил; online не передан" else if (starLineDevice != null) "Связь не проверена" else "Нет данных"
                             },
                             fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (starLineState?.isOnline == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -2827,175 +2862,193 @@ private fun ProfileScreen(
                 }
             }
         }
-        item { SectionHeader("SIM-КАРТА И ДОСТУП", "Данные, доступные в текущем API подключённого A97") }
+        item { SectionHeader("НАСТРОЙКИ И ФУНКЦИИ", "Все параметры собраны в одном месте") }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.SimCard, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(9.dp))
+                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Settings, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(11.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Управление SIM-картами", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Основной номер и номера подтверждённых слотов SIM1/SIM2 редактируются через профиль устройства с повторным чтением. Каталог тарифов доступен для просмотра; переключение SIM и покупка/подключение платных тарифов пока не выполняются.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Настройки приложения и автомобиля", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Уведомления, автозапуск, SIM, комфорт, диагностика и маршруты", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(9.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Коды к устройству", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Сервисный и экстренный коды не возвращаются текущим read-only API. NovaDrive не пытается извлекать или подбирать их.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                    Button(onClick = { onOpenTools(ProfileToolRoute.APP_SETTINGS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                        Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Открыть настройки")
                     }
-                }
-            }
-        }
-        item { SectionHeader("ПОДКЛЮЧЕНИЯ", "Источники данных автомобиля") }
-        item {
-            ConnectionCard(
-                title = "StarLine Open API",
-                subtitle = "Охрана, телеметрия и команды A97",
-                status = starLineDevice?.let { "ПОДКЛЮЧЕНО · ${it.name}" } ?: "НЕ ПОДКЛЮЧЕНО",
-                icon = Icons.Outlined.Security,
-                onClick = onStarLine
-            )
-        }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.DirectionsCar, null, tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("TENET IOV", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("Штатная телематика TENET T7", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("ПОДКЛЮЧЕНИЕ ОТЛОЖЕНО", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-        item { SectionHeader("ВОЗМОЖНОСТИ УСТРОЙСТВА", "Только данные, фактически возвращённые A97") }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    ProfileInfoRow("Командные alias", if (controlKeys.isNotEmpty()) controlKeys.size.toString() else null)
-                    ProfileInfoRow("Функции API", starLineState?.supportedFunctions?.size?.toString())
-                    ProfileInfoRow("Опции комфорта", starLineState?.comfortOptions?.size?.toString())
-                    ProfileInfoRow("Датчики reed", starLineState?.reedSensorCount?.toString())
-                    ProfileInfoRow("GPS спутники", starLineState?.gpsSatellites?.toString())
-                    ProfileInfoRow("Уровень GSM", starLineState?.gsmSignalLevel?.toString())
-                    ProfileInfoRow("Напряжение АКБ", starLineState?.batteryVoltage?.let { "${formatOneDecimal(it)} В" })
-                    ProfileInfoRow("Баланс SIM", starLineState?.simBalance?.let { formatSimBalance(it.value, it.currency) })
-                }
-            }
-        }
-        item { SectionHeader("НАСТРОЙКИ УСТРОЙСТВА", "Состояние доступности через публичный API") }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ReadOnlyFeatureRow("Основные параметры", "Состояние охраны, двигателя, дверей и датчиков читается из телеметрии A97.", starLineState != null)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ReadOnlyFeatureRow(
-                        "Запуск и остановка двигателя",
-                        when {
-                            controlKeys.contains("ign_start") && controlKeys.contains("ign_stop") -> "Устройство объявило отдельные команды ign_start и ign_stop."
-                            controlKeys.contains("ign") -> "A97 объявил capability управления двигателем ign; NovaDrive отправляет отдельные wire-команды ign_start/ign_stop."
-                            controlKeys.contains("ign_start") -> "Доступен запуск ign_start; отдельная команда остановки не объявлена."
-                            else -> "Управление двигателем не объявлено в каталоге выбранного A97."
-                        },
-                        StarLineCommandProtocol.supportsEngineStart(controlKeys) && StarLineCommandProtocol.supportsEngineStop(controlKeys)
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ReadOnlyFeatureRow("Режимы автозапуска", if ("Автозапуск" in starLineSettings?.availableSections.orEmpty()) "Раздел автозапуска обнаружен. Поля, которые вернул A97 и для которых реализована проверка диапазона, можно изменить и подтвердить повторным чтением." else if (remoteStartOptions.isNotEmpty()) remoteStartOptions.joinToString(" · ") else "Данные автозапуска пока не получены.", "Автозапуск" in starLineSettings?.availableSections.orEmpty() || remoteStartOptions.isNotEmpty())
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ReadOnlyFeatureRow("Телематика", "GPS, GSM, температура, аккумулятор, баланс и пробег — если эти поля возвращаются комплектацией.", starLineState?.let { it.gpsSatellites != null || it.gsmSignalLevel != null || it.batteryVoltage != null } == true || "Телематика и мониторинг" in starLineSettings?.availableSections.orEmpty())
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ReadOnlyFeatureRow("Настройка датчиков", if ("Датчики удара" in starLineSettings?.availableSections.orEmpty()) "Доступны просмотр и изменение переданных порогов удара/наклона с повторной проверкой. Остальные датчики остаются read-only." else "NovaDrive показывает полученные статусы датчиков; параметры чувствительности появятся, если их вернёт A97.", starLineState?.alarmFlags != null || "Датчики удара" in starLineSettings?.availableSections.orEmpty())
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ReadOnlyFeatureRow("Умный комфорт", if (comfortOptions.isNotEmpty()) "Найдено опций: ${comfortOptions.size}. ${comfortOptions.take(4).joinToString(" · ")}" else "Поддерживаемые опции комфорта ещё не загружены или не предоставлены этой комплектацией.", comfortOptions.isNotEmpty())
-                    if (starLineSettings?.availableSections?.isNotEmpty() == true) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        ReadOnlyFeatureRow("Разделы настроек", starLineSettings.availableSections.joinToString(" · "), true)
-                    }
-                }
-            }
-        }
-        item { SectionHeader("ПЛАНИРОВАНИЕ И УВЕДОМЛЕНИЯ", "Локальные инструменты NovaDrive") }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.REMINDERS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Напоминания по дате, пробегу и моточасам")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.GEOFENCES) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Place, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Геозоны · до 3 точек")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.NOTIFICATIONS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Локальные уведомления NovaDrive")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.STARLINE_PUSH) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Push-категории StarLine · сервер")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.DIAGNOSTICS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Info, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Диагностика автомобиля и датчиков")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.DEVICE_SETTINGS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Настройки устройства")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.SMART_COMFORT) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Thermostat, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Умный комфорт")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.OBD) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Info, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("OBD и ошибки DTC")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.TRACKS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Route, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Маршруты и воспроизведение")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.SIM) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.SimCard, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("SIM-карта и баланс")
-                    }
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.DEVICE_CODES) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Lock, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Сервисный и экстренный коды")
-                    }
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("ОГРАНИЧЕНИЯ ИНТЕГРАЦИИ STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-                    Text(
-                        "Напоминания и геозоны NovaDrive локальные. VIN/госномер, основной номер и переданные SIM-номера сохраняются через профиль StarLine с повторным чтением. Каталог тарифов можно запросить, а подключение доступно только после отдельного подтверждения; стоимость может привести к списанию у оператора. Серверные push-категории сохраняются только для полей, реально возвращённых API. Автозапуск, датчики и объявленные опции умного комфорта имеют типизированные редакторы с проверкой повторным чтением. Webasto доступна как команда только при alias webasto; редактор её расписаний, полная CAN-конфигурация, сетевые/APN и SMS-настройки пока не подтверждены. Сервисный и экстренный коды — локальные защищённые заметки в Android Keystore, не изменение кодов блока.",
-                        fontSize = 11.sp,
-                        lineHeight = 17.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-        item { SectionHeader("ПРИЛОЖЕНИЕ") }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("NovaDrive", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Версия 0.9.5 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                    OutlinedButton(onClick = onStarLine, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                        Icon(Icons.Outlined.Security, null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (starLineDevice == null) "Подключить StarLine" else "Управление подключением StarLine")
                     }
                 }
             }
         }
         item {
             Text(
-                "NovaDrive не является официальным приложением TENET или StarLine. Команды отправляются через подключённый StarLine Open API.",
+                "Команды управления находятся во вкладке «Управление». Колокольчик открывает ленту событий, шестерёнка вверху — настройки.",
                 fontSize = 10.sp,
                 lineHeight = 15.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun AppSettingsScreen(
+    deviceName: String?,
+    connected: Boolean,
+    onBack: () -> Unit,
+    onOpen: (ProfileToolRoute) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад", modifier = Modifier.size(20.dp)) }
+                Column(Modifier.weight(1f)) {
+                    Text("Настройки", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("Параметры NovaDrive и подключённого автомобиля", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (connected) deviceName ?: "StarLine подключён" else "StarLine не подключён", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Доступность команд зависит от связи с блоком и списка функций, который вернул StarLine.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("TENET IOV", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("ПОДКЛЮЧЕНИЕ ОТЛОЖЕНО", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                    Text("Удалённые команды TENET T7 пока не включены: для них нужны разрешённый SDK/API и отдельная действующая IOV-сессия. Обычный вход в аккаунт TENET сам по себе не подтверждает доступ к командам.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item { SettingsGroupTitle("АВТОМОБИЛЬ И УСТРОЙСТВО") }
+        item { SettingsAction("Данные автомобиля", "Название, госномер, VIN и категория", Icons.Outlined.DirectionsCar) { onOpen(ProfileToolRoute.VEHICLE_PROFILE) } }
+        item { SettingsAction("Настройки StarLine A97", "Автозапуск, датчики и параметры, подтверждённые API", Icons.Outlined.Tune) { onOpen(ProfileToolRoute.DEVICE_SETTINGS) } }
+        item { SettingsAction("Умный комфорт", "Подогревы и функции, которые объявил блок", Icons.Outlined.Thermostat) { onOpen(ProfileToolRoute.SMART_COMFORT) } }
+        item { SettingsAction("SIM-карта и баланс", "Номера, слоты SIM, баланс и каталог тарифов", Icons.Outlined.SimCard) { onOpen(ProfileToolRoute.SIM) } }
+        item { SettingsAction("Сервисный и экстренный коды", "Защищённое локальное хранение заметок", Icons.Outlined.Lock) { onOpen(ProfileToolRoute.DEVICE_CODES) } }
+        item { SettingsGroupTitle("УВЕДОМЛЕНИЯ И ПЛАНИРОВАНИЕ") }
+        item { SettingsAction("Уведомления NovaDrive", "Разрешения и категории локальных уведомлений", Icons.Outlined.NotificationsNone) { onOpen(ProfileToolRoute.NOTIFICATIONS) } }
+        item { SettingsAction("Push-уведомления StarLine", "Категории, которые доступны на сервере StarLine", Icons.Outlined.NotificationsNone) { onOpen(ProfileToolRoute.STARLINE_PUSH) } }
+        item { SettingsAction("Напоминания", "По дате, пробегу и моточасам", Icons.Outlined.Timer) { onOpen(ProfileToolRoute.REMINDERS) } }
+        item { SettingsAction("Геозоны", "Оповещения при входе и выходе из зоны", Icons.Outlined.Route) { onOpen(ProfileToolRoute.GEOFENCES) } }
+        item { SettingsGroupTitle("ДИАГНОСТИКА И ДАННЫЕ") }
+        item { SettingsAction("Диагностика автомобиля", "Состояние телематики, двигателя и датчиков", Icons.Outlined.Info) { onOpen(ProfileToolRoute.DIAGNOSTICS) } }
+        item { SettingsAction("OBD и ошибки DTC", "Данные OBD, если они передаются блоком", Icons.Outlined.Info) { onOpen(ProfileToolRoute.OBD) } }
+        item { SettingsAction("Маршруты", "Загрузка GPS-трека и воспроизведение поездки", Icons.Outlined.Route) { onOpen(ProfileToolRoute.TRACKS) } }
+        item {
+            Text("Недоступные функции не включаются искусственно: NovaDrive показывает только те команды и поля, которые подтвердил подключённый блок. Сохранение параметров проверяется повторным чтением, когда API это поддерживает.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupTitle(title: String) {
+    Text(title, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 3.dp))
+}
+
+@Composable
+private fun SettingsAction(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(15.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
+    ) {
+        Icon(icon, null, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(17.dp))
+    }
+}
+
+@Composable
+private fun NotificationCenterScreen(
+    events: List<VehicleHistoryEvent>,
+    onBack: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenHistory: () -> Unit
+) {
+    val orderedEvents = events.sortedByDescending { it.occurredAtEpochSeconds }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад", modifier = Modifier.size(20.dp)) }
+                Column(Modifier.weight(1f)) {
+                    Text("Уведомления", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("Последние события автомобиля", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(if (orderedEvents.isEmpty()) "Пока нет событий" else "Событий: ${orderedEvents.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Здесь собраны события, сохранённые NovaDrive: изменения состояния при обновлении данных и записи StarLine, загруженные через раздел «История». Это не оперативная push-лента и не гарантированно полный архив сервера.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp)); Text("Настроить уведомления")
+                    }
+                }
+            }
+        }
+        if (orderedEvents.isEmpty()) {
+            item {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+                        Text("Новых событий пока нет", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("После обновления состояния или загрузки истории StarLine новые записи появятся здесь.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        } else {
+            items(orderedEvents.take(100), key = { it.id }) { event ->
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 1.dp).size(19.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(event.title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text(event.detail, fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${formatUiTimestamp(event.occurredAtEpochSeconds)} · ${event.source}", fontSize = 9.sp, color = MaterialTheme.colorScheme.tertiary)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            OutlinedButton(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Outlined.History, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp)); Text("Открыть полную историю")
+            }
         }
     }
 }
