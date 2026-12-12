@@ -6,19 +6,19 @@ from pathlib import Path
 import sys
 s = Path(sys.argv[1]).read_text()
 checks = {
-    "home status distinguishes account auth from IOV session": 'АККАУНТ ПОДКЛЮЧЁН · IOV SDK НЕТ' in s and 'TENET активирован · NovaDrive не подключён' in s,
-    "confirmed tiles receive click callbacks": s.count('onClick = { pendingAction =') >= 3,
-    "confirmed tile card has click handler": 'Card(\n        onClick = onClick,' in s,
-    "catalog card opens feature detail": 'onClick = { selectedFeature = feature }' in s,
-    "catalog feature dialog explains disabled send": 'Сейчас команда не отправлена: IOV SDK-сессия NovaDrive отсутствует.' in s,
-    "connection requirements dialog is reachable": 'onClick = { showConnectionInfo = true }' in s,
-    "account login is reachable from Control tab": 'onConnectAccount = { tenetSetupVisible = true }' in s and 'Войти в TENET' in s,
-    "garage retry callback is wired": 'onRetryGarage = ::retryTenetGarageCheck' in s,
-    "startup does not poll garage automatically": 'Do not repeatedly hit the garage endpoint at every cold start' in s,
+    "TENET IOV remains explicitly deferred in profile": '"TENET IOV"' in s and '"ПОДКЛЮЧЕНИЕ ОТЛОЖЕНО"' in s,
+    "account login and garage diagnostics are not exposed in normal UI": 'TenetAccountSetupDialog' not in s and 'TenetAccountApiClient' not in s,
+    "control tab is routed to StarLine controls": 'RootTab.CONTROL -> StarLineControlScreen(' in s,
+    "only StarLine ARM/DISARM are wired to action callbacks": 'onArm = { pendingSecurityCommand = StarLineCommand.ARM }' in s and 'onDisarm = { pendingSecurityCommand = StarLineCommand.DISARM }' in s,
+    "security page is a user-facing summary": 'SectionHeader("ОХРАНА STARLINE"' in s and 'data.functions' not in s,
+    "raw TENET gateway status is not shown in the normal UI": 'HTTP 503' not in s and 'GET /garage/v1/Cars' not in s,
+    "car dashboard uses the T7 visualization": 'TenetT7Visualization(' in s,
+    "embedded map is linked to StarLine coordinates": 'VehicleMapView(latitude = latitude, longitude = longitude)' in s,
+    "debug command catalog is not rendered in the app shell": 'ctrls_library' not in s and '29 функций' not in s and 'СВЕРКА СО СПИСКОМ' not in s,
 }
 for label, ok in checks.items():
     if not ok:
         raise SystemExit(f"FAILED: {label}")
     print(f"OK: {label}")
-print("TENET_IOV_UI_INTERACTION_SMOKE_OK")
+print("NOVADRIVE_STARLINE_FIRST_UI_SMOKE_OK")
 PY

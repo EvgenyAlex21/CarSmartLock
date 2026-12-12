@@ -97,7 +97,7 @@ fun VehicleMapView(
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setSupportMultipleWindows(false)
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.userAgentString = "NovaDrive/0.7.2 (Android; vehicle map)"
+                    settings.userAgentString = "${settings.userAgentString} NovaDrive/0.8.3 (Android; embedded vehicle map)"
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -113,7 +113,10 @@ fun VehicleMapView(
                             request: android.webkit.WebResourceRequest?,
                             error: android.webkit.WebResourceError?
                         ) {
-                            if (request?.isForMainFrame == true) reportLoadState(false, true)
+                            val failedUrl = request?.url?.toString().orEmpty()
+                            if (request?.isForMainFrame == true || failedUrl.contains("tile.openstreetmap.org", ignoreCase = true)) {
+                                reportLoadState(false, true)
+                            }
                         }
 
                         override fun onReceivedHttpError(
@@ -121,7 +124,10 @@ fun VehicleMapView(
                             request: android.webkit.WebResourceRequest?,
                             errorResponse: android.webkit.WebResourceResponse?
                         ) {
-                            if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
+                            val failedUrl = request?.url?.toString().orEmpty()
+                            val isMapResource = request?.isForMainFrame == true ||
+                                failedUrl.contains("tile.openstreetmap.org", ignoreCase = true)
+                            if (isMapResource && (errorResponse?.statusCode ?: 200) >= 400) {
                                 reportLoadState(false, true)
                             }
                         }
