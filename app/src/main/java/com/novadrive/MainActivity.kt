@@ -66,6 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -96,8 +97,21 @@ import com.novadrive.data.source.starline.StarLineHttpApiClient
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineCommand
 import com.novadrive.data.source.starline.StarLineCommandSafety
+import com.novadrive.data.source.starline.StarLineCommandProtocol
 import com.novadrive.data.source.starline.StarLineControl
 import com.novadrive.data.source.starline.StarLineObservedActionCatalog
+import com.novadrive.ui.RemindersScreen
+import com.novadrive.ui.NotificationSettingsScreen
+import com.novadrive.ui.GeofencesScreen
+import com.novadrive.ui.VehicleDiagnosticsScreen
+import com.novadrive.ui.DeviceSettingsOverviewScreen
+import com.novadrive.ui.SmartComfortOverviewScreen
+import com.novadrive.data.local.VehicleReminder
+import com.novadrive.data.local.VehicleGeofence
+import com.novadrive.data.local.ReminderMetric
+import com.novadrive.data.local.LocalVehicleNotificationManager
+import com.novadrive.data.local.LocalVehicleFeaturesStore
+import com.novadrive.data.local.LocalNotificationCategory
 import com.novadrive.data.source.starline.StarLineDeviceSettings
 import com.novadrive.data.history.StarLineHistoryDiff
 import com.novadrive.data.history.VehicleHistoryEvent
@@ -129,10 +143,13 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Outlined.Person)
 }
 
+private enum class ProfileToolRoute { REMINDERS, GEOFENCES, NOTIFICATIONS, DIAGNOSTICS, DEVICE_SETTINGS, SMART_COMFORT }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NovaDriveApp() {
     var selectedTab by rememberSaveable { mutableStateOf(RootTab.CAR) }
+    var profileToolRoute by rememberSaveable { mutableStateOf<ProfileToolRoute?>(null) }
     var starLineSetupVisible by rememberSaveable { mutableStateOf(false) }
     var starLineDevice by remember { mutableStateOf<StarLineDevice?>(null) }
     var starLineState by remember { mutableStateOf<StarLineState?>(null) }
@@ -141,6 +158,7 @@ private fun NovaDriveApp() {
     var starLineRefreshMessage by remember { mutableStateOf<String?>(null) }
     var starLineLastRefreshAtEpochSeconds by remember { mutableStateOf<Long?>(null) }
     var starLineControls by remember { mutableStateOf<List<StarLineControl>>(emptyList()) }
+    var starLineControlsDeviceId by remember { mutableStateOf<String?>(null) }
     var starLineControlsLoading by remember { mutableStateOf(false) }
     var starLineControlsError by remember { mutableStateOf<String?>(null) }
     var starLineDeviceSettings by remember { mutableStateOf<StarLineDeviceSettings?>(null) }
@@ -159,27 +177,112 @@ private fun NovaDriveApp() {
     val secretVault = remember(appContext) { AndroidSecretVault(appContext) }
     val starLineApi = remember(secretVault) { StarLineHttpApiClient(secretVault) }
     val historyStore = remember(appContext) { VehicleHistoryStore(appContext) }
+    val localFeaturesStore = remember(appContext) { LocalVehicleFeaturesStore(appContext) }
+    var localReminders by remember(localFeaturesStore) { mutableStateOf(localFeaturesStore.reminders()) }
+    var localGeofences by remember(localFeaturesStore) { mutableStateOf(localFeaturesStore.geofences()) }
+    var localNotificationSettings by remember(localFeaturesStore) { mutableStateOf(LocalNotificationCategory.entries.associateWith(localFeaturesStore::notificationEnabled)) }
     var historyEvents by remember(historyStore) { mutableStateOf(historyStore.readAll()) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
+    suspend fun refreshStarLineControlLibraryNow(deviceId: String) {
+        if (deviceId.isBlank()) return
+        if (starLineControlsDeviceId != deviceId) {
+            // Never show command aliases from a previously selected vehicle.
+            starLineControls = emptyList()
+            starLineControlsDeviceId = null
+        }
+        starLineControlsLoading = true
+        starLineControlsError = null
+        try {
+            starLineControls = starLineApi.loadControls(deviceId)
+            starLineControlsDeviceId = deviceId
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            starLineControlsError = failure.message ?: "Не удалось получить каталог команд StarLine."
+            if (starLineControlsDeviceId != deviceId) starLineControls = emptyList()
+        } finally {
+            starLineControlsLoading = false
+        }
+    }
+
     fun refreshStarLineControlLibrary(deviceId: String) {
         if (deviceId.isBlank()) return
-        scope.launch {
-            starLineControlsLoading = true
-            // Keep the last known list while refreshing. Clearing it here made
-            // every command button disappear/gray out during a harmless refresh.
-            starLineControlsError = null
-            try {
-                starLineControls = starLineApi.loadControls(deviceId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                starLineControlsError = failure.message ?: "Не удалось получить каталог команд StarLine."
-            } finally {
-                starLineControlsLoading = false
+        scope.launch { refreshStarLineControlLibraryNow(deviceId) }
+    }
+
+    fun reloadLocalFeatureState() {
+        localReminders = localFeaturesStore.reminders()
+        localGeofences = localFeaturesStore.geofences()
+        localNotificationSettings = LocalNotificationCategory.entries.associateWith(localFeaturesStore::notificationEnabled)
+    }
+
+    fun processLocalVehicleFeatures(state: StarLineState?) {
+        val dueReminders = localReminders.filter { reminder ->
+            !reminder.notified && localFeaturesStore.isReminderDue(reminder, state?.mileageKm, state?.motorHours)
+        }
+        dueReminders.forEach { reminder ->
+            if (historyEvents.none { it.id == "local-reminder-${reminder.id}" }) {
+                historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
+                    id = "local-reminder-${reminder.id}",
+                    occurredAtEpochSeconds = Instant.now().epochSecond,
+                    source = "NovaDrive · напоминания",
+                    title = "Срок напоминания: ${reminder.title}",
+                    detail = when (reminder.metric) {
+                        ReminderMetric.DATE -> "Наступила дата ${reminder.target}."
+                        ReminderMetric.MILEAGE -> "Достигнут порог пробега ${reminder.target} км."
+                        ReminderMetric.MOTOR_HOURS -> "Достигнут порог моточасов ${reminder.target}."
+                    }
+                )))
+            }
+            val reminderCategory = if (reminder.metric == ReminderMetric.DATE) {
+                LocalNotificationCategory.REMINDERS
+            } else {
+                LocalNotificationCategory.SMART_REMINDERS
+            }
+            val categoryDisabled = !localFeaturesStore.notificationEnabled(reminderCategory)
+            val notificationDelivered = LocalVehicleNotificationManager.notify(
+                appContext, localFeaturesStore, reminderCategory,
+                reminder.id.hashCode(), "Напоминание автомобиля", reminder.title
+            )
+            // Keep a due reminder pending when Android notification permission is denied;
+            // it can be delivered after the user enables notifications.
+            if (categoryDisabled || notificationDelivered) {
+                localReminders = localFeaturesStore.markReminderNotified(reminder.id)
             }
         }
+
+        val lat = state?.latitude
+        val lon = state?.longitude
+        val positionAt = state?.positionUpdatedAtEpochSeconds
+        if (lat != null && lon != null && positionAt != null) {
+            val transitions = localFeaturesStore.evaluateGeofences(lat, lon, positionAt)
+            transitions.forEach { transition ->
+                val verb = if (transition.entered) "Вход" else "Выход"
+                historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
+                    id = "geofence-${transition.geofenceId}-${transition.positionAtEpochSeconds}-${transition.entered}",
+                    occurredAtEpochSeconds = transition.positionAtEpochSeconds,
+                    source = "NovaDrive · геозоны",
+                    title = "$verb: ${transition.geofenceName}",
+                    detail = "Переход геозоны определён по новой GPS-точке StarLine."
+                )))
+                if (transition.shouldNotify) {
+                    LocalVehicleNotificationManager.notify(
+                        appContext, localFeaturesStore, LocalNotificationCategory.GEOFENCES,
+                        (transition.geofenceId + transition.positionAtEpochSeconds).hashCode(),
+                        "Геозона NovaDrive", "$verb: ${transition.geofenceName}"
+                    )
+                }
+            }
+            localGeofences = localFeaturesStore.geofences()
+        }
+        if (dueReminders.isNotEmpty()) localReminders = localFeaturesStore.reminders()
+    }
+
+    LaunchedEffect(localFeaturesStore) {
+        reloadLocalFeatureState()
+        processLocalVehicleFeatures(starLineState)
     }
 
     LaunchedEffect(starLineApi) {
@@ -194,6 +297,7 @@ private fun NovaDriveApp() {
                     historyEvents = historyStore.append(StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name))
                     starLineDevice = selected
                     starLineState = state
+                    processLocalVehicleFeatures(state)
                     starLineApi.saveSelectedDeviceId(selected.id)
                     starLineError = null
                     starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
@@ -222,6 +326,7 @@ private fun NovaDriveApp() {
                     starLineDevice = null
                     starLineState = null
                     starLineControls = emptyList()
+                    starLineControlsDeviceId = null
                     starLineControlsError = null
                     starLineError = "В аккаунте StarLine не найдено доступное устройство."
                     starLineRefreshMessage = null
@@ -231,14 +336,21 @@ private fun NovaDriveApp() {
                     historyEvents = historyStore.append(StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name))
                     starLineDevice = selected
                     starLineState = state
+                    processLocalVehicleFeatures(state)
                     starLineApi.saveSelectedDeviceId(selected.id)
                     starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
-                    starLineRefreshMessage = if (previous == state) {
-                        "Проверка завершена. Состояние автомобиля не изменилось."
+                    refreshStarLineControlLibraryNow(selected.id)
+                    val stateText = if (previous == state) {
+                        "Состояние автомобиля не изменилось."
                     } else {
-                        "Состояние автомобиля обновлено из StarLine."
+                        "Состояние автомобиля обновлено."
                     }
-                    refreshStarLineControlLibrary(selected.id)
+                    val controlsText = when {
+                        !starLineControlsError.isNullOrBlank() -> "Каталог команд не обновлён: ${starLineControlsError}"
+                        starLineControls.isEmpty() -> "StarLine не вернул доступные команды."
+                        else -> "Каталог команд обновлён: ${starLineControls.size} действий."
+                    }
+                    starLineRefreshMessage = "$stateText $controlsText"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -286,16 +398,25 @@ private fun NovaDriveApp() {
         val zone = ZoneId.systemDefault()
         val today = java.time.LocalDate.now(zone)
         val now = Instant.now()
-        val start = when (rangeKey) {
-            "today" -> today.atStartOfDay(zone).toEpochSecond()
-            "yesterday" -> today.minusDays(1).atStartOfDay(zone).toEpochSecond()
-            "week" -> today.minusDays(6).atStartOfDay(zone).toEpochSecond()
+        val customDates = if (rangeKey.startsWith("period:")) rangeKey.removePrefix("period:").split(':') else emptyList()
+        val startDate = if (customDates.size == 2) runCatching { java.time.LocalDate.parse(customDates[0]) }.getOrNull() else null
+        val endDate = if (customDates.size == 2) runCatching { java.time.LocalDate.parse(customDates[1]) }.getOrNull() else null
+        if (rangeKey.startsWith("period:") && (startDate == null || endDate == null || endDate.isBefore(startDate))) {
+            historyCloudError = "Укажи корректный период: даты в формате ГГГГ-ММ-ДД, дата окончания не раньше начала."
+            return
+        }
+        val start = when {
+            startDate != null -> startDate.atStartOfDay(zone).toEpochSecond()
+            rangeKey == "today" -> today.atStartOfDay(zone).toEpochSecond()
+            rangeKey == "yesterday" -> today.minusDays(1).atStartOfDay(zone).toEpochSecond()
+            rangeKey == "week" -> today.minusDays(6).atStartOfDay(zone).toEpochSecond()
             // Bound the all-history request to seven days. The StarLine API quota is
             // finite and there is no guarantee this endpoint returns older records.
             else -> today.minusDays(6).atStartOfDay(zone).toEpochSecond()
         }
-        val end = when (rangeKey) {
-            "yesterday" -> today.atStartOfDay(zone).toEpochSecond() - 1L
+        val end = when {
+            endDate != null -> endDate.plusDays(1).atStartOfDay(zone).toEpochSecond() - 1L
+            rangeKey == "yesterday" -> today.atStartOfDay(zone).toEpochSecond() - 1L
             else -> now.epochSecond
         }
         scope.launch {
@@ -341,6 +462,7 @@ private fun NovaDriveApp() {
                 if (updated != null) {
                     historyEvents = historyStore.append(StarLineHistoryDiff.between(starLineState, updated, sourceLabel = device.name))
                     starLineState = updated
+                    processLocalVehicleFeatures(updated)
                 }
                 securityCommandMessage = result.message
                 if (result.accepted) {
@@ -482,17 +604,74 @@ private fun NovaDriveApp() {
                     onRefreshCloud = { range -> refreshStarLineHistory(range) },
                     onClear = { historyStore.clear(); historyEvents = emptyList() }
                 )
-                RootTab.PROFILE -> ProfileScreen(
-                    onStarLine = { starLineSetupVisible = true },
-                    onRefreshSettings = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
-                    settingsLoading = starLineSettingsLoading,
-                    settingsError = starLineSettingsError,
-                    starLineSettings = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id },
-                    comfortOptions = starLineComfortOptions.takeIf { starLineSettingsDeviceId == starLineDevice?.id }.orEmpty(),
-                    starLineDevice = starLineDevice,
-                    starLineState = starLineState,
-                    controls = starLineControls
-                )
+                RootTab.PROFILE -> when (profileToolRoute) {
+                    ProfileToolRoute.REMINDERS -> RemindersScreen(
+                        reminders = localReminders,
+                        currentMileageKm = starLineState?.mileageKm,
+                        currentMotorHours = starLineState?.motorHours,
+                        dueIds = localReminders.filter { !it.notified && localFeaturesStore.isReminderDue(it, starLineState?.mileageKm, starLineState?.motorHours) }.map { it.id }.toSet(),
+                        onBack = { profileToolRoute = null },
+                        onAdd = { reminder ->
+                            localReminders = localFeaturesStore.saveReminder(reminder)
+                            processLocalVehicleFeatures(starLineState)
+                        },
+                        onDelete = { id -> localReminders = localFeaturesStore.deleteReminder(id) }
+                    )
+                    ProfileToolRoute.GEOFENCES -> GeofencesScreen(
+                        geofences = localGeofences,
+                        currentLatitude = starLineState?.latitude,
+                        currentLongitude = starLineState?.longitude,
+                        currentPositionAt = starLineState?.positionUpdatedAtEpochSeconds,
+                        onBack = { profileToolRoute = null },
+                        onAdd = { zone -> localGeofences = localFeaturesStore.saveGeofence(zone) },
+                        onDelete = { id -> localGeofences = localFeaturesStore.deleteGeofence(id) }
+                    )
+                    ProfileToolRoute.NOTIFICATIONS -> NotificationSettingsScreen(
+                        enabled = localNotificationSettings,
+                        onBack = { profileToolRoute = null },
+                        onToggle = { category, checked ->
+                            localFeaturesStore.setNotificationEnabled(category, checked)
+                            localNotificationSettings = localNotificationSettings + (category to checked)
+                            if (checked) processLocalVehicleFeatures(starLineState)
+                        }
+                    )
+                    ProfileToolRoute.DIAGNOSTICS -> VehicleDiagnosticsScreen(
+                        deviceName = starLineDevice?.name,
+                        state = starLineState,
+                        refreshing = starLineRefreshing,
+                        onRefresh = { refreshStarLine() },
+                        onBack = { profileToolRoute = null }
+                    )
+                    ProfileToolRoute.DEVICE_SETTINGS -> DeviceSettingsOverviewScreen(
+                        deviceSettings = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id },
+                        state = starLineState,
+                        controlKeys = (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).toSet(),
+                        comfortOptions = starLineComfortOptions.takeIf { starLineSettingsDeviceId == starLineDevice?.id }.orEmpty(),
+                        loading = starLineSettingsLoading,
+                        error = starLineSettingsError,
+                        onRefresh = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
+                        onBack = { profileToolRoute = null }
+                    )
+                    ProfileToolRoute.SMART_COMFORT -> SmartComfortOverviewScreen(
+                        state = starLineState,
+                        comfortOptions = starLineComfortOptions.takeIf { starLineSettingsDeviceId == starLineDevice?.id }.orEmpty(),
+                        onBack = { profileToolRoute = null },
+                        onRefresh = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
+                        loading = starLineSettingsLoading
+                    )
+                    null -> ProfileScreen(
+                        onStarLine = { starLineSetupVisible = true },
+                        onRefreshSettings = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
+                        settingsLoading = starLineSettingsLoading,
+                        settingsError = starLineSettingsError,
+                        starLineSettings = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id },
+                        comfortOptions = starLineComfortOptions.takeIf { starLineSettingsDeviceId == starLineDevice?.id }.orEmpty(),
+                        starLineDevice = starLineDevice,
+                        starLineState = starLineState,
+                        controls = starLineControls,
+                        onOpenTools = { route -> profileToolRoute = route }
+                    )
+                }
             }
         }
     }
@@ -516,6 +695,7 @@ private fun NovaDriveApp() {
                 historyEvents = historyStore.append(events)
                 starLineDevice = device
                 starLineState = state
+                processLocalVehicleFeatures(state)
                 starLineError = null
                 starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
                 starLineRefreshMessage = "Подключение StarLine готово."
@@ -538,6 +718,7 @@ private fun NovaDriveApp() {
                 starLineDevice = null
                 starLineState = null
                 starLineControls = emptyList()
+                starLineControlsDeviceId = null
                 starLineControlsError = null
                 starLineError = null
                 starLineRefreshMessage = null
@@ -1087,19 +1268,21 @@ private fun StarLineControlScreen(
     val disarmAvailable = has("arm_stop") || has("arm")
     val quietArmAvailable = has("arm_start_quiet") || has("arm_quiet")
     val quietDisarmAvailable = has("arm_stop_quiet") || has("arm_quiet")
-    // Remote start and stop have dedicated aliases. `ign` is the ignition
-    // toggle and is deliberately not treated as an engine auto-start command.
-    val startAvailable = has("ign_start")
-    val stopAvailable = has("ign_stop")
+    // The official StarLine 2 command model exposes `ign` as an engine-state
+    // toggle. Prefer ign_start/ign_stop when present; otherwise use `ign` with
+    // an explicit 1/0 target derived from the freshly read engine state.
+    val startAvailable = StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
+    val stopAvailable = StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
+    val genericIgnStop = has("ign") && !has("ign_stop")
     val startBlockReason = state?.let(StarLineCommandSafety::startBlockReason)
         ?: "Сначала обнови состояние автомобиля."
-    val stopBlockReason = state?.let(StarLineCommandSafety::stopBlockReason)
+    val stopBlockReason = state?.let { StarLineCommandSafety.stopBlockReason(it, genericIgnToggle = genericIgnStop) }
         ?: "Сначала обнови состояние автомобиля."
     var showActionCatalog by rememberSaveable(device?.id) { mutableStateOf(false) }
     fun actionAvailable(alias: String?): Boolean = when (alias) {
         null -> false
-        "ign_start" -> has("ign_start")
-        "ign_stop" -> has("ign_stop")
+        "ign_start" -> StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
+        "ign_stop" -> StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
         "arm_start" -> has("arm") || has("arm_start")
         "arm_stop" -> has("arm") || has("arm_stop")
         "arm_start_quiet" -> has("arm_quiet") || has("arm_start_quiet")
@@ -1156,6 +1339,21 @@ private fun StarLineControlScreen(
                         }
                         lastRefreshAtEpochSeconds?.let {
                             Text("Проверено: ${formatUiTimestamp(it)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+        if (device != null) {
+            item {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("КОМАНДЫ ЭТОГО УСТРОЙСТВА", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        when {
+                            controlsLoading -> Text("Запрашиваем каталог команд именно для ${device.name}…", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            !controlsError.isNullOrBlank() -> Text("Каталог не удалось обновить: $controlsError. До следующей проверки используется последний полученный список.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
+                            controls.isEmpty() -> Text("StarLine не вернул ни одной команды для этого устройства. Поэтому кнопки команд не активны. Нажми «Обновить», чтобы повторить чтение состояния и каталога.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            else -> Text("Получено ${controls.size} командных alias для выбранного блока. Необъявленные функции остаются недоступными.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1264,6 +1462,16 @@ private fun StarLineControlScreen(
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("ПРОВЕРКА ПЕРЕД ЗАПУСКОМ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            ReadinessLine("Связь с блоком", state?.isOnline, unknownLabel = "API ответил; online не передан")
+                            ReadinessLine("Автомобиль стоит", state?.isMoving?.not(), unknownLabel = "Нет свежего признака движения")
+                            ReadinessLine("Двери закрыты", state?.anyDoorOpen?.not(), unknownLabel = "Состояние дверей не передано")
+                            ReadinessLine("Капот закрыт", state?.hoodOpen?.not(), unknownLabel = "Состояние капота не передано")
+                            ReadinessLine("Багажник закрыт", state?.trunkOpen?.not(), unknownLabel = "Состояние багажника не передано")
+                            ReadinessLine("Двигатель остановлен", state?.engineRunning?.not(), unknownLabel = "Состояние двигателя не передано")
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onCommand(StarLineCommand.START_ENGINE) },
@@ -1286,12 +1494,12 @@ private fun StarLineControlScreen(
                                 Text("Остановить", fontSize = 11.sp)
                             }
                         }
-                        if (!startAvailable) Text("Эта функция не объявлена в controls твоего A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!startAvailable) Text("A97 не объявил ни отдельную команду ign_start, ни универсальное управление двигателем ign.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                         else if (startBlockReason != null) Text(startBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                        if (!stopAvailable) Text("Остановка двигателя не объявлена в controls твоего A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!stopAvailable) Text("A97 не объявил ни отдельную команду ign_stop, ни универсальное управление двигателем ign.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                         else if (stopBlockReason != null) Text(stopBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                         if (has("ign") && (!has("ign_start") || !has("ign_stop"))) {
-                            Text("Общий alias ign относится к управлению зажиганием и не заменяет команды дистанционного запуска. Для запуска нужны ign_start и ign_stop.", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 14.sp)
+                            Text("Используется штатный переключатель двигателя ign: запуск — ign=1, остановка — ign=0. Перед отправкой NovaDrive перечитывает состояние двигателя и проверяет, что автомобиль стоит.", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 14.sp)
                         }
                     }
                 }
@@ -1392,7 +1600,8 @@ private fun StarLineControlScreen(
                                         Text(action.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             when {
-                                                action.apiAlias == "ign" && available -> action.note ?: "Alias обнаружен; не используется как автозапуск."
+                                                action.apiAlias == "ign" && available -> action.note ?: "Штатное управление двигателем; действие выбирается по свежему состоянию."
+                                                action.apiAlias in setOf("ign_start", "ign_stop") && "ign" in advertisedKeys && action.apiAlias !in advertisedKeys -> "Доступно через штатный переключатель двигателя ign."
                                                 available -> "Доступно на этом A97 · ${action.apiAlias}"
                                                 action.apiAlias == null -> action.note ?: "Нет подтверждённого API alias для этой установки."
                                                 else -> "Команда не объявлена этим A97 · ${action.apiAlias}"
@@ -1419,7 +1628,7 @@ private fun StarLineControlScreen(
             }
             if (!controlsError.isNullOrBlank() && !controlsLoading) {
                 item {
-                    Text("Не удалось обновить список функций A97. Последний полученный список сохранён; новые команды не будут отправляться без повторной проверки alias.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
+                    Text("Ошибка каталога: $controlsError. На экране сохранён предыдущий список; перед каждой отправкой NovaDrive заново проверяет alias через API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                 }
             }
             commandMessage?.let { message ->
@@ -1430,6 +1639,33 @@ private fun StarLineControlScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReadinessLine(label: String, ready: Boolean?, unknownLabel: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            when (ready) {
+                true -> Icons.Outlined.CheckCircle
+                false -> Icons.Outlined.WarningAmber
+                null -> Icons.Outlined.Info
+            },
+            contentDescription = null,
+            tint = when (ready) {
+                true -> MaterialTheme.colorScheme.primary
+                false -> MaterialTheme.colorScheme.error
+                null -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(label, modifier = Modifier.weight(1f), fontSize = 10.sp)
+        Text(
+            when (ready) { true -> "Да"; false -> "Нет"; null -> unknownLabel },
+            fontSize = 9.sp,
+            color = if (ready == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -1680,6 +1916,11 @@ private fun HistoryScreen(
     onClear: () -> Unit
 ) {
     var selectedRange by rememberSaveable { mutableStateOf("all") }
+    var periodStart by rememberSaveable { mutableStateOf(java.time.LocalDate.now().minusDays(7).toString()) }
+    var periodEnd by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
+    val parsedPeriodStart = runCatching { java.time.LocalDate.parse(periodStart) }.getOrNull()
+    val parsedPeriodEnd = runCatching { java.time.LocalDate.parse(periodEnd) }.getOrNull()
+    val periodValid = parsedPeriodStart != null && parsedPeriodEnd != null && !parsedPeriodEnd.isBefore(parsedPeriodStart)
     val today = java.time.LocalDate.now()
     val filteredEvents = events.filter { event ->
         val eventDate = Instant.ofEpochSecond(event.occurredAtEpochSeconds)
@@ -1688,6 +1929,7 @@ private fun HistoryScreen(
             "today" -> eventDate == today
             "yesterday" -> eventDate == today.minusDays(1)
             "week" -> !eventDate.isBefore(today.minusDays(6)) && !eventDate.isAfter(today)
+            "period" -> periodValid && !eventDate.isBefore(parsedPeriodStart!!) && !eventDate.isAfter(parsedPeriodEnd!!)
             else -> true
         }
     }
@@ -1716,8 +1958,11 @@ private fun HistoryScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
-                    onClick = { onRefreshCloud(selectedRange) },
-                    enabled = starLineConnected && !cloudLoading,
+                    onClick = {
+                        val requestRange = if (selectedRange == "period") "period:$periodStart:$periodEnd" else selectedRange
+                        onRefreshCloud(requestRange)
+                    },
+                    enabled = starLineConnected && !cloudLoading && (selectedRange != "period" || periodValid),
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(vertical = 10.dp)
@@ -1761,21 +2006,35 @@ private fun HistoryScreen(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf("today" to "Сегодня", "yesterday" to "Вчера", "week" to "Неделя", "all" to "Всё").forEach { (key, label) ->
+                listOf("today" to "Сегодня", "yesterday" to "Вчера", "week" to "Неделя", "period" to "Период", "all" to "Всё").forEach { (key, label) ->
                     if (selectedRange == key) {
                         Button(
                             onClick = { selectedRange = key },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                             shape = RoundedCornerShape(12.dp)
-                        ) { Text(label, fontSize = 10.sp, maxLines = 1) }
+                        ) { Text(label, fontSize = 9.sp, maxLines = 1) }
                     } else {
                         OutlinedButton(
                             onClick = { selectedRange = key },
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                            contentPadding = PaddingValues(horizontal = 3.dp, vertical = 7.dp),
                             shape = RoundedCornerShape(12.dp)
-                        ) { Text(label, fontSize = 10.sp, maxLines = 1) }
+                        ) { Text(label, fontSize = 9.sp, maxLines = 1) }
+                    }
+                }
+            }
+        }
+        if (selectedRange == "period") {
+            item {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("ПОЛЬЗОВАТЕЛЬСКИЙ ПЕРИОД", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = periodStart, onValueChange = { periodStart = it }, modifier = Modifier.weight(1f), label = { Text("С") }, placeholder = { Text("ГГГГ-ММ-ДД") }, singleLine = true)
+                            OutlinedTextField(value = periodEnd, onValueChange = { periodEnd = it }, modifier = Modifier.weight(1f), label = { Text("По") }, placeholder = { Text("ГГГГ-ММ-ДД") }, singleLine = true)
+                        }
+                        if (!periodValid) Text("Проверь формат дат и порядок периода.", color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
                     }
                 }
             }
@@ -1839,7 +2098,8 @@ private fun ProfileScreen(
     comfortOptions: List<String>,
     starLineDevice: StarLineDevice?,
     starLineState: StarLineState?,
-    controls: List<StarLineControl>
+    controls: List<StarLineControl>,
+    onOpenTools: (ProfileToolRoute) -> Unit
 ) {
     val remoteStart = starLineState?.remoteStartCapabilities
     val remoteStartOptions = listOfNotNull(
@@ -1885,6 +2145,8 @@ private fun ProfileScreen(
                     ProfileInfoRow("Прошивка", starLineSettings?.firmwareVersion ?: starLineDevice?.firmwareVersion ?: starLineState?.firmwareVersion)
                     ProfileInfoRow("Тип устройства", starLineDevice?.model ?: starLineState?.deviceTypeName)
                     ProfileInfoRow("Категория", starLineState?.category)
+                    ProfileInfoRow("Госномер", null)
+                    ProfileInfoRow("VIN", null)
                     ProfileInfoRow("ID устройства", starLineDevice?.id)
                     ProfileInfoRow("Последние данные", starLineState?.updatedAtEpochSeconds?.let(::formatUiTimestamp))
                     Text(
@@ -1916,6 +2178,30 @@ private fun ProfileScreen(
                         }
                         if (!settingsError.isNullOrBlank()) {
                             Text(settingsError, color = MaterialTheme.colorScheme.error, fontSize = 10.sp, lineHeight = 15.sp)
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionHeader("SIM-КАРТА И ДОСТУП", "Данные, доступные в текущем API подключённого A97") }
+        item {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.SimCard, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Управление SIM-картами", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Телефон и баланс показываются, если доступны в API. Управление SIM1/SIM2, тарифами и списком телефонов пока не подключено.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Коды к устройству", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Сервисный и экстренный коды не возвращаются текущим read-only API. NovaDrive не пытается извлекать или подбирать их.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1967,9 +2253,18 @@ private fun ProfileScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ReadOnlyFeatureRow("Основные параметры", "Состояние охраны, двигателя, дверей и датчиков читается из телеметрии A97.", starLineState != null)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ReadOnlyFeatureRow("Запуск двигателя", "${if (controlKeys.contains("ign_start") && controlKeys.contains("ign_stop")) "Команды дистанционного запуска и остановки объявлены устройством" else "Нужны отдельные aliases ign_start и ign_stop"}. Alias ign для зажигания не используется как автозапуск.", controlKeys.contains("ign_start") && controlKeys.contains("ign_stop"))
+                    ReadOnlyFeatureRow(
+                        "Запуск и остановка двигателя",
+                        when {
+                            controlKeys.contains("ign_start") && controlKeys.contains("ign_stop") -> "Устройство объявило отдельные команды ign_start и ign_stop."
+                            controlKeys.contains("ign") -> "Устройство объявило штатное управление двигателем ign. NovaDrive выбирает запуск или остановку по свежему состоянию двигателя."
+                            controlKeys.contains("ign_start") -> "Доступен запуск ign_start; отдельная команда остановки не объявлена."
+                            else -> "Команды ign_start или ign пока не обнаружены в каталоге выбранного A97."
+                        },
+                        StarLineCommandProtocol.supportsEngineStart(controlKeys) && StarLineCommandProtocol.supportsEngineStop(controlKeys)
+                    )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ReadOnlyFeatureRow("Режимы автозапуска", if ("Автозапуск" in starLineSettings?.availableSections.orEmpty()) "Настройки автозапуска прочитаны из профиля устройства." else if (remoteStartOptions.isNotEmpty()) remoteStartOptions.joinToString(" · ") else "Данные автозапуска пока не получены.", "Автозапуск" in starLineSettings?.availableSections.orEmpty() || remoteStartOptions.isNotEmpty())
+                    ReadOnlyFeatureRow("Режимы автозапуска", if ("Автозапуск" in starLineSettings?.availableSections.orEmpty()) "Раздел автозапуска обнаружен в настройках устройства; текущие параметры доступны только для чтения." else if (remoteStartOptions.isNotEmpty()) remoteStartOptions.joinToString(" · ") else "Данные автозапуска пока не получены.", "Автозапуск" in starLineSettings?.availableSections.orEmpty() || remoteStartOptions.isNotEmpty())
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     ReadOnlyFeatureRow("Телематика", "GPS, GSM, температура, аккумулятор, баланс и пробег — если эти поля возвращаются комплектацией.", starLineState?.let { it.gpsSatellites != null || it.gsmSignalLevel != null || it.batteryVoltage != null } == true || "Телематика и мониторинг" in starLineSettings?.availableSections.orEmpty())
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -1983,12 +2278,37 @@ private fun ProfileScreen(
                 }
             }
         }
+        item { SectionHeader("ПЛАНИРОВАНИЕ И УВЕДОМЛЕНИЯ", "Локальные инструменты NovaDrive") }
+        item {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.REMINDERS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Напоминания по дате, пробегу и моточасам")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.GEOFENCES) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Place, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Геозоны · до 3 точек")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.NOTIFICATIONS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.NotificationsNone, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Категории уведомлений")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.DIAGNOSTICS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Info, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Диагностика автомобиля и датчиков")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.DEVICE_SETTINGS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Tune, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Настройки устройства")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.SMART_COMFORT) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Thermostat, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Умный комфорт")
+                    }
+                }
+            }
+        }
         item {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("ЧТО ПОКА ОСТАЁТСЯ В ОФИЦИАЛЬНОМ STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    Text("ОГРАНИЧЕНИЯ ИНТЕГРАЦИИ STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                     Text(
-                        "Облачная история событий, чтение профиля устройства, настроек и опций комфорта доступны через отдельные публичные запросы и подключаются в NovaDrive по требованию. Пока не реализованы: создание напоминаний, управление подписками push-уведомлений и геометками. Запись настроек блока также пока не включена: для неё нужно отдельно проверить допустимые параметры и ответы именно твоего A97.",
+                        "Напоминания, геозоны и категории локальных уведомлений добавлены в NovaDrive и хранятся на телефоне. Они не синхронизируются с облаком StarLine; проверка геозон выполняется при новых GPS-снимках, а напоминаний — при новых данных автомобиля. Серверные push-подписки, удалённое изменение SIM-параметров, сервисных/экстренных кодов, чувствительности датчиков и расписаний автозапуска пока не включены: для записи нужен подтверждённый контракт API именно для этого A97. Опции комфорта пока доступны только для просмотра.",
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2004,7 +2324,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("NovaDrive", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Версия 0.8.5 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Версия 0.8.6 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }

@@ -30,12 +30,15 @@ fun main() {
     check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_ENABLE, setOf("hfree"))?.value == 1)
     check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_DISABLE, setOf("hfree"))?.value == 0)
 
-    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign")) == null)
-    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign")) == null)
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign")) == StarLineWireCommand("ign", "ign", 1))
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign")) == StarLineWireCommand("ign", "ign", 0))
     check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign", "ign_start")) == StarLineWireCommand("ign_start", "ign_start", 1))
     check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign", "ign_stop")) == StarLineWireCommand("ign_stop", "ign_stop", 1))
-    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.START_ENGINE) == "ign_start")
-    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.STOP_ENGINE) == "ign_stop")
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign_start_nn")) == null)
+    check(StarLineCommandProtocol.supportsEngineStart(setOf("ign")))
+    check(StarLineCommandProtocol.supportsEngineStop(setOf("ign")))
+    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.START_ENGINE).orEmpty().contains("ign"))
+    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.STOP_ENGINE).orEmpty().contains("ign"))
 
     val safe = StarLineState(
         isOnline = true,
@@ -62,5 +65,6 @@ fun main() {
     check(StarLineCommandSafety.stopBlockReason(remoteStarted) == null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isMoving = true)) != null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
+    check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false), genericIgnToggle = true) == null)
     println("STARLINE_ACTIVE_COMMAND_PROTOCOL_AND_SAFETY_OK")
 }

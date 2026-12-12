@@ -696,15 +696,6 @@ class StarLineHttpApiClient(
             }
         }
 
-        val safetyReason = when (command) {
-            StarLineCommand.START_ENGINE -> StarLineCommandSafety.startBlockReason(before)
-            StarLineCommand.STOP_ENGINE -> StarLineCommandSafety.stopBlockReason(before)
-            else -> "Неподдерживаемая команда двигателя."
-        }
-        if (safetyReason != null) {
-            return StarLineCommandResult(accepted = false, message = safetyReason, observedState = before)
-        }
-
         var controlsError: String? = null
         val controls = try {
             loadControls(deviceId)
@@ -725,6 +716,21 @@ class StarLineHttpApiClient(
                 message = "$detail Запрос не отправлен.",
                 observedState = before
             )
+        }
+
+        // The official StarLine 2 app treats `ign` as an engine-state toggle.
+        // Use it only when this selected device explicitly advertises that alias;
+        // for dedicated ign_stop keep the stricter remote-start-only precondition.
+        val safetyReason = when (command) {
+            StarLineCommand.START_ENGINE -> StarLineCommandSafety.startBlockReason(before)
+            StarLineCommand.STOP_ENGINE -> StarLineCommandSafety.stopBlockReason(
+                before,
+                genericIgnToggle = wireCommand.type == "ign"
+            )
+            else -> "Неподдерживаемая команда двигателя."
+        }
+        if (safetyReason != null) {
+            return StarLineCommandResult(accepted = false, message = safetyReason, observedState = before)
         }
 
         val payload = JSONObject()

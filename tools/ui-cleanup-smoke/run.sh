@@ -19,7 +19,7 @@ checks = {
     "raw API IDs and A97 catalog dump are absent from primary UI": all(x not in main for x in ("data.functions", "ctrls_library", "29 функций", "20 ролей", "СВЕРКА СО СПИСКОМ")),
     "StarLine setup no longer exposes raw A97 dump or schema export": all(x not in setup for x in ("position.s", "battery_wt", "dataStatusCode", "lastSanitizedResponseSchema", "Скопировать безопасную структуру ответа", "Проверить доступные возможности")),
     "StarLine connection dialog keeps concise vehicle status": "StateLine(\"Охрана\"" in setup and "StateLine(\"Двигатель\"" in setup,
-    "map retains browser User-Agent and app identifier": "${settings.userAgentString} NovaDrive/0.8.5" in map_view,
+    "map retains browser User-Agent and app identifier": "${settings.userAgentString} NovaDrive/0.8.6" in map_view,
     "map handles tile-server failures": "tile.openstreetmap.org" in map_view,
 }
 for label, ok in checks.items():
