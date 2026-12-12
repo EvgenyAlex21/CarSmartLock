@@ -1306,7 +1306,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.6.0 · команды охраны, карта и визуализация TENET T7")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.6.1 · команды охраны, карта и визуализация TENET T7")
                 }
             }
         }

@@ -68,7 +68,7 @@ fun VehicleMapView(
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.setSupportMultipleWindows(false)
-                settings.userAgentString = "NovaDrive/0.6.0 (Android; personal vehicle dashboard)"
+                settings.userAgentString = "NovaDrive/0.6.1 (Android; personal vehicle dashboard)"
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
                 tag = signature
@@ -96,7 +96,6 @@ fun VehicleMapView(
         onRelease = { webView ->
             webView.stopLoading()
             webView.webChromeClient = null
-            webView.webViewClient = null
             webView.removeAllViews()
             webView.destroy()
         }
