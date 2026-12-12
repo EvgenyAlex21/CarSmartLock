@@ -10,7 +10,7 @@ main=(root/'app/src/main/java/com/novadrive/MainActivity.kt').read_text()
 map1=(root/'app/src/main/java/com/novadrive/ui/VehicleMapView.kt').read_text()
 map2=(root/'app/src/main/java/com/novadrive/ui/StarLineTrackMapView.kt').read_text()
 checks={
- 'version is 0.9.14 / code 45': 'versionName = "0.9.14"' in gradle and 'versionCode = 45' in gradle,
+ 'version is 0.9.16 / code 47': 'versionName = "0.9.16"' in gradle and 'versionCode = 47' in gradle,
  'profile does not claim tariffs are view-only': 'Тарифы SIM пока только просматриваются' not in main,
  'profile labels current version': 'Настройки приложения и автомобиля' in main,
  'maps share native OSMdroid tile renderer with app cache and policy-compliant User-Agent': 'OsmTileMapView(' in map1 and 'OsmTileMapView(' in map2 and 'TileSourceFactory.MAPNIK' in (root/'app/src/main/java/com/novadrive/ui/OsmTileMapView.kt').read_text() and 'normalizedUserAgent' in (root/'app/src/main/java/com/novadrive/ui/OsmTileMapView.kt').read_text() and 'osmdroidTileCache' in (root/'app/src/main/java/com/novadrive/ui/OsmTileMapView.kt').read_text(),
@@ -30,5 +30,5 @@ checks={
 for label,ok in checks.items():
  if not ok: raise SystemExit('FAILED: '+label)
  print('OK: '+label)
-print('NOVADRIVE_0_9_14_RELEASE_PARITY_OK')
+print('NOVADRIVE_0_9_16_RELEASE_PARITY_OK')
 PY

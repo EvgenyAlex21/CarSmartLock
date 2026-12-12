@@ -417,3 +417,8 @@ This version repairs the two primary Kotlin compile errors reported against 0.9.
 2. Keeps the timed-start `AlertDialog` inside `StarLineControlScreen` by correcting the premature function-closing brace while preserving the `LazyColumn` conditional structure.
 
 Run `tools/novadrive-0.9.15-smoke/run.sh` for source-level regression checks. Full Gradle compilation still requires access to `services.gradle.org`; no APK is included.
+
+
+## Latest update
+
+See `docs/RELEASE_NOTES_0.9.16.md` for the first-stage UI and StarLine changes (items 1–5).

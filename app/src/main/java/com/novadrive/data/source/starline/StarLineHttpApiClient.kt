@@ -1808,7 +1808,7 @@ class StarLineHttpApiClient(
                 before.isMoving != false -> "Снятие багажника с охраны заблокировано: нет подтверждения, что автомобиль стоит."
                 else -> null
             }
-            StarLineCommand.CALL_DEVICE -> if (before.isOnline != true) "Звонок на устройство заблокирован: нет подтверждения связи с A97." else null
+            StarLineCommand.CALL_DEVICE -> if (before.isOnline == false) "Звонок на устройство заблокирован: A97 сообщил, что блок не в сети." else null
             StarLineCommand.WEBASTO_ENABLE -> when {
                 before.isOnline != true -> "Включение Webasto заблокировано: связь с A97 не подтверждена."
                 before.isMoving != false -> "Включение Webasto заблокировано: нет подтверждения, что автомобиль стоит."
@@ -1822,7 +1822,7 @@ class StarLineHttpApiClient(
                 else -> null
             }
             StarLineCommand.RESET_MOTOR_HOURS -> when {
-                before.isOnline != true -> "Сброс моточасов заблокирован: нет подтверждения связи с A97."
+                before.isOnline == false -> "Сброс моточасов заблокирован: A97 сообщил, что блок не в сети."
                 before.isMoving != false -> "Сброс моточасов заблокирован: автомобиль должен быть подтверждённо неподвижен."
                 before.engineRunning != false -> "Сброс моточасов заблокирован: двигатель должен быть подтверждённо выключен."
                 before.motorHours == null -> "Сброс моточасов заблокирован: текущее значение счётчика не получено."

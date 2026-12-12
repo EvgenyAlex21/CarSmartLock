@@ -1203,7 +1203,7 @@ private fun NovaDriveApp() {
             ) {
                 RootTab.entries.forEach { tab ->
                     NavigationBarItem(
-                        selected = selectedTab == tab,
+                        selected = if (selectedTab == RootTab.PROFILE && profileToolRoute == ProfileToolRoute.SMART_COMFORT) profileToolReturnTab == tab else selectedTab == tab,
                         onClick = { selectedTab = tab },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
                         label = { Text(tab.label, maxLines = 1, fontSize = 10.sp) },
@@ -1449,6 +1449,8 @@ private fun NovaDriveApp() {
                         loading = starLineSettingsLoading || starLineComfortLoading,
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
+                        webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }),
+                        onWebastoCommand = { command -> pendingSecurityCommand = command },
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) }
                     )
                     ProfileToolRoute.OBD -> StarLineObdScreen(
@@ -1748,17 +1750,12 @@ private fun HomeScreen(
                     updatedAtLabel?.let {
                         Text("Последнее обновление: $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
-                    Text(
-                        when {
-                            refreshing -> "Обновляем телеметрию…"
-                            !starLineConnected -> "Автоматическое обновление начнётся после подключения"
-                            starLineState == null -> "Ожидаем первый ответ от StarLine"
-                            !starLineError.isNullOrBlank() -> "Не удалось обновить · повторим автоматически"
-                            else -> "Состояние: каждые 3 минуты · GPS: автоматически при устаревании, не чаще раза в 30 минут"
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 10.sp
-                    )
+                    when {
+                        refreshing -> Text("Обновляем телеметрию…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        !starLineConnected -> Text("Автоматическое обновление начнётся после подключения", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        starLineState == null -> Text("Ожидаем первый ответ от StarLine", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                        !starLineError.isNullOrBlank() -> Text("Не удалось обновить · повторим автоматически", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+                    }
                     if (starLineState?.isCachedResponse == true) {
                         Text("Показано последнее сохранённое состояние", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
@@ -1921,27 +1918,28 @@ private fun VehicleHeroCard(
                     modifier = Modifier.padding(start = 5.dp)
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     Modifier.size(7.dp).clip(CircleShape).background(
-                        if (state != null) Color(0xFF72E6C2) else Color(0xFFFFC56B)
+                        when { state?.alarmTriggered == true -> Color(0xFFFF6975); state != null -> Color(0xFF72E6C2); else -> Color(0xFFFFC56B) }
                     )
                 )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    when {
-                        state?.alarmTriggered == true -> "StarLine сообщает о тревоге"
-                        state != null -> "Данные от StarLine получены"
-                        starLineConnected -> "Ожидаем данные StarLine"
-                        else -> "Подключи источник данных"
-                    },
-                    modifier = Modifier.weight(1f),
-                    color = Color(0xFFE0EAF0),
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.width(6.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val securityLabel = when (state?.isArmed) {
+                        true -> "ОХРАНА ВКЛЮЧЕНА"
+                        false -> "ОХРАНА СНЯТА"
+                        null -> if (state != null) "ОХРАНА: НЕТ ДАННЫХ" else "НЕТ СВЯЗИ СО STARLINE"
+                    }
+                    val engineLabel = when (resolveEngineRunningState(state, engineRunningConfirmed)) {
+                        true -> "ДВИГАТЕЛЬ РАБОТАЕТ"
+                        false -> "ДВИГАТЕЛЬ ОСТАНОВЛЕН"
+                        null -> "ДВИГАТЕЛЬ: НЕТ ДАННЫХ"
+                    }
+                    Text(securityLabel, color = if (state?.alarmTriggered == true) Color(0xFFFF9AA3) else Color(0xFFE0EAF0), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(engineLabel, color = Color(0xFFB2C7D2), fontSize = 8.sp, maxLines = 1)
+                    if (state?.alarmTriggered == true) Text("ТРЕВОГА · ПРОВЕРЬ АВТОМОБИЛЬ", color = Color(0xFFFF9AA3), fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                Spacer(Modifier.width(4.dp))
                 OutlinedButton(
                     onClick = onConnections,
                     shape = RoundedCornerShape(13.dp),
@@ -2422,14 +2420,14 @@ private fun StarLineControlScreen(
                             if (has("call")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.CALL_DEVICE) },
-                                    enabled = !commandBusy && state?.isOnline == true,
+                                    enabled = !commandBusy && state != null && state.isOnline != false,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Позвонить на устройство", fontSize = 11.sp) }
                             }
                             if (has("motohours_reset")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.RESET_MOTOR_HOURS) },
-                                    enabled = !commandBusy && !engineRunningForUi && state?.isOnline == true && state.isMoving == false && state.engineRunning == false && state.motorHours != null,
+                                    enabled = !commandBusy && !engineRunningForUi && state != null && state.isOnline != false && state.isMoving == false && state.engineRunning == false && state.motorHours != null,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Сбросить счётчик моточасов", fontSize = 11.sp) }
                             }
@@ -2488,7 +2486,7 @@ private fun StarLineControlScreen(
                                 if (state?.webastoActive == true) {
                                     OutlinedButton(onClick = { onCommand(StarLineCommand.WEBASTO_DISABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
                                 } else {
-                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !commandBusy && state?.webastoActive == false && state.isMoving == false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !commandBusy && state?.webastoActive == false && state.isMoving == false && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
                                 }
                             }
                         }

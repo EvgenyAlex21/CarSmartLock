@@ -934,21 +934,48 @@ fun SmartComfortOverviewScreen(
     loading: Boolean,
     saving: Boolean,
     readOnly: Boolean = false,
+    webastoAvailable: Boolean = false,
+    onWebastoCommand: (com.novadrive.data.source.starline.StarLineCommand) -> Unit = {},
     error: String?
 ) {
     var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
     var confirmSave by remember { mutableStateOf(false) }
     val changed = comfortOptions.isNotEmpty() && draft != comfortOptions
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Умный комфорт", "Настройки поддерживаемых CAN-функций", onBack) }
+        item { ToolsHeader("Умный комфорт", "Подогревы, вентиляция и климат автомобиля", onBack) }
+        if (changed) {
+            item {
+                Button(onClick = { confirmSave = true }, enabled = !loading && !saving && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                    Text(if (saving) "Сохраняем настройки…" else "Применить изменения")
+                }
+            }
+        }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Опции комфорта доступны только для просмотра.") }
         item {
             ToolsDataCard("ТЕКУЩИЕ ПАРАМЕТРЫ", listOf(
                 "Температура салона" to state?.cabinTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },
                 "Температура двигателя" to state?.engineTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },
                 "Режим умного комфорта" to state?.smartComfortActive?.let { if (it) "Активен" else "Не активен" },
-                "Подогреватель" to state?.webastoActive?.let { if (it) "Включён" else "Выключен" }
+                "Предпусковой подогреватель" to state?.webastoActive?.let { if (it) "Включён" else "Выключен" }
             ))
+        }
+        if (webastoAvailable) {
+            item {
+                Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Предпусковой подогреватель (Webasto)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Это отдельный отопитель для предварительного прогрева автомобиля. Он не является подогревом сидений, руля или стёкол.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(when (state?.webastoActive) { true -> "Сейчас включён"; false -> "Сейчас выключен"; null -> "Состояние не получено" }, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            when (state?.webastoActive) {
+                                true -> OutlinedButton(onClick = { onWebastoCommand(com.novadrive.data.source.starline.StarLineCommand.WEBASTO_DISABLE) }, enabled = !saving && !readOnly, shape = RoundedCornerShape(12.dp)) { Text("Выключить") }
+                                false -> Button(onClick = { onWebastoCommand(com.novadrive.data.source.starline.StarLineCommand.WEBASTO_ENABLE) }, enabled = !saving && !readOnly && state.isMoving == false && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить") }
+                                null -> Text("Нет данных", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

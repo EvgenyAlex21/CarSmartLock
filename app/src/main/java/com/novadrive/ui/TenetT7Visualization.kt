@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -155,6 +156,35 @@ fun TenetT7Visualization(
                 size = androidx.compose.ui.geometry.Size(size.width * 0.96f, size.height * 1.20f),
                 style = Stroke(width = 5.dp.toPx())
             )
+            if (alarm) {
+                // Alarm visualization: a fractured security canopy, not just a red pulse.
+                // The crack is deliberately kept above the vehicle silhouette.
+                val crack = Path().apply {
+                    moveTo(size.width * 0.50f, size.height * 0.025f)
+                    lineTo(size.width * 0.465f, size.height * 0.105f)
+                    lineTo(size.width * 0.505f, size.height * 0.145f)
+                    lineTo(size.width * 0.455f, size.height * 0.235f)
+                    lineTo(size.width * 0.485f, size.height * 0.285f)
+                    moveTo(size.width * 0.465f, size.height * 0.105f)
+                    lineTo(size.width * 0.405f, size.height * 0.135f)
+                    moveTo(size.width * 0.505f, size.height * 0.145f)
+                    lineTo(size.width * 0.565f, size.height * 0.105f)
+                    moveTo(size.width * 0.455f, size.height * 0.235f)
+                    lineTo(size.width * 0.395f, size.height * 0.265f)
+                }
+                drawPath(
+                    path = crack,
+                    color = Color(0xFFFF6572).copy(alpha = 0.72f + pulse * 0.28f),
+                    style = Stroke(width = 2.2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+                )
+                // A subtle impact ring makes the alarm transition readable at a glance.
+                drawCircle(
+                    color = Color(0xFFFF6572).copy(alpha = 0.16f + pulse * 0.10f),
+                    radius = size.minDimension * (0.18f + pulse * 0.025f),
+                    center = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.19f),
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+            }
         }
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter),
