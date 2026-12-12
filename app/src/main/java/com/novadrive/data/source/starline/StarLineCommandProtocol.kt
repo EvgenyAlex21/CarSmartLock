@@ -31,33 +31,27 @@ object StarLineCommandProtocol {
     }
 
     /**
-     * Resolve the engine action against the aliases advertised by this device.
-     * StarLine 2's own CommandsViewModel uses `ign` as the engine on/off toggle
-     * (its toggle state is derived from DeviceState.engine). Dedicated aliases
-     * are preferred when the selected A97 exposes them. The separate
-     * `ign_start_nn` action is intentionally excluded because the official app
-     * requires a user-selected `minutes` parameter before posting it.
+     * Resolve remote engine actions through dedicated Open API payloads.
+     * Some A97 control catalogues advertise `ign` as the engine-control capability
+     * rather than listing `ign_start`/`ign_stop` separately. In that case `ign`
+     * unlocks the UI, but the wire request remains ign_start/ign_stop; we never
+     * send an `ign=1/0` payload. `ign_start_nn` requires `minutes` and is not exposed.
      */
     fun resolveEngineCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? =
         when (command) {
-            StarLineCommand.START_ENGINE -> when {
-                "ign_start" in advertisedKeys -> StarLineWireCommand("ign_start", "ign_start", 1)
-                "ign" in advertisedKeys -> StarLineWireCommand("ign", "ign", 1)
-                else -> null
-            }
-            StarLineCommand.STOP_ENGINE -> when {
-                "ign_stop" in advertisedKeys -> StarLineWireCommand("ign_stop", "ign_stop", 1)
-                "ign" in advertisedKeys -> StarLineWireCommand("ign", "ign", 0)
-                else -> null
-            }
+            StarLineCommand.START_ENGINE -> if ("ign_start" in advertisedKeys || "ign" in advertisedKeys) {
+                StarLineWireCommand("ign_start", "ign_start", 1)
+            } else null
+            StarLineCommand.STOP_ENGINE -> if ("ign_stop" in advertisedKeys || "ign" in advertisedKeys) {
+                StarLineWireCommand("ign_stop", "ign_stop", 1)
+            } else null
             else -> null
         }
 
-    fun supportsEngineStart(advertisedKeys: Set<String>): Boolean =
-        "ign_start" in advertisedKeys || "ign" in advertisedKeys
+    /** `ign` is accepted only as a per-device capability marker; it is never sent as the wire command. */
+    fun supportsEngineStart(advertisedKeys: Set<String>): Boolean = "ign_start" in advertisedKeys || "ign" in advertisedKeys
 
-    fun supportsEngineStop(advertisedKeys: Set<String>): Boolean =
-        "ign_stop" in advertisedKeys || "ign" in advertisedKeys
+    fun supportsEngineStop(advertisedKeys: Set<String>): Boolean = "ign_stop" in advertisedKeys || "ign" in advertisedKeys
 
     /**
      * Maps A97 controls shown in the device-scoped controls catalogue to the
@@ -95,8 +89,8 @@ object StarLineCommandProtocol {
     }
 
     fun requiredAlias(command: StarLineCommand): String? = when (command) {
-        StarLineCommand.START_ENGINE -> "ign_start или штатный переключатель ign"
-        StarLineCommand.STOP_ENGINE -> "ign_stop или штатный переключатель ign"
+        StarLineCommand.START_ENGINE -> "ign_start (или capability ign)"
+        StarLineCommand.STOP_ENGINE -> "ign_stop (или capability ign)"
         StarLineCommand.ARM_QUIET -> "arm_start_quiet или arm_quiet"
         StarLineCommand.DISARM_QUIET -> "arm_stop_quiet или arm_quiet"
         StarLineCommand.HORN_AND_LIGHTS -> "poke"

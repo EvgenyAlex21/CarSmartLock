@@ -61,6 +61,12 @@ class StarLineHttpApiClient(
     @Volatile private var cachedState: StarLineState? = null
     @Volatile private var cachedStateFetchedAtEpochSeconds: Long = 0L
     @Volatile private var cachedEventDescriptions: Map<Pair<Int, Int>, String>? = null
+    @Volatile private var cachedObdDeviceId: String? = null
+    @Volatile private var cachedObdReport: StarLineObdReport? = null
+    @Volatile private var cachedObdFetchedAtEpochSeconds: Long = 0L
+    @Volatile private var cachedTrackKey: String? = null
+    @Volatile private var cachedTrack: StarLineTrack? = null
+    @Volatile private var cachedTrackFetchedAtEpochSeconds: Long = 0L
 
     override suspend fun authenticate(
         appId: String,
@@ -260,13 +266,168 @@ class StarLineHttpApiClient(
             val value = data.opt(key)
             if (value != null && value != JSONObject.NULL) title else null
         }
+        val values = listOf(
+            "remote_start" to "Автозапуск",
+            "webasto" to "Webasto",
+            "monitoring" to "Мониторинг",
+            "shock_sens" to "Датчики удара"
+        ).flatMap { (key, title) ->
+            flattenSafeSettings(data.optJSONObject(key), title).take(30)
+        }.take(80)
         StarLineDeviceSettings(
             deviceName = firstString(general, "name", "alias"),
             simPhoneNumber = firstString(general, "tel", "phone", "phone_number"),
             firmwareVersion = firstString(general, "fw_version", "firmware_version"),
             availableSections = sections,
+            values = values,
             fetchedAtEpochSeconds = Instant.now().epochSecond
         )
+    }
+
+    override suspend fun loadObdReport(deviceId: String): StarLineObdReport = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        val now = Instant.now().epochSecond
+        val cached = cachedObdReport
+        if (cached != null && cachedObdDeviceId == deviceId && now - cachedObdFetchedAtEpochSeconds < OBD_CACHE_TTL_SECONDS) {
+            return@withContext cached
+        }
+        ensureSession()
+
+        var paramsRoot: JSONObject? = null
+        var errorsRoot: JSONObject? = null
+        var paramsError: String? = null
+        var errorsError: String? = null
+        try {
+            paramsRoot = authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/obd_params")
+            ensureApiSuccess(paramsRoot!!)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            paramsError = failure.message ?: "Не удалось получить OBD-параметры."
+        }
+        try {
+            errorsRoot = authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/obd_errors")
+            ensureApiSuccess(errorsRoot!!)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            errorsError = failure.message ?: "Не удалось получить список DTC."
+        }
+        if (paramsRoot == null && errorsRoot == null) {
+            throw StarLineApiException(
+                listOfNotNull(paramsError, errorsError).distinct().joinToString("; ").ifBlank { "StarLine не вернул OBD-данные." }
+            )
+        }
+
+        val paramsData = paramsRoot?.let { it.optJSONObject("data") ?: it.optJSONObject("result") ?: it }
+        val obd = paramsData?.optJSONObject("obd_params") ?: paramsData?.optJSONObject("obd")
+        if (paramsRoot != null && obd == null) {
+            paramsError = "Ответ получен, но структура obd_params не распознана. Нужен обезличенный пример ответа A97."
+        }
+        val fuel = obd?.optJSONObject("fuel")
+        val mileage = obd?.optJSONObject("mileage")
+        val errorMetric = obd?.optJSONObject("errors")
+        val fuelType = firstString(fuel, "type")?.lowercase()
+        val fuelUnit = when (fuelType) {
+            "percents" -> "%"
+            "liters" -> "л"
+            else -> null
+        }
+        val errorsData = errorsRoot?.let { it.optJSONObject("data") ?: it.optJSONObject("result") ?: it }
+        val rawErrors = errorsData?.optJSONArray("obd_errors")
+            ?: errorsData?.optJSONArray("errors")
+        if (errorsRoot != null && rawErrors == null) {
+            errorsError = "Ответ получен, но массив obd_errors не найден. Это нельзя трактовать как отсутствие ошибок; нужна обезличенная структура ответа A97."
+        }
+        val dtcs = buildList {
+            for (index in 0 until (rawErrors?.length() ?: 0)) {
+                val item = rawErrors.optJSONObject(index) ?: continue
+                val descriptions = item.optJSONObject("descriptions")
+                add(
+                    StarLineObdError(
+                        code = firstString(item, "error", "code", "dtc"),
+                        occurredAtEpochSeconds = firstLong(item, "error_ts", "timestamp", "ts"),
+                        descriptionRu = firstString(descriptions, "ru"),
+                        descriptionEn = firstString(descriptions, "en"),
+                        warningLevel = firstInt(item, "warning_level")
+                    )
+                )
+            }
+        }.distinctBy { it.code to it.occurredAtEpochSeconds }
+
+        val report = StarLineObdReport(
+            fuel = fuel?.let {
+                StarLineObdMetric(
+                    value = firstDouble(it, "val", "value"),
+                    unit = fuelUnit,
+                    updatedAtEpochSeconds = firstLong(it, "ts", "timestamp")
+                )
+            },
+            mileage = mileage?.let {
+                StarLineObdMetric(
+                    value = firstDouble(it, "val", "value"),
+                    unit = "км",
+                    updatedAtEpochSeconds = firstLong(it, "ts", "timestamp")
+                )
+            },
+            errorCount = firstDouble(errorMetric, "val", "value")?.toInt(),
+            errorCountUpdatedAtEpochSeconds = firstLong(errorMetric, "ts", "timestamp"),
+            errors = dtcs,
+            minimumFirmwareVersion = paramsData?.optJSONObject("requirements")?.let { firstString(it, "min_version") },
+            paramsAvailable = paramsRoot != null && obd != null,
+            errorListAvailable = errorsRoot != null && rawErrors != null,
+            paramsError = paramsError,
+            errorsError = errorsError,
+            fetchedAtEpochSeconds = now
+        )
+        cachedObdDeviceId = deviceId
+        cachedObdReport = report
+        cachedObdFetchedAtEpochSeconds = now
+        report
+    }
+
+    override suspend fun loadTrack(
+        deviceId: String,
+        beginEpochSeconds: Long,
+        endEpochSeconds: Long
+    ): StarLineTrack = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        require(beginEpochSeconds > 0L && endEpochSeconds > beginEpochSeconds) { "Период маршрута задан неверно." }
+        require(endEpochSeconds - beginEpochSeconds <= MAX_TRACK_RANGE_SECONDS) {
+            "За один запрос можно загрузить не более 24 часов маршрута. Выбери один день."
+        }
+        val cacheKey = "$deviceId:$beginEpochSeconds:$endEpochSeconds"
+        val now = Instant.now().epochSecond
+        val cached = cachedTrack
+        if (cached != null && cachedTrackKey == cacheKey && now - cachedTrackFetchedAtEpochSeconds < TRACK_CACHE_TTL_SECONDS) {
+            return@withContext cached
+        }
+        ensureSession()
+        val response = authenticatedPostJson(
+            "/json/v1/device/${pathSegment(deviceId)}/ways",
+            JSONObject()
+                .put("begin", beginEpochSeconds)
+                .put("end", endEpochSeconds)
+                .put("split_way", false)
+        )
+        ensureApiSuccess(response)
+        val data = response.optJSONObject("data") ?: response.optJSONObject("result") ?: response
+        val points = mutableListOf<StarLineTrackPoint>()
+        collectTrackPoints(data, points)
+        val normalized = points.distinctBy { Triple(it.latitude, it.longitude, it.timestampEpochSeconds) }
+            .let { list -> if (list.size > 1 && list.all { it.timestampEpochSeconds != null }) list.sortedBy { it.timestampEpochSeconds } else list }
+        val track = StarLineTrack(
+            points = normalized,
+            beginEpochSeconds = beginEpochSeconds,
+            endEpochSeconds = endEpochSeconds,
+            distanceKm = firstDouble(data, "distance_km", "mileage_km"),
+            durationSeconds = firstLong(data, "duration_seconds", "duration_sec", "travel_time_seconds"),
+            fetchedAtEpochSeconds = now
+        )
+        cachedTrackKey = cacheKey
+        cachedTrack = track
+        cachedTrackFetchedAtEpochSeconds = now
+        track
     }
 
     override suspend fun loadComfortOptions(deviceId: String): List<String> = withContext(Dispatchers.IO) {
@@ -302,6 +463,56 @@ class StarLineHttpApiClient(
         }
         cachedEventDescriptions = result
         return result
+    }
+
+    private fun flattenSafeSettings(root: JSONObject?, section: String): List<StarLineSettingValue> {
+        if (root == null) return emptyList()
+        val result = mutableListOf<StarLineSettingValue>()
+        fun visit(value: Any?, path: String, depth: Int) {
+            if (depth > 4 || result.size >= 100) return
+            when (value) {
+                is JSONObject -> {
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val normalized = key.lowercase()
+                        if (listOf("password", "passwd", "secret", "token", "pin", "code", "imei", "serial", "phone", "tel").any { it in normalized }) continue
+                        visit(value.opt(key), if (path.isBlank()) key else "$path.$key", depth + 1)
+                    }
+                }
+                is JSONArray -> Unit // Preserve only simple, named settings values.
+                is String -> if (value.isNotBlank() && value.length <= 120) result += StarLineSettingValue(section, path, value)
+                is Number, is Boolean -> result += StarLineSettingValue(section, path, value.toString())
+                else -> Unit
+            }
+        }
+        visit(root, "", 0)
+        return result
+    }
+
+    /** StarLine v3 position objects use x=longitude and y=latitude, as in device state. */
+    private fun collectTrackPoints(value: Any?, output: MutableList<StarLineTrackPoint>) {
+        when (value) {
+            is JSONObject -> {
+                val latitude = firstDouble(value, "latitude", "lat") ?: firstDouble(value, "y")
+                val longitude = firstDouble(value, "longitude", "lon", "lng") ?: firstDouble(value, "x")
+                if (latitude != null && longitude != null && latitude in -90.0..90.0 && longitude in -180.0..180.0) {
+                    output += StarLineTrackPoint(
+                        latitude = latitude,
+                        longitude = longitude,
+                        timestampEpochSeconds = firstLong(value, "timestamp", "ts", "time"),
+                        directionDegrees = firstDouble(value, "direction", "dir", "heading")
+                    )
+                }
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val child = value.opt(key)
+                    if (child is JSONObject || child is JSONArray) collectTrackPoints(child, output)
+                }
+            }
+            is JSONArray -> for (index in 0 until value.length()) collectTrackPoints(value.opt(index), output)
+        }
     }
 
     private fun extractComfortOptionNames(raw: Any?): List<String> = when (raw) {
@@ -718,15 +929,12 @@ class StarLineHttpApiClient(
             )
         }
 
-        // The official StarLine 2 app treats `ign` as an engine-state toggle.
-        // Use it only when this selected device explicitly advertises that alias;
-        // for dedicated ign_stop keep the stricter remote-start-only precondition.
+        // The per-device `ign` control may advertise engine-control capability.
+        // resolveEngineCommand then emits the dedicated ign_start/ign_stop body;
+        // no ign=1/0 payload is ever sent.
         val safetyReason = when (command) {
             StarLineCommand.START_ENGINE -> StarLineCommandSafety.startBlockReason(before)
-            StarLineCommand.STOP_ENGINE -> StarLineCommandSafety.stopBlockReason(
-                before,
-                genericIgnToggle = wireCommand.type == "ign"
-            )
+            StarLineCommand.STOP_ENGINE -> StarLineCommandSafety.stopBlockReason(before)
             else -> "Неподдерживаемая команда двигателя."
         }
         if (safetyReason != null) {
@@ -1406,6 +1614,11 @@ class StarLineHttpApiClient(
         // Home Assistant's official integration advises >=90 s and uses 180 s by default.
         // Keep 3-minute polling to leave room under StarLine's 1000-request/day quota.
         private const val MIN_STATE_REFRESH_INTERVAL_SECONDS = 180L
+        // OBD values update slowly on many StarLine complexes; avoid repeatedly
+        // consuming the daily API budget when the user reopens the screen.
+        private const val OBD_CACHE_TTL_SECONDS = 10_800L
+        private const val TRACK_CACHE_TTL_SECONDS = 90L
+        private const val MAX_TRACK_RANGE_SECONDS = 86_400L
         private const val COMMAND_CONFIRMATION_ATTEMPTS = 5
         private const val COMMAND_CONFIRMATION_DELAY_MS = 2_500L
         private const val COMMAND_DEBOUNCE_MS = 15_000L

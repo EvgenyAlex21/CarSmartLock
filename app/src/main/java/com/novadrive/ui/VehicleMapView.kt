@@ -97,7 +97,7 @@ fun VehicleMapView(
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setSupportMultipleWindows(false)
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
-                    settings.userAgentString = "${settings.userAgentString} NovaDrive/0.8.6 (Android; embedded vehicle map)"
+                    settings.userAgentString = "${settings.userAgentString} NovaDrive/0.8.7 (Android; embedded vehicle map)"
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {

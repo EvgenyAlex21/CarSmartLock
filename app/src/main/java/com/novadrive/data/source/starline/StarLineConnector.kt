@@ -26,6 +26,10 @@ interface StarLineOpenApiClient {
     suspend fun loadDeviceSettings(deviceId: String): StarLineDeviceSettings? = null
     /** Read-only comfort options advertised by this device. */
     suspend fun loadComfortOptions(deviceId: String): List<String> = emptyList()
+    /** OBD metrics and DTC list. Called only after an explicit user action. */
+    suspend fun loadObdReport(deviceId: String): StarLineObdReport? = null
+    /** GPS track for one explicitly selected day; no background polling. */
+    suspend fun loadTrack(deviceId: String, beginEpochSeconds: Long, endEpochSeconds: Long): StarLineTrack? = null
     suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult
 }
 
@@ -59,6 +63,58 @@ data class StarLineDeviceSettings(
     val simPhoneNumber: String? = null,
     val firmwareVersion: String? = null,
     val availableSections: List<String> = emptyList(),
+    /** Sanitized primitive values from supported settings sections; secret fields are excluded. */
+    val values: List<StarLineSettingValue> = emptyList(),
+    val fetchedAtEpochSeconds: Long
+)
+
+data class StarLineSettingValue(
+    val section: String,
+    val key: String,
+    val value: String
+)
+
+data class StarLineObdMetric(
+    val value: Double? = null,
+    val unit: String? = null,
+    val updatedAtEpochSeconds: Long? = null
+)
+
+data class StarLineObdError(
+    val code: String? = null,
+    val occurredAtEpochSeconds: Long? = null,
+    val descriptionRu: String? = null,
+    val descriptionEn: String? = null,
+    val warningLevel: Int? = null
+)
+
+data class StarLineObdReport(
+    val fuel: StarLineObdMetric? = null,
+    val mileage: StarLineObdMetric? = null,
+    val errorCount: Int? = null,
+    val errorCountUpdatedAtEpochSeconds: Long? = null,
+    val errors: List<StarLineObdError> = emptyList(),
+    val minimumFirmwareVersion: String? = null,
+    val paramsAvailable: Boolean = false,
+    val errorListAvailable: Boolean = false,
+    val paramsError: String? = null,
+    val errorsError: String? = null,
+    val fetchedAtEpochSeconds: Long
+)
+
+data class StarLineTrackPoint(
+    val latitude: Double,
+    val longitude: Double,
+    val timestampEpochSeconds: Long? = null,
+    val directionDegrees: Double? = null
+)
+
+data class StarLineTrack(
+    val points: List<StarLineTrackPoint>,
+    val beginEpochSeconds: Long,
+    val endEpochSeconds: Long,
+    val distanceKm: Double? = null,
+    val durationSeconds: Long? = null,
     val fetchedAtEpochSeconds: Long
 )
 

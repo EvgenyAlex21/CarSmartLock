@@ -479,8 +479,9 @@ fun DeviceSettingsOverviewScreen(
             "Двери / капот / багажник: ${state?.anyDoorOpen?.let { if (it) "есть открытые элементы" else "закрыты" } ?: "нет данных"}"
         ),
         "Запуск двигателя" to listOf(
-            if ("ign_start" in controlKeys || "ign" in controlKeys) "Команда запуска объявлена устройством" else "Команда запуска не объявлена",
-            if ("ign_stop" in controlKeys || "ign" in controlKeys) "Команда остановки объявлена устройством" else "Команда остановки не объявлена"
+            if ("ign_start" in controlKeys || "ign" in controlKeys) "Управление запуском доступно по ign_start либо по capability ign; wire-команда всегда ign_start." else "Запуск не объявлен в каталоге устройства.",
+            if ("ign_stop" in controlKeys || "ign" in controlKeys) "Управление остановкой доступно по ign_stop либо по capability ign; wire-команда всегда ign_stop." else "Остановка не объявлена в каталоге устройства.",
+            if ("ign" in controlKeys) "A97 объявил ign как capability управления двигателем. NovaDrive не отправляет ign=1/0." else "Capability ign не передан устройством."
         ),
         "Режимы автозапуска" to listOfNotNull(
             remoteStart?.temperature?.takeIf { it }?.let { "По температуре двигателя" },
@@ -525,7 +526,25 @@ fun DeviceSettingsOverviewScreen(
                 }
             }
         }
-        item { Text("Это обзор возможностей и текущих значений. Изменение конфигурации блока, расписаний, параметров Webasto, датчиков и SIM не включено без подтверждённых write-схем API для конкретного A97.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        val settingGroups = deviceSettings?.values.orEmpty().groupBy { it.section }.toList()
+        if (settingGroups.isNotEmpty()) {
+            item { Text("ПАРАМЕТРЫ, ПЕРЕДАННЫЕ STARLINE API", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            items(settingGroups, key = { it.first }) { (section, values) ->
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(section.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        values.forEach { setting ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                Text(setting.key.replace('.', ' ').replace('_', ' '), modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.width(10.dp))
+                                Text(setting.value, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item { Text("Это обзор доступных значений. Запись настроек блока, расписаний, Webasto, датчиков и SIM будет включаться только после подтверждения схемы запроса и поддержки конкретным A97.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 

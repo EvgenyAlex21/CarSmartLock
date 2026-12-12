@@ -13,11 +13,11 @@ object StarLineCommandSafety {
         else -> null
     }
 
-    fun stopBlockReason(state: StarLineState, genericIgnToggle: Boolean = false): String? = when {
+    fun stopBlockReason(state: StarLineState): String? = when {
         state.isOnline == false -> "Остановка заблокирована: блок StarLine не подтвердил связь."
         state.isMoving != false -> "Остановка заблокирована: нет подтверждения, что автомобиль стоит."
         state.engineRunning != true -> "Остановка заблокирована: работа двигателя не подтверждена."
-        !genericIgnToggle && state.remoteStartActive != true ->
+        state.remoteStartActive != true ->
             "Останавливать можно только подтверждённый дистанционный запуск двигателя."
         else -> null
     }

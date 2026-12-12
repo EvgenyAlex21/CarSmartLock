@@ -1,4 +1,6 @@
 import com.novadrive.data.source.starline.StarLineCommandProtocol
+import com.novadrive.data.source.starline.StarLineCommand
+import com.novadrive.data.source.starline.StarLineWireCommand
 
 fun main() {
     // StarLine 2 advertises the action alias arm_start, but the current
@@ -24,6 +26,13 @@ fun main() {
     check(StarLineCommandProtocol.resolveArmCommand(true, setOf("arm_stop")) == null)
     check(StarLineCommandProtocol.resolveArmCommand(false, emptySet()) == null)
     check(StarLineCommandProtocol.resolveArmCommand(false, setOf("arm_start")) == null)
+
+    // `ign` can advertise an engine capability, but still maps to dedicated wire commands.
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign")) == StarLineWireCommand("ign_start", "ign_start", 1))
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign")) == StarLineWireCommand("ign_stop", "ign_stop", 1))
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign_start")) == StarLineWireCommand("ign_start", "ign_start", 1))
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign_stop")) == StarLineWireCommand("ign_stop", "ign_stop", 1))
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign_start_nn")) == null)
 
     // API feature IDs are not command aliases and must not unlock writes.
     val apiFunctionsOnly = setOf("adv_controls", "adv_guard", "adv_state", "events", "info", "obd_params", "position", "state", "tracking")

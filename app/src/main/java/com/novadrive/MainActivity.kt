@@ -106,6 +106,10 @@ import com.novadrive.ui.GeofencesScreen
 import com.novadrive.ui.VehicleDiagnosticsScreen
 import com.novadrive.ui.DeviceSettingsOverviewScreen
 import com.novadrive.ui.SmartComfortOverviewScreen
+import com.novadrive.ui.StarLineObdScreen
+import com.novadrive.ui.StarLineTrackReplayScreen
+import com.novadrive.ui.SimManagementOverviewScreen
+import com.novadrive.ui.DeviceAccessCodesScreen
 import com.novadrive.data.local.VehicleReminder
 import com.novadrive.data.local.VehicleGeofence
 import com.novadrive.data.local.ReminderMetric
@@ -113,6 +117,8 @@ import com.novadrive.data.local.LocalVehicleNotificationManager
 import com.novadrive.data.local.LocalVehicleFeaturesStore
 import com.novadrive.data.local.LocalNotificationCategory
 import com.novadrive.data.source.starline.StarLineDeviceSettings
+import com.novadrive.data.source.starline.StarLineObdReport
+import com.novadrive.data.source.starline.StarLineTrack
 import com.novadrive.data.history.StarLineHistoryDiff
 import com.novadrive.data.history.VehicleHistoryEvent
 import com.novadrive.data.history.VehicleHistoryStore
@@ -125,6 +131,7 @@ import com.novadrive.ui.theme.NovaDriveTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -143,7 +150,7 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Outlined.Person)
 }
 
-private enum class ProfileToolRoute { REMINDERS, GEOFENCES, NOTIFICATIONS, DIAGNOSTICS, DEVICE_SETTINGS, SMART_COMFORT }
+private enum class ProfileToolRoute { REMINDERS, GEOFENCES, NOTIFICATIONS, DIAGNOSTICS, DEVICE_SETTINGS, SMART_COMFORT, OBD, TRACKS, SIM, DEVICE_CODES }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,6 +173,14 @@ private fun NovaDriveApp() {
     var starLineComfortOptions by remember { mutableStateOf<List<String>>(emptyList()) }
     var starLineSettingsLoading by remember { mutableStateOf(false) }
     var starLineSettingsError by remember { mutableStateOf<String?>(null) }
+    var starLineObdReport by remember { mutableStateOf<StarLineObdReport?>(null) }
+    var starLineObdDeviceId by remember { mutableStateOf<String?>(null) }
+    var starLineObdLoading by remember { mutableStateOf(false) }
+    var starLineObdError by remember { mutableStateOf<String?>(null) }
+    var starLineTrack by remember { mutableStateOf<StarLineTrack?>(null) }
+    var starLineTrackDeviceId by remember { mutableStateOf<String?>(null) }
+    var starLineTrackLoading by remember { mutableStateOf(false) }
+    var starLineTrackError by remember { mutableStateOf<String?>(null) }
     var historyCloudLoading by remember { mutableStateOf(false) }
     var historyCloudError by remember { mutableStateOf<String?>(null) }
     var historyCloudLastLoadedAt by remember { mutableStateOf<Long?>(null) }
@@ -388,6 +403,48 @@ private fun NovaDriveApp() {
                 starLineSettingsError = failure.message ?: "Не удалось загрузить сведения устройства StarLine."
             } finally {
                 starLineSettingsLoading = false
+            }
+        }
+    }
+
+    fun refreshStarLineObd(deviceId: String) {
+        if (deviceId.isBlank() || starLineObdLoading) return
+        scope.launch {
+            starLineObdLoading = true
+            starLineObdError = null
+            try {
+                starLineObdReport = starLineApi.loadObdReport(deviceId)
+                starLineObdDeviceId = deviceId
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                starLineObdError = failure.message ?: "Не удалось загрузить OBD-данные StarLine."
+            } finally {
+                starLineObdLoading = false
+            }
+        }
+    }
+
+    fun refreshStarLineTrack(deviceId: String, date: LocalDate) {
+        if (deviceId.isBlank() || starLineTrackLoading) return
+        val zone = ZoneId.systemDefault()
+        val begin = date.atStartOfDay(zone).toEpochSecond()
+        val end = date.plusDays(1).atStartOfDay(zone).toEpochSecond() - 1L
+        scope.launch {
+            starLineTrackLoading = true
+            starLineTrackError = null
+            try {
+                starLineTrack = starLineApi.loadTrack(deviceId, begin, end)
+                starLineTrackDeviceId = deviceId
+                if (starLineTrack?.points.orEmpty().isEmpty()) {
+                    starLineTrackError = "StarLine вернул ответ без распознанных GPS-точек за этот день."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                starLineTrackError = failure.message ?: "Не удалось загрузить маршрут StarLine."
+            } finally {
+                starLineTrackLoading = false
             }
         }
     }
@@ -659,6 +716,33 @@ private fun NovaDriveApp() {
                         onRefresh = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
                         loading = starLineSettingsLoading
                     )
+                    ProfileToolRoute.OBD -> StarLineObdScreen(
+                        report = starLineObdReport.takeIf { starLineObdDeviceId == starLineDevice?.id },
+                        loading = starLineObdLoading,
+                        error = starLineObdError,
+                        onRefresh = { starLineDevice?.id?.let(::refreshStarLineObd) },
+                        onBack = { profileToolRoute = null }
+                    )
+                    ProfileToolRoute.TRACKS -> StarLineTrackReplayScreen(
+                        track = starLineTrack.takeIf { starLineTrackDeviceId == starLineDevice?.id },
+                        loading = starLineTrackLoading,
+                        error = starLineTrackError,
+                        onLoadDay = { date -> starLineDevice?.id?.let { refreshStarLineTrack(it, date) } },
+                        onBack = { profileToolRoute = null }
+                    )
+                    ProfileToolRoute.SIM -> SimManagementOverviewScreen(
+                        deviceName = starLineDevice?.name,
+                        phoneNumber = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id }?.simPhoneNumber,
+                        balance = starLineState?.simBalance,
+                        onRequestBalance = { pendingSecurityCommand = StarLineCommand.GET_SIM_BALANCE },
+                        loading = securityCommandBusy,
+                        onBack = { profileToolRoute = null }
+                    )
+                    ProfileToolRoute.DEVICE_CODES -> DeviceAccessCodesScreen(
+                        vault = secretVault,
+                        deviceId = starLineDevice?.id,
+                        onBack = { profileToolRoute = null }
+                    )
                     null -> ProfileScreen(
                         onStarLine = { starLineSetupVisible = true },
                         onRefreshSettings = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) },
@@ -705,6 +789,12 @@ private fun NovaDriveApp() {
                 starLineDeviceSettings = null
                 starLineSettingsDeviceId = null
                 starLineComfortOptions = emptyList()
+                starLineObdReport = null
+                starLineObdDeviceId = null
+                starLineObdError = null
+                starLineTrack = null
+                starLineTrackDeviceId = null
+                starLineTrackError = null
                 starLineSettingsError = null
                 historyEvents = historyStore.append(
                     listOf(VehicleHistoryEvent(
@@ -1268,15 +1358,13 @@ private fun StarLineControlScreen(
     val disarmAvailable = has("arm_stop") || has("arm")
     val quietArmAvailable = has("arm_start_quiet") || has("arm_quiet")
     val quietDisarmAvailable = has("arm_stop_quiet") || has("arm_quiet")
-    // The official StarLine 2 command model exposes `ign` as an engine-state
-    // toggle. Prefer ign_start/ign_stop when present; otherwise use `ign` with
-    // an explicit 1/0 target derived from the freshly read engine state.
+    // `ign` may be the device's engine-control capability marker. The wire
+    // payload is still always the dedicated ign_start / ign_stop action.
     val startAvailable = StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
     val stopAvailable = StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
-    val genericIgnStop = has("ign") && !has("ign_stop")
     val startBlockReason = state?.let(StarLineCommandSafety::startBlockReason)
         ?: "Сначала обнови состояние автомобиля."
-    val stopBlockReason = state?.let { StarLineCommandSafety.stopBlockReason(it, genericIgnToggle = genericIgnStop) }
+    val stopBlockReason = state?.let(StarLineCommandSafety::stopBlockReason)
         ?: "Сначала обнови состояние автомобиля."
     var showActionCatalog by rememberSaveable(device?.id) { mutableStateOf(false) }
     fun actionAvailable(alias: String?): Boolean = when (alias) {
@@ -1600,8 +1688,7 @@ private fun StarLineControlScreen(
                                         Text(action.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             when {
-                                                action.apiAlias == "ign" && available -> action.note ?: "Штатное управление двигателем; действие выбирается по свежему состоянию."
-                                                action.apiAlias in setOf("ign_start", "ign_stop") && "ign" in advertisedKeys && action.apiAlias !in advertisedKeys -> "Доступно через штатный переключатель двигателя ign."
+                                                action.apiAlias == "ign" && available -> "Устройство объявило управление двигателем; запросы будут отправляться как ign_start / ign_stop, не как ign=1/0."
                                                 available -> "Доступно на этом A97 · ${action.apiAlias}"
                                                 action.apiAlias == null -> action.note ?: "Нет подтверждённого API alias для этой установки."
                                                 else -> "Команда не объявлена этим A97 · ${action.apiAlias}"
@@ -2257,9 +2344,9 @@ private fun ProfileScreen(
                         "Запуск и остановка двигателя",
                         when {
                             controlKeys.contains("ign_start") && controlKeys.contains("ign_stop") -> "Устройство объявило отдельные команды ign_start и ign_stop."
-                            controlKeys.contains("ign") -> "Устройство объявило штатное управление двигателем ign. NovaDrive выбирает запуск или остановку по свежему состоянию двигателя."
+                            controlKeys.contains("ign") -> "A97 объявил capability управления двигателем ign; NovaDrive отправляет отдельные wire-команды ign_start/ign_stop."
                             controlKeys.contains("ign_start") -> "Доступен запуск ign_start; отдельная команда остановки не объявлена."
-                            else -> "Команды ign_start или ign пока не обнаружены в каталоге выбранного A97."
+                            else -> "Управление двигателем не объявлено в каталоге выбранного A97."
                         },
                         StarLineCommandProtocol.supportsEngineStart(controlKeys) && StarLineCommandProtocol.supportsEngineStop(controlKeys)
                     )
@@ -2300,6 +2387,18 @@ private fun ProfileScreen(
                     OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.SMART_COMFORT) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Outlined.Thermostat, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Умный комфорт")
                     }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.OBD) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Info, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("OBD и ошибки DTC")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.TRACKS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Route, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Маршруты и воспроизведение")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.SIM) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.SimCard, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("SIM-карта и баланс")
+                    }
+                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.DEVICE_CODES) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Lock, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Сервисный и экстренный коды")
+                    }
                 }
             }
         }
@@ -2308,7 +2407,7 @@ private fun ProfileScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("ОГРАНИЧЕНИЯ ИНТЕГРАЦИИ STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                     Text(
-                        "Напоминания, геозоны и категории локальных уведомлений добавлены в NovaDrive и хранятся на телефоне. Они не синхронизируются с облаком StarLine; проверка геозон выполняется при новых GPS-снимках, а напоминаний — при новых данных автомобиля. Серверные push-подписки, удалённое изменение SIM-параметров, сервисных/экстренных кодов, чувствительности датчиков и расписаний автозапуска пока не включены: для записи нужен подтверждённый контракт API именно для этого A97. Опции комфорта пока доступны только для просмотра.",
+                        "Напоминания, геозоны и категории локальных уведомлений хранятся на телефоне. Добавлены отдельные экраны чтения OBD/DTC, GPS-треков, SIM-данных и настроек устройства. Сервисный и экстренный коды можно сохранить локально в Android Keystore — они не записываются в блок StarLine. Изменение SIM-параметров, серверных push-подписок, CAN/датчиков, расписаний автозапуска, Webasto и отдельных комфортных опций не включается, пока не подтверждены точные схемы записи и поддержка функций выбранным A97.",
                         fontSize = 11.sp,
                         lineHeight = 17.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2324,7 +2423,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("NovaDrive", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Версия 0.8.6 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Версия 0.8.7 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }
