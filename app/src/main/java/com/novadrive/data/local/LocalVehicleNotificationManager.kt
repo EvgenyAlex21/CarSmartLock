@@ -10,7 +10,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
 object LocalVehicleNotificationManager {
-    private const val CHANNEL_ID = "novadrive_vehicle_events"
 
     fun notify(
         context: Context,
@@ -27,14 +26,19 @@ object LocalVehicleNotificationManager {
 
         return runCatching {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            // Use one Android notification channel per category so users can also
+            // mute a category in Android system settings, not only in NovaDrive.
+            val channelId = "novadrive_vehicle_${category.key}"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 manager.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "События автомобиля", NotificationManager.IMPORTANCE_DEFAULT)
+                    NotificationChannel(channelId, category.title, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                        description = "Уведомления NovaDrive: ${category.title.lowercase()}"
+                    }
                 )
             }
             NotificationManagerCompat.from(context).notify(
                 notificationId,
-                NotificationCompat.Builder(context, CHANNEL_ID)
+                NotificationCompat.Builder(context, channelId)
                     .setSmallIcon(android.R.drawable.ic_dialog_info)
                     .setContentTitle(title)
                     .setContentText(message)

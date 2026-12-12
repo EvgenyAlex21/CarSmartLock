@@ -47,6 +47,8 @@ import java.util.concurrent.TimeUnit
 class StarLineHttpApiClient(
     private val vault: AndroidSecretVault,
     private val http: OkHttpClient = OkHttpClient.Builder()
+        // Never replay potentially state-changing POSTs after transport failure.
+        .retryOnConnectionFailure(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
@@ -64,9 +66,13 @@ class StarLineHttpApiClient(
     @Volatile private var cachedObdDeviceId: String? = null
     @Volatile private var cachedObdReport: StarLineObdReport? = null
     @Volatile private var cachedObdFetchedAtEpochSeconds: Long = 0L
+    private val lastForcedObdRequestsByDevice = mutableMapOf<String, Long>()
     @Volatile private var cachedTrackKey: String? = null
     @Volatile private var cachedTrack: StarLineTrack? = null
     @Volatile private var cachedTrackFetchedAtEpochSeconds: Long = 0L
+    @Volatile private var sharedDeviceIds: Set<String> = emptySet()
+    @Volatile private var deviceUsesXmlSettings: Map<String, Boolean> = emptyMap()
+    @Volatile private var deviceListLoaded: Boolean = false
 
     override suspend fun authenticate(
         appId: String,
@@ -139,11 +145,12 @@ class StarLineHttpApiClient(
             ?: throw StarLineApiException("StarLine не вернул идентификатор пользователя.")
         val root = authenticatedGet("/json/v3/user/${pathSegment(userId)}/data")
         ensureApiSuccess(root)
-        val rawDevices = findDeviceCollection(root)
+        val rawDevices = findDeviceCollections(root)
         if (rawDevices.isEmpty()) {
-            throw StarLineApiException("StarLine авторизовал аккаунт, но список устройств не найден в ответе API.")
+            throw StarLineApiException("StarLine авторизовал аккаунт, но список собственных и общих устройств не найден в ответе API.")
         }
-        rawDevices.mapNotNull { item ->
+        val devices = rawDevices.mapNotNull { entry ->
+            val item = entry.payload
             val id = firstString(item, "id", "device_id", "deviceId", "uid") ?: return@mapNotNull null
             val name = firstString(item, "alias", "name", "title", "model") ?: "Устройство StarLine"
             StarLineDevice(
@@ -158,9 +165,26 @@ class StarLineHttpApiClient(
                 firmwareVersion = firstString(item, "firmware_version", "fw_version"),
                 serialNumber = null,
                 supportedFunctions = readStringArray(item.optJSONArray("functions")),
-                supportedControlTypes = readControlTypes(item.optJSONArray("controls"))
+                supportedControlTypes = readControlTypes(item.optJSONArray("controls")),
+                isShared = entry.isShared,
+                accessRoles = readStringArray(item.optJSONArray("roles")),
+                usesXmlSettings = readSupportedXmlSettingsFlag(item)
             )
         }.distinctBy { it.id }
+        // Share-role names are not a stable permission contract. Until the public
+        // API documents write scopes, shared devices are intentionally read-only.
+        sharedDeviceIds = devices.filter { it.isShared }.map { it.id }.toSet()
+        val currentDeviceIds = devices.map { it.id }.toSet()
+        val newlyReportedXmlFlags = devices.mapNotNull { device ->
+            device.usesXmlSettings?.let { device.id to it }
+        }.toMap()
+        // Do not discard a feature flag learned from /device/{id}/data merely
+        // because /user/{id}/data omits supported_features on a later refresh.
+        // Explicit true/false values from the new response always win.
+        deviceUsesXmlSettings = deviceUsesXmlSettings
+            .filterKeys { it in currentDeviceIds } + newlyReportedXmlFlags
+        deviceListLoaded = true
+        devices
     }
 
     override suspend fun loadControls(deviceId: String): List<StarLineControl> = withContext(Dispatchers.IO) {
@@ -257,40 +281,331 @@ class StarLineHttpApiClient(
         val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
         val general = data.optJSONObject("general")
             ?: data.optJSONObject("device")?.optJSONObject("general")
-        val sections = listOf(
+        val knownSectionTitles = mapOf(
             "remote_start" to "Автозапуск",
             "webasto" to "Предпусковой подогреватель",
             "monitoring" to "Телематика и мониторинг",
-            "shock_sens" to "Датчики удара"
-        ).mapNotNull { (key, title) ->
-            val value = data.opt(key)
-            if (value != null && value != JSONObject.NULL) title else null
-        }
-        val values = listOf(
-            "remote_start" to "Автозапуск",
-            "webasto" to "Webasto",
-            "monitoring" to "Мониторинг",
-            "shock_sens" to "Датчики удара"
-        ).flatMap { (key, title) ->
-            flattenSafeSettings(data.optJSONObject(key), title).take(30)
-        }.take(80)
+            "shock_sens" to "Датчики удара",
+            "general" to "Основные параметры",
+            "comfort" to "Комфорт по CAN",
+            "battery" to "Аккумулятор",
+            "sensors" to "Датчики",
+            "network" to "Сеть",
+            "sim" to "SIM и связь",
+            "hands_free" to "Свободные руки",
+            "video" to "Видеорегистратор"
+        )
+        val excludedRoots = setOf("device", "sim_info", "tariffs", "push_cfg", "controls", "functions", "comfort_options")
+        val safeSectionObjects = data.keys().asSequence()
+            .filter { key -> key.lowercase() !in excludedRoots }
+            .filterNot { key -> listOf("password", "passwd", "secret", "token", "pin", "code", "imei", "serial", "phone", "tel", "imsi", "iccid").any { it in key.lowercase() } }
+            .mapNotNull { key -> data.optJSONObject(key)?.let { key to it } }
+            .take(40)
+            .toList()
+        val sections = safeSectionObjects.map { (key, _) -> knownSectionTitles[key] ?: humanizeSettingsSection(key) }
+        val remoteStartObject = data.optJSONObject("remote_start") ?: data.optJSONObject("remoteStart")
+        val sensorObject = data.optJSONObject("shock_sens") ?: data.optJSONObject("sensors")
+        val webastoObject = data.optJSONObject("webasto")
+        val values = safeSectionObjects.flatMap { (key, value) ->
+            val title = knownSectionTitles[key] ?: humanizeSettingsSection(key)
+            flattenSafeSettings(value, title).take(40)
+        }.take(160)
+        val vehicleInfo = runCatching { loadVehicleInfo(deviceId) }.getOrNull()
         StarLineDeviceSettings(
-            deviceName = firstString(general, "name", "alias"),
-            simPhoneNumber = firstString(general, "tel", "phone", "phone_number"),
+            deviceName = firstString(general, "name", "alias") ?: vehicleInfo?.name,
+            simPhoneNumber = firstString(general, "tel", "phone", "phone_number") ?: vehicleInfo?.phoneNumber,
             firmwareVersion = firstString(general, "fw_version", "firmware_version"),
             availableSections = sections,
             values = values,
+            vehicleInfo = vehicleInfo,
+            remoteStartSettings = parseRemoteStartSettings(remoteStartObject),
+            sensorSettings = parseSensorSettings(sensorObject),
+            webastoSettings = flattenSafeSettings(webastoObject, "Webasto").associate { it.key to it.value },
             fetchedAtEpochSeconds = Instant.now().epochSecond
         )
     }
 
-    override suspend fun loadObdReport(deviceId: String): StarLineObdReport = withContext(Dispatchers.IO) {
+    override suspend fun loadVehicleInfo(deviceId: String): StarLineVehicleInfo = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureSession()
+        val root = authenticatedGet("/json/device/${pathSegment(deviceId)}/info")
+        ensureApiSuccess(root)
+        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
+        val rawSims = data.optJSONArray("sim_info") ?: data.optJSONArray("simInfo")
+        val sims = buildList {
+            for (index in 0 until (rawSims?.length() ?: 0)) {
+                val item = rawSims?.optJSONObject(index) ?: continue
+                val slot = firstInt(item, "slot") ?: continue
+                add(StarLineSimSlot(slot, firstString(item, "number", "phone_number")))
+            }
+        }.distinctBy { it.slot }.sortedBy { it.slot }
+        StarLineVehicleInfo(
+            name = firstString(data, "name"),
+            phoneNumber = firstString(data, "tel", "phone", "phone_number"),
+            simSlots = sims,
+            vin = firstString(data, "vin"),
+            vinApproved = firstBoolean(data, "vin_approved", "vinApproved"),
+            registrationPlate = firstString(data, "registration_plate", "registrationPlate"),
+            category = firstString(data, "category")
+        )
+    }
+
+    override suspend fun saveVehicleInfo(deviceId: String, info: StarLineVehicleInfo): StarLineVehicleInfo = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureDeviceWritable(deviceId)
+        val normalizedVin = info.vin.orEmpty().trim().uppercase()
+        require(normalizedVin.isBlank() || (normalizedVin.length == 17 && normalizedVin.all { it.isLetterOrDigit() && it !in "IOQ" })) {
+            "VIN должен содержать 17 символов и не включать I, O или Q."
+        }
+        ensureSession()
+        // Read first so fields not edited by NovaDrive (phone/SIM slots/approval) are preserved.
+        val existing = loadVehicleInfo(deviceId)
+        // A SIM-only update must not blank profile fields which the caller did
+        // not load. Explicit empty strings remain a deliberate clear request.
+        val requestedName = info.name?.trim() ?: existing.name
+        val requestedVin = info.vin?.trim()?.uppercase() ?: existing.vin?.trim()?.uppercase()
+        val requestedPlate = info.registrationPlate?.trim()?.uppercase() ?: existing.registrationPlate?.trim()?.uppercase()
+        val requestedPhoneNumber = info.phoneNumber?.trim()?.takeIf { it.isNotBlank() } ?: existing.phoneNumber
+        val body = JSONObject().apply {
+            requestedName?.let { put("name", it) }
+            requestedVin?.let { put("vin", it) }
+            requestedPlate?.let { put("registration_plate", it) }
+            requestedPhoneNumber?.let { put("tel", it) }
+        }
+        // Do not send empty phone/SIM fields: the endpoint accepts a full Info DTO,
+        // and an empty array could clear SIM registrations in the account.
+        val requestedSlots = info.simSlots.ifEmpty { existing.simSlots }
+        if (requestedSlots.isNotEmpty()) {
+            require(requestedSlots.all { it.slot in 1..2 && it.phoneNumber.orEmpty().length <= 32 }) {
+                "Номер SIM должен быть длиной не более 32 символов, слот — SIM1 или SIM2."
+            }
+            body.put("sim_info", JSONArray().apply {
+                requestedSlots.sortedBy { it.slot }.forEach { slot ->
+                    put(JSONObject().put("number", slot.phoneNumber.orEmpty().trim()).put("slot", slot.slot))
+                }
+            })
+        }
+        // StarLine 3.9.2692 maps CarType enum to lower-case CAR/TRUCK/BUS/UNKNOWN.
+        val category = when (info.category?.trim()?.lowercase()) {
+            "легковой", "car" -> "car"
+            "грузовой", "truck" -> "truck"
+            "автобус", "bus" -> "bus"
+            "неизвестно", "unknown" -> "unknown"
+            else -> existing.category
+        }
+        category?.let { body.put("category", it) }
+        val response = authenticatedPostJson("/json/device/${pathSegment(deviceId)}/info", body)
+        ensureApiSuccess(response)
+        val verified = loadVehicleInfo(deviceId)
+        require(requestedName == null || verified.name.orEmpty().trim() == requestedName.trim()) {
+            "StarLine не подтвердил название устройства при повторном чтении."
+        }
+        require(verified.vin.orEmpty().trim().uppercase() == requestedVin.orEmpty()) {
+            "StarLine не подтвердил VIN при повторном чтении."
+        }
+        require(verified.registrationPlate.orEmpty().trim().uppercase() == requestedPlate.orEmpty()) {
+            "StarLine не подтвердил госномер при повторном чтении."
+        }
+        require(requestedPhoneNumber == null || verified.phoneNumber?.trim() == requestedPhoneNumber.trim()) {
+            "StarLine не подтвердил основной номер телефона при повторном чтении."
+        }
+        requestedSlots.forEach { expected ->
+            val actual = verified.simSlots.firstOrNull { it.slot == expected.slot }
+            require(actual?.phoneNumber.orEmpty().trim() == expected.phoneNumber.orEmpty().trim()) {
+                "StarLine не подтвердил номер SIM${expected.slot} при повторном чтении."
+            }
+        }
+        category?.let { expected ->
+            require(verified.category?.lowercase() == expected.lowercase()) {
+                "StarLine не подтвердил категорию автомобиля при повторном чтении."
+            }
+        }
+        verified
+    }
+
+    override suspend fun loadPushConfig(deviceId: String): StarLinePushConfig = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureSession()
+        val root = authenticatedGet("/json/device/${pathSegment(deviceId)}/push_cfg")
+        ensureApiSuccess(root)
+        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root.optJSONObject("push_cfg") ?: root
+        parsePushConfig(data)
+    }
+
+    override suspend fun savePushConfig(deviceId: String, config: StarLinePushConfig): StarLinePushConfig = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureDeviceWritable(deviceId)
+        ensureSession()
+        // Never overwrite server categories that the selected device/API did not
+        // return. First read the authoritative config, then send only changed
+        // fields that are explicitly supported by this device.
+        val current = loadPushConfig(deviceId)
+        val currentFields = current.toPushFieldMap()
+        val requestedFields = config.toPushFieldMap()
+        val unsupported = requestedFields.filter { (key, value) -> value != null && currentFields[key] == null }
+        require(unsupported.isEmpty()) {
+            "StarLine не объявил категории ${unsupported.keys.joinToString()}; эти параметры не будут добавлены наугад."
+        }
+        val changes = requestedFields.filter { (key, value) -> value != null && currentFields[key] != value }
+        require(changes.isNotEmpty()) { "Нет изменяемых категорий push-уведомлений." }
+        val body = JSONObject()
+        changes.forEach { (key, value) -> body.put(key, if (value == true) 1 else 0) }
+        val response = authenticatedPostJson("/json/device/${pathSegment(deviceId)}/push_cfg", body)
+        ensureApiSuccess(response)
+        val verified = loadPushConfig(deviceId)
+        val received = verified.toPushFieldMap()
+        val mismatches = changes.filter { (key, value) -> received[key] != value }
+        require(mismatches.isEmpty()) { "StarLine принял запрос, но не подтвердил категории: ${mismatches.keys.joinToString()}." }
+        verified
+    }
+
+    override suspend fun loadSimTariffs(deviceId: String): StarLineSimTariffCatalog = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureSession()
+        val root = authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/tariffs")
+        ensureApiSuccess(root)
+        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
+        val tariffsRoot = data.optJSONObject("tariffs") ?: data
+        fun parseTariff(item: JSONObject): StarLineTariffOption = StarLineTariffOption(
+            id = firstString(item, "id"),
+            code = firstString(item, "code"),
+            name = firstString(item, "name"),
+            description = firstString(item, "description"),
+            price = firstInt(item, "price"),
+            startsAtEpochSeconds = firstLong(item, "start", "startDate"),
+            endsAtEpochSeconds = firstLong(item, "end", "endDate")
+        )
+        fun parseTariffs(array: JSONArray?): List<StarLineTariffOption> = buildList {
+            for (index in 0 until (array?.length() ?: 0)) {
+                val item = array?.optJSONObject(index) ?: continue
+                add(parseTariff(item))
+            }
+        }
+        // The official 3.9.2692 SDK models both `active` and `supported`
+        // as per-slot arrays. Each entry contains slot + options + source.
+        val activeRoot = tariffsRoot.optJSONArray("active")
+        val active = buildList {
+            for (index in 0 until (activeRoot?.length() ?: 0)) {
+                val slotObject = activeRoot?.optJSONObject(index) ?: continue
+                val activeArray = slotObject.optJSONArray("options")
+                    ?: slotObject.optJSONArray("tariffs")
+                if (activeArray != null) addAll(parseTariffs(activeArray))
+                else {
+                    val activeObject = slotObject.optJSONObject("active")
+                        ?: slotObject.optJSONObject("tariff")
+                    if (activeObject != null) add(parseTariff(activeObject))
+                }
+            }
+        }
+        val supportedRoot = tariffsRoot.optJSONArray("supported")
+        val supported = buildList {
+            for (index in 0 until (supportedRoot?.length() ?: 0)) {
+                val slotObject = supportedRoot?.optJSONObject(index) ?: continue
+                val slot = firstInt(slotObject, "slot") ?: continue
+                val methods = (slotObject.optJSONArray("source") ?: slotObject.optJSONArray("connection_methods"))
+                    ?.let { arr -> (0 until arr.length()).mapNotNull { index -> arr.optString(index).takeIf { it.isNotBlank() } } }
+                    .orEmpty()
+                add(StarLineSimTariffSlot(slot, parseTariffs(slotObject.optJSONArray("options") ?: slotObject.optJSONArray("tariffs")), methods))
+            }
+        }
+        StarLineSimTariffCatalog(active, supported, Instant.now().epochSecond)
+    }
+
+    override suspend fun connectSimTariff(
+        deviceId: String,
+        slot: Int,
+        phoneNumber: String,
+        tariffOptionId: String
+    ): StarLineTariffConnectResult = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        require(slot in 1..2) { "Номер SIM-слота должен быть 1 или 2." }
+        val normalizedPhone = phoneNumber.trim()
+        require(normalizedPhone.isNotBlank() && normalizedPhone.length <= 32) {
+            "Для выбранного слота укажи действующий номер SIM-карты."
+        }
+        require(tariffOptionId.isNotBlank()) { "Не выбран тариф из актуального каталога StarLine." }
+        ensureDeviceWritable(deviceId)
+        ensureSession()
+
+        // Re-read the current catalogue immediately before the state-changing
+        // request. Never accept a stale/injected tariff identifier from UI.
+        val currentCatalog = loadSimTariffs(deviceId)
+        val currentSlot = currentCatalog.supportedSlots.firstOrNull { it.slot == slot }
+            ?: throw StarLineApiException("StarLine не подтвердил наличие SIM$slot для подключения тарифа.")
+        val selected = currentSlot.tariffs.firstOrNull { it.id == tariffOptionId }
+            ?: throw StarLineApiException("Выбранный тариф больше не доступен для SIM$slot. Обнови список предложений.")
+        require(selected.price != null && selected.price >= 0) {
+            "StarLine не передал цену выбранного тарифа. Подключение заблокировано до получения полной стоимости."
+        }
+
+        // The official app's ConnectTariffRequest is {slot, phone_number,
+        // discount_code}; its discount_code is SupportedTariff.id (optionId).
+        val request = JSONObject()
+            .put("slot", slot)
+            .put("phone_number", normalizedPhone)
+            .put("discount_code", tariffOptionId)
+        val response = authenticatedPostJson(
+            "/json/v1/device/${pathSegment(deviceId)}/tariffs/connect",
+            request
+        )
+        ensureApiSuccess(response)
+        val result = response.optJSONObject("result")
+        val error = response.optJSONObject("error")
+        val payload = result ?: error
+            ?: throw StarLineApiException("StarLine принял запрос тарифа без результата. Не повторяй запрос; обнови состояние SIM и проверь статус у оператора.")
+        val statusRaw = firstString(payload, "status")
+        val state = when (statusRaw?.uppercase()) {
+            "NONE" -> StarLineTariffConnectionState.NONE
+            "PENDING" -> StarLineTariffConnectionState.PENDING
+            "SUCCESS" -> StarLineTariffConnectionState.SUCCESS
+            "ERROR" -> StarLineTariffConnectionState.ERROR
+            else -> StarLineTariffConnectionState.UNKNOWN
+        }
+        val message = firstString(payload, "message", "description", "error_description", "codestring")
+            ?: firstString(response, "codestring")
+        val parsed = StarLineTariffConnectResult(
+            state = if (error != null && result == null && state == StarLineTariffConnectionState.UNKNOWN) StarLineTariffConnectionState.ERROR else state,
+            slot = firstInt(payload, "slot") ?: slot,
+            tariffOptionId = firstString(payload, "discount_code", "tariff_id") ?: tariffOptionId,
+            requestId = firstString(payload, "request_id"),
+            statusAtEpochSeconds = firstLong(payload, "status_ts"),
+            message = message
+        )
+        if (parsed.state == StarLineTariffConnectionState.UNKNOWN) {
+            throw StarLineApiException(
+                "StarLine вернул неизвестный статус подключения тарифа${parsed.requestId?.let { " (заявка $it)" } ?: ""}. Не отправляй запрос повторно; сначала проверь состояние SIM."
+            )
+        }
+        if (parsed.state == StarLineTariffConnectionState.ERROR) {
+            throw StarLineApiException(parsed.message ?: "StarLine отклонил подключение тарифа.")
+        }
+        parsed
+    }
+
+    override suspend fun loadObdReport(deviceId: String, forceRefresh: Boolean): StarLineObdReport = withContext(Dispatchers.IO) {
         require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
         val now = Instant.now().epochSecond
         val cached = cachedObdReport
-        if (cached != null && cachedObdDeviceId == deviceId && now - cachedObdFetchedAtEpochSeconds < OBD_CACHE_TTL_SECONDS) {
+        if (!forceRefresh && cached != null && cachedObdDeviceId == deviceId && now - cachedObdFetchedAtEpochSeconds < OBD_CACHE_TTL_SECONDS) {
             return@withContext cached
         }
+        // Explicit user refresh bypasses NovaDrive's three-hour local cache. OBD
+        // requires two API requests, so prevent repeated taps from exhausting quota.
+        if (forceRefresh) {
+            val previousRequestAt = synchronized(lastForcedObdRequestsByDevice) {
+                val previous = lastForcedObdRequestsByDevice[deviceId]
+                if (previous == null || now - previous >= OBD_MANUAL_REFRESH_COOLDOWN_SECONDS) {
+                    lastForcedObdRequestsByDevice[deviceId] = now
+                    null
+                } else previous
+            }
+            if (previousRequestAt != null && now - previousRequestAt < OBD_MANUAL_REFRESH_COOLDOWN_SECONDS) {
+                val waitSeconds = OBD_MANUAL_REFRESH_COOLDOWN_SECONDS - (now - previousRequestAt)
+                throw StarLineApiException("Повторный запрос OBD пока не отправлен, чтобы не расходовать лимит API. Подожди ещё $waitSeconds сек.")
+            }
+        }
+        // StarLine may still return its latest server-side OBD snapshot; this does not
+        // force the alarm unit to start a new ECU diagnostic session.
         ensureSession()
 
         var paramsRoot: JSONObject? = null
@@ -412,10 +727,9 @@ class StarLineHttpApiClient(
         )
         ensureApiSuccess(response)
         val data = response.optJSONObject("data") ?: response.optJSONObject("result") ?: response
-        val points = mutableListOf<StarLineTrackPoint>()
-        collectTrackPoints(data, points)
-        val normalized = points.distinctBy { Triple(it.latitude, it.longitude, it.timestampEpochSeconds) }
-            .let { list -> if (list.size > 1 && list.all { it.timestampEpochSeconds != null }) list.sortedBy { it.timestampEpochSeconds } else list }
+        // StarLine 3.9.2692's own track models serialize DataNode as
+        // t/y/x/s/i and StopNode as t/y/x/s/i/type/waiting_time.
+        val normalized = StarLineTrackPayloadMapper.map(data)
         val track = StarLineTrack(
             points = normalized,
             beginEpochSeconds = beginEpochSeconds,
@@ -430,18 +744,227 @@ class StarLineHttpApiClient(
         track
     }
 
-    override suspend fun loadComfortOptions(deviceId: String): List<String> = withContext(Dispatchers.IO) {
+    override suspend fun loadComfortOptions(deviceId: String): List<String> =
+        loadSmartComfortOptions(deviceId).mapNotNull { it.name }.distinct().take(50)
+
+    override suspend fun saveRemoteStartSettings(
+        deviceId: String,
+        settings: StarLineRemoteStartSettings
+    ): StarLineRemoteStartSettings = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureDeviceWritable(deviceId)
+        settings.warmUp?.let { require(it in 1..4) { "Время прогрева должно соответствовать одному из режимов StarLine: 10, 20, 30 минут или без ограничения." } }
+        settings.periodStart?.let { value ->
+            require(value == 0 || value in 2..24) { "Периодический запуск должен быть выключен (0) или установлен от 2 до 24 часов." }
+        }
+        settings.tempStart?.let { value ->
+            require(value == 0 || value in -27..-3) { "Порог температуры должен быть 0 (выключено) или от −27 до −3 °C." }
+        }
+        settings.batteryStart?.let { value ->
+            if (value != 0.0) {
+                val min = settings.batteryStartMin ?: 11.7
+                val max = settings.batteryStartMax ?: 12.3
+                require(value in min..max) { "Порог напряжения должен быть от $min до $max В для этого устройства." }
+            }
+        }
+        require(settings.timers.all { timer ->
+            (timer.hour == null || timer.hour in 0..23) &&
+                (timer.minute == null || timer.minute in 0..59) &&
+                timer.weekdays.all { day -> day in 1..7 } &&
+                (!timer.active || (timer.hour != null && timer.minute != null && timer.weekdays.isNotEmpty()))
+        }) {
+            "Для активного таймера укажи корректное время и хотя бы один день недели."
+        }
+        ensureSession()
+        val body = JSONObject()
+        settings.enabled?.let { body.put("enabled", it) }
+        settings.warmUp?.let { body.put("warm_up", it) }
+        settings.periodStart?.let { body.put("period_start", it) }
+        settings.tempStart?.let { body.put("temp_start", it) }
+        settings.batteryStart?.let { body.put("battery_start", it) }
+        // clock_start is retained for display, but its semantics are not typed
+        // by the public settings contract; never write it back unchanged.
+        if (settings.timersSpecified) {
+            body.put("timers", JSONArray().apply {
+                settings.timers.forEach { timer ->
+                    put(JSONObject()
+                        .put("active", timer.active)
+                        .put("hour", timer.hour ?: JSONObject.NULL)
+                        .put("min", timer.minute ?: JSONObject.NULL)
+                        .put("wday", JSONArray(timer.weekdays)))
+                }
+            })
+        }
+        require(body.length() > 0) { "Нет параметров автозапуска для сохранения." }
+        val remoteStartPath = settingsWritePath(deviceId, "remote_start")
+        val response = authenticatedPostJson(remoteStartPath, body)
+        ensureApiSuccess(response)
+        val verified = loadDeviceSettings(deviceId).remoteStartSettings
+            ?: throw StarLineApiException("StarLine принял запрос автозапуска, но не вернул настройки для проверки.")
+        require(remoteStartMatches(settings, verified)) { "StarLine не подтвердил все изменённые параметры автозапуска. Проверь настройки в официальном приложении." }
+        verified
+    }
+
+    override suspend fun saveSensorSettings(
+        deviceId: String,
+        settings: StarLineSensorSettings
+    ): StarLineSensorSettings = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureDeviceWritable(deviceId)
+        listOfNotNull(settings.shockLight, settings.shockHeavy, settings.tiltSensitivity).forEach {
+            require(it in 0..14) { "Чувствительность датчиков должна быть от 0 до 14 по шкале StarLine." }
+        }
+        ensureSession()
+        val body = JSONObject()
+        settings.shockLight?.let { body.put("shock_light", it) }
+        settings.shockHeavy?.let { body.put("shock_heavy", it) }
+        settings.tiltSensitivity?.let { body.put("tilt_sens", it) }
+        require(body.length() > 0) { "Нет параметров датчиков для сохранения." }
+        val sensorPath = settingsWritePath(deviceId, "shock_sens")
+        val response = authenticatedPostJson(sensorPath, body)
+        ensureApiSuccess(response)
+        val verified = loadDeviceSettings(deviceId).sensorSettings
+            ?: throw StarLineApiException("StarLine принял запрос датчиков, но не вернул настройки для проверки.")
+        require(sensorSettingsMatch(settings, verified)) { "StarLine не подтвердил значения чувствительности. Проверь настройки в официальном приложении." }
+        verified
+    }
+
+    override suspend fun loadSmartComfortOptions(deviceId: String): List<StarLineSmartComfortOption> = withContext(Dispatchers.IO) {
         require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
         ensureSession()
         val root = authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/supported_comfort_options")
         ensureApiSuccess(root)
-        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
-        val raw = data.opt("comfort_options")
-            ?: data.opt("options")
-            ?: data.opt("supported_comfort_options")
-            ?: data
-        extractComfortOptionNames(raw).distinct().take(50)
+        parseSmartComfortOptions(root)
     }
+
+    override suspend fun saveSmartComfortOptions(
+        deviceId: String,
+        options: List<StarLineSmartComfortOption>
+    ): List<StarLineSmartComfortOption> = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureDeviceWritable(deviceId)
+        require(options.isNotEmpty()) { "Список опций умного комфорта пуст." }
+        ensureSession()
+        val body = JSONObject().put("comfort_options", JSONArray().apply {
+            options.forEach { option ->
+                require(option.id.isNotBlank()) { "У опции умного комфорта отсутствует идентификатор." }
+                val item = JSONObject().put("id", option.id).put("enabled", option.enabled)
+                option.modifier?.value?.let { value ->
+                    val bounds = option.modifier
+                    bounds.min?.let { require(value >= it) { "Значение ${option.name} ниже минимума StarLine." } }
+                    bounds.max?.let { require(value <= it) { "Значение ${option.name} выше максимума StarLine." } }
+                    bounds.step?.let { step ->
+                        require(step > 0) { "Для ${option.name} сервер передал некорректный шаг настройки." }
+                        bounds.min?.let { min -> require((value - min) % step == 0) { "Значение ${option.name} не соответствует шагу $step." } }
+                    }
+                    item.put("modifier", JSONObject().put("value", value))
+                }
+                put(item)
+            }
+        })
+        val response = authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/put_comfort_options", body)
+        ensureApiSuccess(response)
+        val verified = loadSmartComfortOptions(deviceId)
+        val requestedById = options.associateBy { it.id }
+        val verifiedById = verified.associateBy { it.id }
+        val mismatches = options.filter { requested ->
+            val actual = verifiedById[requested.id]
+            actual == null || actual.enabled != requested.enabled ||
+                (requested.modifier?.value != null && actual.modifier?.value != requested.modifier.value)
+        }
+        require(mismatches.isEmpty()) { "StarLine не подтвердил умный комфорт для: ${mismatches.map { it.name ?: it.id }.joinToString()}." }
+        verified
+    }
+
+    private fun parseSmartComfortOptions(root: JSONObject): List<StarLineSmartComfortOption> {
+        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
+        val array = data.optJSONArray("comfort_options") ?: data.optJSONArray("options") ?: return emptyList()
+        return buildList {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = firstString(item, "id") ?: continue
+                val modifier = item.optJSONObject("modifier")
+                add(StarLineSmartComfortOption(
+                    id = id,
+                    group = firstString(item, "group"),
+                    name = firstString(item, "name", "title") ?: id,
+                    enabled = firstBoolean(item, "enabled") ?: false,
+                    modifier = modifier?.let { StarLineComfortModifier(
+                        value = firstInt(it, "value"),
+                        type = firstString(it, "type"),
+                        min = firstInt(it, "min"),
+                        max = firstInt(it, "max"),
+                        step = firstInt(it, "step")
+                    ) }
+                ))
+            }
+        }.take(100)
+    }
+
+    private fun parseRemoteStartSettings(json: JSONObject?): StarLineRemoteStartSettings? {
+        if (json == null) return null
+        val timers = json.optJSONArray("timers") ?: JSONArray()
+        val parsedTimers = buildList {
+            for (index in 0 until timers.length()) {
+                val timer = timers.optJSONObject(index) ?: continue
+                val weekdays = timer.optJSONArray("wday")?.let { array ->
+                    (0 until array.length()).mapNotNull { day -> array.optInt(day).takeIf { it in 1..7 } }
+                }.orEmpty()
+                add(StarLineRemoteStartTimer(
+                    active = firstBoolean(timer, "active") ?: false,
+                    hour = firstInt(timer, "hour"),
+                    minute = firstInt(timer, "min", "minute"),
+                    weekdays = weekdays
+                ))
+            }
+        }
+        return StarLineRemoteStartSettings(
+            batteryStart = firstDouble(json, "battery_start"),
+            batteryStartMin = firstDouble(json, "battery_start_min"),
+            batteryStartMax = firstDouble(json, "battery_start_max"),
+            clockStart = firstInt(json, "clock_start"),
+            enabled = firstBoolean(json, "enabled"),
+            exists = firstBoolean(json, "is_exists", "exists"),
+            nextStart = firstInt(json, "next_start"),
+            periodStart = firstInt(json, "period_start"),
+            tempStart = firstInt(json, "temp_start"),
+            warmUp = firstInt(json, "warm_up"),
+            timers = parsedTimers,
+            timersSpecified = json.has("timers") && json.opt("timers") is JSONArray
+        )
+    }
+
+    private fun parseSensorSettings(json: JSONObject?): StarLineSensorSettings? {
+        if (json == null) return null
+        return StarLineSensorSettings(
+            shockLight = firstInt(json, "shock_light"),
+            shockHeavy = firstInt(json, "shock_heavy"),
+            tiltSensitivity = firstInt(json, "tilt_sens")
+        )
+    }
+
+    private fun remoteStartMatches(requested: StarLineRemoteStartSettings, actual: StarLineRemoteStartSettings): Boolean =
+        (requested.enabled == null || requested.enabled == actual.enabled) &&
+            (requested.warmUp == null || requested.warmUp == actual.warmUp) &&
+            (requested.periodStart == null || requested.periodStart == actual.periodStart) &&
+            (requested.tempStart == null || requested.tempStart == actual.tempStart) &&
+            (requested.batteryStart == null || requested.batteryStart == actual.batteryStart) &&
+            (!requested.timersSpecified || (actual.timersSpecified && requested.timers == actual.timers))
+
+    private fun sensorSettingsMatch(requested: StarLineSensorSettings, actual: StarLineSensorSettings): Boolean =
+        (requested.shockLight == null || requested.shockLight == actual.shockLight) &&
+            (requested.shockHeavy == null || requested.shockHeavy == actual.shockHeavy) &&
+            (requested.tiltSensitivity == null || requested.tiltSensitivity == actual.tiltSensitivity)
+
+    private fun StarLinePushConfig.toPushFieldMap(): Map<String, Boolean?> = mapOf(
+        "alarm" to alarm, "arb_off" to antiHijackOff, "arb_on" to antiHijackOn,
+        "arm_off" to disarm, "arm_on" to arm, "balance" to lowBalance,
+        "common" to general, "ign_off" to engineOff, "ign_on" to engineStart,
+        "out_off" to extraChannelOff, "out_on" to extraChannelOn,
+        "smart_push" to smartReminders, "control_channel" to communication,
+        "parking_pay" to parking, "reminders" to reminders,
+        "geofences" to geofences, "reed" to reed
+    )
 
     private suspend fun loadEventDescriptions(): Map<Pair<Int, Int>, String> {
         cachedEventDescriptions?.let { return it }
@@ -476,11 +999,15 @@ class StarLineHttpApiClient(
                     while (keys.hasNext()) {
                         val key = keys.next()
                         val normalized = key.lowercase()
-                        if (listOf("password", "passwd", "secret", "token", "pin", "code", "imei", "serial", "phone", "tel").any { it in normalized }) continue
+                        if (listOf("password", "passwd", "secret", "token", "pin", "code", "imei", "serial", "phone", "tel", "imsi", "iccid").any { it in normalized }) continue
                         visit(value.opt(key), if (path.isBlank()) key else "$path.$key", depth + 1)
                     }
                 }
-                is JSONArray -> Unit // Preserve only simple, named settings values.
+                is JSONArray -> {
+                    for (index in 0 until minOf(value.length(), 20)) {
+                        visit(value.opt(index), "$path[$index]", depth + 1)
+                    }
+                }
                 is String -> if (value.isNotBlank() && value.length <= 120) result += StarLineSettingValue(section, path, value)
                 is Number, is Boolean -> result += StarLineSettingValue(section, path, value.toString())
                 else -> Unit
@@ -490,29 +1017,38 @@ class StarLineHttpApiClient(
         return result
     }
 
+
+    private fun humanizeSettingsSection(key: String): String = key
+        .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+        .replace('_', ' ')
+        .trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+        .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+
     /** StarLine v3 position objects use x=longitude and y=latitude, as in device state. */
-    private fun collectTrackPoints(value: Any?, output: MutableList<StarLineTrackPoint>) {
-        when (value) {
-            is JSONObject -> {
-                val latitude = firstDouble(value, "latitude", "lat") ?: firstDouble(value, "y")
-                val longitude = firstDouble(value, "longitude", "lon", "lng") ?: firstDouble(value, "x")
-                if (latitude != null && longitude != null && latitude in -90.0..90.0 && longitude in -180.0..180.0) {
-                    output += StarLineTrackPoint(
-                        latitude = latitude,
-                        longitude = longitude,
-                        timestampEpochSeconds = firstLong(value, "timestamp", "ts", "time"),
-                        directionDegrees = firstDouble(value, "direction", "dir", "heading")
-                    )
-                }
-                val keys = value.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val child = value.opt(key)
-                    if (child is JSONObject || child is JSONArray) collectTrackPoints(child, output)
-                }
-            }
-            is JSONArray -> for (index in 0 until value.length()) collectTrackPoints(value.opt(index), output)
-        }
+
+    private fun parsePushConfig(root: JSONObject): StarLinePushConfig {
+        fun read(vararg keys: String): Boolean? = firstBoolean(root, *keys)
+        return StarLinePushConfig(
+            alarm = read("alarm"),
+            antiHijackOff = read("arb_off", "arbOff"),
+            antiHijackOn = read("arb_on", "arbOn"),
+            disarm = read("arm_off", "armOff"),
+            arm = read("arm_on", "armOn"),
+            lowBalance = read("balance"),
+            general = read("common"),
+            engineOff = read("ign_off", "ignOff"),
+            engineStart = read("ign_on", "ignOn"),
+            extraChannelOff = read("out_off", "outOff"),
+            extraChannelOn = read("out_on", "outOn"),
+            smartReminders = read("smart_push", "smartPush"),
+            communication = read("control_channel", "controlChannel"),
+            parking = read("parking_pay", "parkingPay"),
+            reminders = read("reminders"),
+            geofences = read("geofences"),
+            reed = read("reed")
+        )
     }
 
     private fun extractComfortOptionNames(raw: Any?): List<String> = when (raw) {
@@ -641,6 +1177,7 @@ class StarLineHttpApiClient(
         "ign" -> "Управление двигателем"
         "ign_start" -> "Запуск двигателя"
         "ign_stop" -> "Выключение двигателя"
+        "ign_start_nn" -> "Запуск двигателя на заданное время"
         "poke" -> "Сигнал"
         "call" -> "Звонок на устройство"
         "panic" -> "Включить режим тревоги на 15 секунд"
@@ -671,6 +1208,13 @@ class StarLineHttpApiClient(
             val root = authenticatedGet("/json/v3/device/${pathSegment(deviceId)}/data")
             ensureApiSuccess(root)
             lastSanitizedSchema = buildSanitizedSchema(root)
+            // The official settings SDK chooses legacy or v3 write routes using
+            // supported_features.config.xml. The device data endpoint is the
+            // authoritative place to refresh this capability for the selected A97.
+            val xmlSettingsFlag = readSupportedXmlSettingsFlag(root)
+            if (xmlSettingsFlag != null) {
+                deviceUsesXmlSettings = deviceUsesXmlSettings + (deviceId to xmlSettingsFlag)
+            }
             val mapped = StarLinePayloadMapper.map(root)
             cachedStateDeviceId = deviceId
             cachedState = mapped
@@ -679,9 +1223,32 @@ class StarLineHttpApiClient(
         }
     }
 
+    override suspend fun startEngineForMinutes(deviceId: String, minutes: Int): StarLineCommandResult =
+        withContext(Dispatchers.IO) {
+            require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+            if (minutes !in 5..60) {
+                return@withContext StarLineCommandResult(
+                    accepted = false,
+                    message = "Продолжительность запуска должна быть от 5 до 60 минут."
+                )
+            }
+            ensureDeviceWritable(deviceId)
+            commandRequestMutex.withLock {
+                val nowMillis = System.currentTimeMillis()
+                if (nowMillis - lastCommandAttemptAtEpochMillis < COMMAND_DEBOUNCE_MS) {
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "Команда недавно отправлялась. Обнови состояние перед повторной попыткой."
+                    )
+                }
+                sendEngineCommandLocked(deviceId, StarLineCommand.START_ENGINE, nowMillis, durationMinutes = minutes)
+            }
+        }
+
     override suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult =
         withContext(Dispatchers.IO) {
             require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+            ensureDeviceWritable(deviceId)
             commandRequestMutex.withLock {
                 val nowMillis = System.currentTimeMillis()
                 if (nowMillis - lastCommandAttemptAtEpochMillis < COMMAND_DEBOUNCE_MS) {
@@ -877,7 +1444,8 @@ class StarLineHttpApiClient(
     private suspend fun sendEngineCommandLocked(
         deviceId: String,
         command: StarLineCommand,
-        nowMillis: Long
+        nowMillis: Long,
+        durationMinutes: Int? = null
     ): StarLineCommandResult {
         ensureSession()
         val before = loadState(deviceId, forceFresh = true)
@@ -917,9 +1485,10 @@ class StarLineHttpApiClient(
             emptyList()
         }
         val advertised = controls.map { it.key }.toSet()
-        val wireCommand = StarLineCommandProtocol.resolveEngineCommand(command, advertised)
-        if (wireCommand == null) {
-            val alias = StarLineCommandProtocol.requiredAlias(command) ?: "команду двигателя"
+        val timedCommand = durationMinutes?.let { StarLineCommandProtocol.resolveTimedEngineStart(it, advertised) }
+        val wireCommand = if (durationMinutes != null) null else StarLineCommandProtocol.resolveEngineCommand(command, advertised)
+        if ((durationMinutes != null && timedCommand == null) || (durationMinutes == null && wireCommand == null)) {
+            val alias = if (durationMinutes != null) "ign_start_nn" else StarLineCommandProtocol.requiredAlias(command) ?: "команду двигателя"
             val detail = controlsError?.let { "Не удалось получить каталог команд A97: $it." }
                 ?: "Выбранный A97 не объявил ни один из вариантов: $alias."
             return StarLineCommandResult(
@@ -941,9 +1510,19 @@ class StarLineHttpApiClient(
             return StarLineCommandResult(accepted = false, message = safetyReason, observedState = before)
         }
 
-        val payload = JSONObject()
-            .put("type", wireCommand.type)
-            .put(wireCommand.valueField, wireCommand.value)
+        val payload = if (timedCommand != null) {
+            // Mirrors the official StarLine 2 command model: ign_start_nn plus
+            // VariableInt(name="minutes", value=selectedMinutes).
+            JSONObject()
+                .put("type", timedCommand.type)
+                .put(timedCommand.type, 1)
+                .put("minutes", timedCommand.minutes)
+        } else {
+            checkNotNull(wireCommand)
+            JSONObject()
+                .put("type", wireCommand.type)
+                .put(wireCommand.valueField, wireCommand.value)
+        }
 
         lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
         vault.put(pendingActionKey, command.name)
@@ -1051,6 +1630,26 @@ class StarLineHttpApiClient(
                 before.isMoving != false -> "Снятие багажника с охраны заблокировано: нет подтверждения, что автомобиль стоит."
                 else -> null
             }
+            StarLineCommand.CALL_DEVICE -> if (before.isOnline != true) "Звонок на устройство заблокирован: нет подтверждения связи с A97." else null
+            StarLineCommand.WEBASTO_ENABLE -> when {
+                before.isOnline != true -> "Включение Webasto заблокировано: связь с A97 не подтверждена."
+                before.isMoving != false -> "Включение Webasto заблокировано: нет подтверждения, что автомобиль стоит."
+                before.webastoActive == true -> "Предпусковой подогреватель уже включён."
+                else -> null
+            }
+            StarLineCommand.WEBASTO_DISABLE -> when {
+                before.isOnline != true -> "Выключение Webasto заблокировано: связь с A97 не подтверждена."
+                before.webastoActive == null -> "Выключение Webasto заблокировано: текущее состояние подогревателя неизвестно."
+                before.webastoActive == false -> "Предпусковой подогреватель уже выключен."
+                else -> null
+            }
+            StarLineCommand.RESET_MOTOR_HOURS -> when {
+                before.isOnline != true -> "Сброс моточасов заблокирован: нет подтверждения связи с A97."
+                before.isMoving != false -> "Сброс моточасов заблокирован: автомобиль должен быть подтверждённо неподвижен."
+                before.engineRunning != false -> "Сброс моточасов заблокирован: двигатель должен быть подтверждённо выключен."
+                before.motorHours == null -> "Сброс моточасов заблокирован: текущее значение счётчика не получено."
+                else -> null
+            }
             else -> null
         }
         if (safetyReason != null) {
@@ -1098,9 +1697,19 @@ class StarLineHttpApiClient(
             return StarLineCommandResult(accepted = false, message = "$detail Запрос не отправлен.", observedState = before)
         }
 
-        val payload = JSONObject()
-            .put("type", wireCommand.type)
-            .put(wireCommand.valueField, wireCommand.value)
+        val payload = if (timedCommand != null) {
+            // Mirrors the official StarLine 2 command model: ign_start_nn plus
+            // VariableInt(name="minutes", value=selectedMinutes).
+            JSONObject()
+                .put("type", timedCommand.type)
+                .put(timedCommand.type, 1)
+                .put("minutes", timedCommand.minutes)
+        } else {
+            checkNotNull(wireCommand)
+            JSONObject()
+                .put("type", wireCommand.type)
+                .put(wireCommand.valueField, wireCommand.value)
+        }
         lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
         vault.put(pendingActionKey, command.name)
         vault.put(pendingAtKey, lastCommandAttemptAtEpochMillis.toString())
@@ -1140,7 +1749,11 @@ class StarLineHttpApiClient(
             StarLineCommand.SERVICE_MODE_DISABLE,
             StarLineCommand.HANDS_FREE_ENABLE,
             StarLineCommand.HANDS_FREE_DISABLE,
-            StarLineCommand.GET_SIM_BALANCE
+            StarLineCommand.GET_SIM_BALANCE,
+            StarLineCommand.GET_SIM_BALANCE_2,
+            StarLineCommand.RESET_MOTOR_HOURS,
+            StarLineCommand.WEBASTO_ENABLE,
+            StarLineCommand.WEBASTO_DISABLE
         )
         if (!requiresStateConfirmation) {
             return StarLineCommandResult(
@@ -1194,11 +1807,14 @@ class StarLineHttpApiClient(
                 val newTimestamp = latest.positionUpdatedAtEpochSeconds ?: 0L
                 newTimestamp > oldTimestamp
             }
-            StarLineCommand.GET_SIM_BALANCE -> {
+            StarLineCommand.GET_SIM_BALANCE, StarLineCommand.GET_SIM_BALANCE_2 -> {
                 val oldTimestamp = before.simBalance?.updatedAtEpochSeconds ?: 0L
                 val newTimestamp = latest.simBalance?.updatedAtEpochSeconds ?: 0L
-                newTimestamp > oldTimestamp
+                newTimestamp > oldTimestamp && (latest.simBalance?.slot == null || latest.simBalance.slot == if (command == StarLineCommand.GET_SIM_BALANCE) 1 else 2)
             }
+            StarLineCommand.RESET_MOTOR_HOURS -> before.motorHours != null && latest.motorHours != null && latest.motorHours < before.motorHours
+            StarLineCommand.WEBASTO_ENABLE -> latest.webastoActive == true
+            StarLineCommand.WEBASTO_DISABLE -> latest.webastoActive == false
             else -> StarLineCommandSafety.isConfirmed(command, latest)
         }
 
@@ -1210,7 +1826,11 @@ class StarLineHttpApiClient(
         StarLineCommand.HANDS_FREE_ENABLE -> "Свободные руки включены и подтверждены A97."
         StarLineCommand.HANDS_FREE_DISABLE -> "Свободные руки выключены и подтверждены A97."
         StarLineCommand.UPDATE_POSITION -> "Координаты обновлены; новый timestamp получен от A97."
-        StarLineCommand.GET_SIM_BALANCE -> "Баланс SIM обновлён по данным A97."
+        StarLineCommand.GET_SIM_BALANCE -> "Баланс SIM1 обновлён по данным A97."
+        StarLineCommand.GET_SIM_BALANCE_2 -> "Баланс SIM2 обновлён по данным A97."
+        StarLineCommand.RESET_MOTOR_HOURS -> "Счётчик моточасов сброшен; новое значение получено от A97."
+        StarLineCommand.WEBASTO_ENABLE -> "Предпусковой подогреватель включён и подтверждён A97."
+        StarLineCommand.WEBASTO_DISABLE -> "Предпусковой подогреватель выключен и подтверждён A97."
         else -> actionAcceptedMessage(command)
     }
 
@@ -1219,7 +1839,11 @@ class StarLineHttpApiClient(
         StarLineCommand.DISARM_TRUNK -> "StarLine принял запрос на снятие багажника с охраны. Отдельное подтверждение состояния не предоставлено."
         StarLineCommand.PANIC -> "StarLine принял тревожную команду. Срабатывание сирены не подтверждается телеметрией."
         StarLineCommand.UPDATE_POSITION -> "StarLine принял запрос координат, но новая GPS-точка пока не получена."
-        StarLineCommand.GET_SIM_BALANCE -> "StarLine принял запрос баланса SIM, но новый баланс пока не получен."
+        StarLineCommand.GET_SIM_BALANCE -> "StarLine принял запрос баланса SIM1, но новый баланс пока не получен."
+        StarLineCommand.GET_SIM_BALANCE_2 -> "StarLine принял запрос баланса SIM2, но новый баланс пока не получен."
+        StarLineCommand.CALL_DEVICE -> "StarLine принял запрос звонка на устройство. Факт установления вызова не подтверждается API."
+        StarLineCommand.RESET_MOTOR_HOURS -> "StarLine принял запрос сброса моточасов, но новое значение счётчика пока не подтверждено."
+        StarLineCommand.WEBASTO_ENABLE, StarLineCommand.WEBASTO_DISABLE -> "StarLine принял команду Webasto, но состояние подогревателя пока не подтверждено."
         StarLineCommand.SERVICE_MODE_ENABLE, StarLineCommand.SERVICE_MODE_DISABLE -> "StarLine принял команду сервисного режима, но новое состояние пока не подтверждено."
         StarLineCommand.HANDS_FREE_ENABLE, StarLineCommand.HANDS_FREE_DISABLE -> "StarLine принял команду «Свободные руки», но новое состояние пока не подтверждено."
         else -> "StarLine принял команду. Фактическое изменение пока не подтверждено свежими данными."
@@ -1270,6 +1894,9 @@ class StarLineHttpApiClient(
     }
 
     suspend fun forgetCredentials() = withContext(Dispatchers.IO) {
+        sharedDeviceIds = emptySet()
+        deviceUsesXmlSettings = emptyMap()
+        deviceListLoaded = false
         vault.get(KEY_DEVICE_ID)?.let {
             clearPendingArmCommand(it)
             clearPendingEngineCommand(it)
@@ -1494,7 +2121,7 @@ class StarLineHttpApiClient(
             val value = array.opt(index)
             when (value) {
                 is String -> value.takeIf { it.isNotBlank() }
-                is JSONObject -> firstString(value, "value", "type", "key")
+                is JSONObject -> firstString(value, "value", "type", "key", "role", "name", "id")
                 else -> null
             }
         }.distinct()
@@ -1511,35 +2138,109 @@ class StarLineHttpApiClient(
         }.distinct()
     }
 
-    private fun findDeviceCollection(root: JSONObject): List<JSONObject> {
-        val directData = root.opt("data")
-        if (directData is JSONArray) {
-            val directItems = (0 until directData.length()).mapNotNull { directData.optJSONObject(it) }
-            if (directItems.isNotEmpty()) return directItems
-        }
+    private data class DeviceCollectionEntry(val payload: JSONObject, val isShared: Boolean)
+
+    /**
+     * StarLine user data can contain both `devices` and `shared_devices`.
+     * Collect both lists instead of returning the first one encountered.
+     */
+    private fun findDeviceCollections(root: JSONObject): List<DeviceCollectionEntry> {
+        val owned = mutableListOf<DeviceCollectionEntry>()
+        val shared = mutableListOf<DeviceCollectionEntry>()
         val queue = ArrayDeque<JSONObject>()
         queue.add(root)
+        // Some account responses use `data: []` for owned devices instead of
+        // wrapping the array in a `devices` property.
+        root.optJSONArray("data")?.let { direct ->
+            (0 until direct.length()).mapNotNull { direct.optJSONObject(it) }
+                .forEach { owned += DeviceCollectionEntry(it, false) }
+        }
         while (queue.isNotEmpty()) {
             val current = queue.removeFirst()
             val keys = current.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
+                val normalized = key.lowercase()
+                val isOwnedList = normalized in setOf("devices", "device_list", "devicelist")
+                val isSharedList = normalized in setOf("shared_devices", "shareddevices", "shared_device_list", "shareddevicelist")
                 val value = current.opt(key)
-                if (key.equals("devices", true) || key.equals("device_list", true) || key.equals("sharedDevices", true)) {
+                if (isOwnedList || isSharedList) {
+                    val destination = if (isSharedList) shared else owned
                     when (value) {
-                        is JSONArray -> return (0 until value.length()).mapNotNull { value.optJSONObject(it) }
+                        is JSONArray -> (0 until value.length()).mapNotNull { value.optJSONObject(it) }
+                            .forEach { destination += DeviceCollectionEntry(it, isSharedList) }
                         is JSONObject -> {
                             val names = value.names()
-                            val mapped = if (names == null) emptyList() else
-                                (0 until names.length()).mapNotNull { index -> value.optJSONObject(names.optString(index)) }
-                            if (mapped.isNotEmpty()) return mapped
+                            if (names != null) {
+                                for (index in 0 until names.length()) {
+                                    value.optJSONObject(names.optString(index))?.let {
+                                        destination += DeviceCollectionEntry(it, isSharedList)
+                                    }
+                                }
+                            }
                         }
                     }
+                } else if (value is JSONObject) {
+                    queue.add(value)
                 }
-                if (value is JSONObject) queue.add(value)
             }
         }
-        return emptyList()
+        // Owned entries win duplicate IDs during the distinctBy in loadDevices.
+        return owned + shared
+    }
+
+    /**
+     * Reads the official SDK feature flag from the common response wrappers.
+     * Some account responses wrap device data in `data`/`result` and some
+     * device responses additionally wrap the actual device in `device`.
+     * A missing value is intentionally null; callers must not guess a route.
+     */
+    private fun readSupportedXmlSettingsFlag(root: JSONObject): Boolean? {
+        val candidates = buildList {
+            add(root)
+            root.optJSONObject("data")?.let { data ->
+                add(data)
+                data.optJSONObject("device")?.let { add(it) }
+                data.optJSONObject("result")?.let { add(it) }
+            }
+            root.optJSONObject("result")?.let { result ->
+                add(result)
+                result.optJSONObject("device")?.let { add(it) }
+            }
+            root.optJSONObject("device")?.let { add(it) }
+        }
+        for (candidate in candidates) {
+            val config = candidate.optJSONObject("supported_features")?.optJSONObject("config")
+                ?: candidate.optJSONObject("features")?.optJSONObject("config")
+            if (config?.has("xml") == true && !config.isNull("xml")) {
+                return config.optBoolean("xml")
+            }
+        }
+        return null
+    }
+
+    /**
+     * Matches the official StarLine 2 SDK routing: XML settings use the
+     * unversioned endpoint, devices without XML settings use v3. If the device
+     * feature flag was not returned by the account API, fail closed instead
+     * of guessing a write route.
+     */
+    private fun settingsWritePath(deviceId: String, section: String): String {
+        val xmlSettings = deviceUsesXmlSettings[deviceId]
+            ?: throw StarLineApiException(
+                "StarLine не передал supported_features.config.xml для устройства. Обнови список устройств; запись настроек пока заблокирована, чтобы не выбрать неверный API-маршрут."
+            )
+        val versioned = if (xmlSettings) "" else "/v3"
+        return "/json$versioned/device/${pathSegment(deviceId)}/settings/$section"
+    }
+
+    private suspend fun ensureDeviceWritable(deviceId: String) {
+        // If a mutation is attempted before account discovery completed, load
+        // the authoritative own/shared list first and fail closed on API errors.
+        if (!deviceListLoaded) loadDevices()
+        require(deviceId !in sharedDeviceIds) {
+            "Это устройство предоставлено через общий доступ. NovaDrive пока разрешает только просмотр, пока StarLine не подтвердит права управления для этой роли."
+        }
     }
 
     private fun firstString(json: JSONObject?, vararg keys: String): String? {
@@ -1617,6 +2318,7 @@ class StarLineHttpApiClient(
         // OBD values update slowly on many StarLine complexes; avoid repeatedly
         // consuming the daily API budget when the user reopens the screen.
         private const val OBD_CACHE_TTL_SECONDS = 10_800L
+        private const val OBD_MANUAL_REFRESH_COOLDOWN_SECONDS = 90L
         private const val TRACK_CACHE_TTL_SECONDS = 90L
         private const val MAX_TRACK_RANGE_SECONDS = 86_400L
         private const val COMMAND_CONFIRMATION_ATTEMPTS = 5

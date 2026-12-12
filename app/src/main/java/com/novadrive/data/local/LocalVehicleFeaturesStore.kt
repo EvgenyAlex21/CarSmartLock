@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.security.MessageDigest
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -21,7 +22,18 @@ data class VehicleReminder(
     val metric: ReminderMetric,
     val target: String,
     val notified: Boolean = false,
-    val createdAtEpochSeconds: Long = System.currentTimeMillis() / 1000L
+    val createdAtEpochSeconds: Long = System.currentTimeMillis() / 1000L,
+    /** Optional early warning distance in days, kilometres, or motor-hours. */
+    val earlyThreshold: String = "",
+    val earlyNotified: Boolean = false,
+    val archived: Boolean = false
+)
+
+data class LocalVehicleProfile(
+    val vehicleName: String = "",
+    val registrationPlate: String = "",
+    val vin: String = "",
+    val category: String = "Легковой"
 )
 
 data class VehicleGeofence(
@@ -53,7 +65,8 @@ enum class LocalNotificationCategory(val key: String, val title: String) {
     COMMUNICATION("communication", "Контроль канала связи"),
     PARKING("parking", "Оплата парковки"),
     REMINDERS("reminders", "Напоминания NovaDrive"),
-    GEOFENCES("geofences", "Геозоны NovaDrive")
+    GEOFENCES("geofences", "Геозоны NovaDrive"),
+    REED("reed", "Контроль датчиков / герконов")
 }
 
 /**
@@ -73,7 +86,10 @@ class LocalVehicleFeaturesStore(context: Context) {
                 metric = ReminderMetric.valueOf(item.getString("metric")),
                 target = item.getString("target"),
                 notified = item.optBoolean("notified", false),
-                createdAtEpochSeconds = item.optLong("created", 0L)
+                createdAtEpochSeconds = item.optLong("created", 0L),
+                earlyThreshold = item.optString("early_threshold", ""),
+                earlyNotified = item.optBoolean("early_notified", false),
+                archived = item.optBoolean("archived", false)
             )
         }.getOrNull()
     }
@@ -82,8 +98,41 @@ class LocalVehicleFeaturesStore(context: Context) {
     fun saveReminder(reminder: VehicleReminder): List<VehicleReminder> {
         val all = (reminders().filterNot { it.id == reminder.id } + reminder)
             .sortedBy { it.createdAtEpochSeconds }
+        persistReminders(all)
+        return all
+    }
+
+    @Synchronized
+    fun markReminderNotified(id: String): List<VehicleReminder> {
+        val updated = reminders().map { if (it.id == id) it.copy(notified = true) else it }
+        persistReminders(updated)
+        return updated
+    }
+
+    @Synchronized
+    fun markReminderEarlyNotified(id: String): List<VehicleReminder> {
+        val updated = reminders().map { if (it.id == id) it.copy(earlyNotified = true) else it }
+        persistReminders(updated)
+        return updated
+    }
+
+    @Synchronized
+    fun archiveReminder(id: String, archived: Boolean = true): List<VehicleReminder> {
+        val updated = reminders().map { if (it.id == id) it.copy(archived = archived) else it }
+        persistReminders(updated)
+        return updated
+    }
+
+    @Synchronized
+    fun deleteReminder(id: String): List<VehicleReminder> {
+        val updated = reminders().filterNot { it.id == id }
+        persistReminders(updated)
+        return updated
+    }
+
+    private fun persistReminders(items: List<VehicleReminder>) {
         writeArray(KEY_REMINDERS, JSONArray().apply {
-            all.forEach { item ->
+            items.forEach { item ->
                 put(JSONObject()
                     .put("id", item.id)
                     .put("title", item.title)
@@ -91,38 +140,54 @@ class LocalVehicleFeaturesStore(context: Context) {
                     .put("metric", item.metric.name)
                     .put("target", item.target)
                     .put("notified", item.notified)
-                    .put("created", item.createdAtEpochSeconds))
+                    .put("created", item.createdAtEpochSeconds)
+                    .put("early_threshold", item.earlyThreshold)
+                    .put("early_notified", item.earlyNotified)
+                    .put("archived", item.archived))
             }
         })
-        return all
     }
 
     @Synchronized
-    fun markReminderNotified(id: String): List<VehicleReminder> {
-        val updated = reminders().map { if (it.id == id) it.copy(notified = true) else it }
-        writeArray(KEY_REMINDERS, JSONArray().apply {
-            updated.forEach { item ->
-                put(JSONObject().put("id", item.id).put("title", item.title).put("comment", item.comment)
-                    .put("metric", item.metric.name).put("target", item.target)
-                    .put("notified", item.notified).put("created", item.createdAtEpochSeconds))
-            }
-        })
-        return updated
+    fun vehicleProfile(deviceId: String?): LocalVehicleProfile? {
+        if (deviceId.isNullOrBlank()) return null
+        val raw = prefs.getString(profileKey(deviceId), null) ?: return null
+        return runCatching {
+            val json = JSONObject(raw)
+            LocalVehicleProfile(
+                vehicleName = json.optString("vehicle_name", ""),
+                registrationPlate = json.optString("registration_plate", ""),
+                vin = json.optString("vin", ""),
+                category = json.optString("category", "Легковой")
+            )
+        }.getOrNull()
     }
 
     @Synchronized
-    fun deleteReminder(id: String): List<VehicleReminder> {
-        val updated = reminders().filterNot { it.id == id }
-        writeArray(KEY_REMINDERS, JSONArray().apply {
-            updated.forEach { item ->
-                put(JSONObject().put("id", item.id).put("title", item.title).put("comment", item.comment)
-                    .put("metric", item.metric.name).put("target", item.target)
-                    .put("notified", item.notified).put("created", item.createdAtEpochSeconds))
-            }
-        })
-        return updated
+    fun saveVehicleProfile(deviceId: String?, profile: LocalVehicleProfile): LocalVehicleProfile {
+        require(!deviceId.isNullOrBlank()) { "Сначала выбери устройство StarLine." }
+        val normalized = profile.copy(
+            vehicleName = profile.vehicleName.trim(),
+            registrationPlate = profile.registrationPlate.trim().uppercase(),
+            vin = profile.vin.trim().uppercase()
+        )
+        if (normalized.vin.isNotEmpty()) require(normalized.vin.length == 17 && normalized.vin.all { it.isLetterOrDigit() && it !in "IOQ" }) {
+            "VIN должен содержать 17 символов и не включать I, O или Q."
+        }
+        prefs.edit().putString(profileKey(deviceId), JSONObject()
+            .put("vehicle_name", normalized.vehicleName)
+            .put("registration_plate", normalized.registrationPlate)
+            .put("vin", normalized.vin)
+            .put("category", normalized.category)
+            .toString()).apply()
+        return normalized
     }
 
+    private fun profileKey(deviceId: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(deviceId.toByteArray(Charsets.UTF_8))
+        val suffix = digest.take(12).joinToString("") { "%02x".format(it) }
+        return "vehicle_profile_$suffix"
+    }
     @Synchronized
     fun geofences(): List<VehicleGeofence> = readArray(KEY_GEOFENCES).mapNotNull { item ->
         runCatching {
@@ -199,6 +264,23 @@ class LocalVehicleFeaturesStore(context: Context) {
         ReminderMetric.DATE -> runCatching { LocalDate.parse(reminder.target).let { !it.isAfter(today) } }.getOrDefault(false)
         ReminderMetric.MILEAGE -> reminder.target.toDoubleOrNull()?.let { target -> mileageKm?.let { it >= target } } == true
         ReminderMetric.MOTOR_HOURS -> reminder.target.toDoubleOrNull()?.let { target -> motorHours?.let { it >= target } } == true
+    }
+
+    fun isReminderEarly(
+        reminder: VehicleReminder,
+        mileageKm: Double?,
+        motorHours: Double?,
+        today: LocalDate = LocalDate.now(ZoneId.systemDefault())
+    ): Boolean {
+        val threshold = reminder.earlyThreshold.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return false
+        return when (reminder.metric) {
+            ReminderMetric.DATE -> runCatching {
+                val daysLeft = java.time.temporal.ChronoUnit.DAYS.between(today, LocalDate.parse(reminder.target))
+                daysLeft in 1L..threshold.toLong()
+            }.getOrDefault(false)
+            ReminderMetric.MILEAGE -> reminder.target.toDoubleOrNull()?.let { target -> mileageKm?.let { (target - it) > 0.0 && (target - it) <= threshold } } == true
+            ReminderMetric.MOTOR_HOURS -> reminder.target.toDoubleOrNull()?.let { target -> motorHours?.let { (target - it) > 0.0 && (target - it) <= threshold } } == true
+        }
     }
 
     private fun persistGeofences(all: List<VehicleGeofence>) {

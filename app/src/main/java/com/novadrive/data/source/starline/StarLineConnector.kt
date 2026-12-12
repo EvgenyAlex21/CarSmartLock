@@ -26,11 +26,35 @@ interface StarLineOpenApiClient {
     suspend fun loadDeviceSettings(deviceId: String): StarLineDeviceSettings? = null
     /** Read-only comfort options advertised by this device. */
     suspend fun loadComfortOptions(deviceId: String): List<String> = emptyList()
+    /** Full supported smart-comfort options, including enabled state and device-defined modifier bounds. */
+    suspend fun loadSmartComfortOptions(deviceId: String): List<StarLineSmartComfortOption> = emptyList()
+    /** Saves only the supported option fields returned by StarLine and verifies by reading them again. */
+    suspend fun saveSmartComfortOptions(deviceId: String, options: List<StarLineSmartComfortOption>): List<StarLineSmartComfortOption> = emptyList()
+    /** Saves the complete known remote-start DTO and verifies it through settings v4. */
+    suspend fun saveRemoteStartSettings(deviceId: String, settings: StarLineRemoteStartSettings): StarLineRemoteStartSettings? = null
+    /** Saves the three official shock/tilt sensitivity parameters and verifies by reading settings v4. */
+    suspend fun saveSensorSettings(deviceId: String, settings: StarLineSensorSettings): StarLineSensorSettings? = null
+    /** Server-side push categories for the selected device. */
+    suspend fun loadPushConfig(deviceId: String): StarLinePushConfig? = null
+    /** Saves the selected device's server-side push categories and returns a read-back snapshot. */
+    suspend fun savePushConfig(deviceId: String, config: StarLinePushConfig): StarLinePushConfig? = null
+    /** Device profile fields exposed by StarLine info endpoint. */
+    suspend fun loadVehicleInfo(deviceId: String): StarLineVehicleInfo? = null
+    /** Saves supported non-secret vehicle fields and returns a read-back snapshot. */
+    suspend fun saveVehicleInfo(deviceId: String, info: StarLineVehicleInfo): StarLineVehicleInfo? = null
+    /** SIM tariff catalogue. */
+    suspend fun loadSimTariffs(deviceId: String): StarLineSimTariffCatalog? = null
+    /** Activates a tariff only after a separate user confirmation in UI. Never automatically retried. */
+    suspend fun connectSimTariff(deviceId: String, slot: Int, phoneNumber: String, tariffOptionId: String): StarLineTariffConnectResult =
+        throw UnsupportedOperationException("Подключение тарифов не поддерживается этим клиентом.")
     /** OBD metrics and DTC list. Called only after an explicit user action. */
-    suspend fun loadObdReport(deviceId: String): StarLineObdReport? = null
+    suspend fun loadObdReport(deviceId: String, forceRefresh: Boolean = false): StarLineObdReport? = null
     /** GPS track for one explicitly selected day; no background polling. */
     suspend fun loadTrack(deviceId: String, beginEpochSeconds: Long, endEpochSeconds: Long): StarLineTrack? = null
     suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult
+    /** Timed remote start: only enabled when the selected device advertises ign_start_nn. */
+    suspend fun startEngineForMinutes(deviceId: String, minutes: Int): StarLineCommandResult =
+        StarLineCommandResult(accepted = false, message = "Запуск с заданной продолжительностью не реализован этим клиентом.")
 }
 
 data class StarLineDevice(
@@ -46,7 +70,13 @@ data class StarLineDevice(
     /** Device-list capability aliases, when provided by StarLine user_info. */
     val supportedFunctions: List<String> = emptyList(),
     /** Device-list control types, when provided by StarLine user_info. */
-    val supportedControlTypes: List<String> = emptyList()
+    val supportedControlTypes: List<String> = emptyList(),
+    /** Device is shared to this account rather than owned by it. Unknown share roles stay read-only. */
+    val isShared: Boolean = false,
+    /** Raw role names returned by StarLine; semantics are not guessed by NovaDrive. */
+    val accessRoles: List<String> = emptyList(),
+    /** StarLine SDK routes settings writes differently for XML-configured devices. */
+    val usesXmlSettings: Boolean? = null
 )
 
 data class StarLineControl(val key: String, val title: String)
@@ -65,7 +95,122 @@ data class StarLineDeviceSettings(
     val availableSections: List<String> = emptyList(),
     /** Sanitized primitive values from supported settings sections; secret fields are excluded. */
     val values: List<StarLineSettingValue> = emptyList(),
+    val vehicleInfo: StarLineVehicleInfo? = null,
+    val remoteStartSettings: StarLineRemoteStartSettings? = null,
+    val sensorSettings: StarLineSensorSettings? = null,
+    val webastoSettings: Map<String, String> = emptyMap(),
     val fetchedAtEpochSeconds: Long
+)
+
+data class StarLineSimSlot(val slot: Int, val phoneNumber: String?)
+
+data class StarLineVehicleInfo(
+    val name: String? = null,
+    val phoneNumber: String? = null,
+    val simSlots: List<StarLineSimSlot> = emptyList(),
+    val vin: String? = null,
+    val vinApproved: Boolean? = null,
+    val registrationPlate: String? = null,
+    val category: String? = null
+)
+
+data class StarLinePushConfig(
+    val alarm: Boolean? = null,
+    val antiHijackOff: Boolean? = null,
+    val antiHijackOn: Boolean? = null,
+    val disarm: Boolean? = null,
+    val arm: Boolean? = null,
+    val lowBalance: Boolean? = null,
+    val general: Boolean? = null,
+    val engineOff: Boolean? = null,
+    val engineStart: Boolean? = null,
+    val extraChannelOff: Boolean? = null,
+    val extraChannelOn: Boolean? = null,
+    val smartReminders: Boolean? = null,
+    val communication: Boolean? = null,
+    val parking: Boolean? = null,
+    val reminders: Boolean? = null,
+    val geofences: Boolean? = null,
+    val reed: Boolean? = null
+)
+
+data class StarLineTariffOption(
+    val id: String?,
+    val code: String?,
+    val name: String?,
+    val description: String?,
+    val price: Int?,
+    val startsAtEpochSeconds: Long?,
+    val endsAtEpochSeconds: Long?
+)
+
+data class StarLineSimTariffSlot(
+    val slot: Int,
+    val tariffs: List<StarLineTariffOption>,
+    val connectionMethods: List<String> = emptyList()
+)
+
+data class StarLineSimTariffCatalog(
+    val active: List<StarLineTariffOption>,
+    val supportedSlots: List<StarLineSimTariffSlot>,
+    val fetchedAtEpochSeconds: Long
+)
+
+enum class StarLineTariffConnectionState { NONE, PENDING, SUCCESS, ERROR, UNKNOWN }
+
+data class StarLineTariffConnectResult(
+    val state: StarLineTariffConnectionState,
+    val slot: Int?,
+    val tariffOptionId: String?,
+    val requestId: String?,
+    val statusAtEpochSeconds: Long?,
+    val message: String?
+)
+
+
+data class StarLineRemoteStartTimer(
+    val active: Boolean,
+    val hour: Int?,
+    val minute: Int?,
+    val weekdays: List<Int>
+)
+
+data class StarLineRemoteStartSettings(
+    val batteryStart: Double? = null,
+    val batteryStartMin: Double? = null,
+    val batteryStartMax: Double? = null,
+    val clockStart: Int? = null,
+    val enabled: Boolean? = null,
+    val exists: Boolean? = null,
+    val nextStart: Int? = null,
+    val periodStart: Int? = null,
+    val tempStart: Int? = null,
+    val warmUp: Int? = null,
+    val timers: List<StarLineRemoteStartTimer> = emptyList(),
+    /** True only when the server actually returned a timers array; permits explicit clearing. */
+    val timersSpecified: Boolean = false
+)
+
+data class StarLineSensorSettings(
+    val shockLight: Int? = null,
+    val shockHeavy: Int? = null,
+    val tiltSensitivity: Int? = null
+)
+
+data class StarLineComfortModifier(
+    val value: Int? = null,
+    val type: String? = null,
+    val min: Int? = null,
+    val max: Int? = null,
+    val step: Int? = null
+)
+
+data class StarLineSmartComfortOption(
+    val id: String,
+    val group: String? = null,
+    val name: String? = null,
+    val enabled: Boolean,
+    val modifier: StarLineComfortModifier? = null
 )
 
 data class StarLineSettingValue(
@@ -106,7 +251,16 @@ data class StarLineTrackPoint(
     val latitude: Double,
     val longitude: Double,
     val timestampEpochSeconds: Long? = null,
-    val directionDegrees: Double? = null
+    val directionDegrees: Double? = null,
+    /** Speed sample exactly as returned by the API; StarLine's `s` has no unit in the payload. */
+    val speedValue: Double? = null,
+    val speedUnit: String? = null,
+    /** StarLine track classifier `i`; kept raw because the enum meanings are not public here. */
+    val speedIndex: Int? = null,
+    /** `STOP` for a stop node; ordinary movement nodes have no type field. */
+    val nodeType: String? = null,
+    /** Raw `waiting_time` from a STOP node; unit is not inferred. */
+    val waitingTimeRaw: Int? = null
 )
 
 data class StarLineTrack(
@@ -291,7 +445,12 @@ enum class StarLineCommand {
     HANDS_FREE_DISABLE,
     DISARM_TRUNK,
     PANIC,
-    GET_SIM_BALANCE
+    CALL_DEVICE,
+    RESET_MOTOR_HOURS,
+    WEBASTO_ENABLE,
+    WEBASTO_DISABLE,
+    GET_SIM_BALANCE,
+    GET_SIM_BALANCE_2
 }
 
 data class StarLineCommandResult(

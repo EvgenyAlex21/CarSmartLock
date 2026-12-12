@@ -46,7 +46,10 @@ object StarLineCommandSafety {
         StarLineCommand.SERVICE_MODE_DISABLE -> state.valetMode == false
         StarLineCommand.HANDS_FREE_ENABLE -> state.handsFreeMode == true
         StarLineCommand.HANDS_FREE_DISABLE -> state.handsFreeMode == false
+        StarLineCommand.WEBASTO_ENABLE -> state.webastoActive == true
+        StarLineCommand.WEBASTO_DISABLE -> state.webastoActive == false
         StarLineCommand.UPDATE_POSITION -> false // Requires comparing before/after timestamps in the API client.
+        StarLineCommand.RESET_MOTOR_HOURS -> false // Requires comparing the counter before/after in the API client.
         else -> false
     }
 }

@@ -10,7 +10,9 @@ fun main() {
         StarLineCommand.HANDS_FREE_DISABLE to "hfree",
         StarLineCommand.DISARM_TRUNK to "disarm_trunk",
         StarLineCommand.PANIC to "panic",
-        StarLineCommand.GET_SIM_BALANCE to "getbalance"
+        StarLineCommand.GET_SIM_BALANCE to "getbalance",
+        StarLineCommand.WEBASTO_ENABLE to "webasto",
+        StarLineCommand.WEBASTO_DISABLE to "webasto"
     )
     check(available.all { (command, alias) ->
         StarLineCommandProtocol.requiredAlias(command) == alias &&
@@ -29,6 +31,9 @@ fun main() {
     check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.SERVICE_MODE_DISABLE, setOf("valet"))?.value == 0)
     check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_ENABLE, setOf("hfree"))?.value == 1)
     check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_DISABLE, setOf("hfree"))?.value == 0)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.WEBASTO_ENABLE, setOf("webasto"))?.let { it.type == "webasto" && it.value == 1 } == true)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.WEBASTO_DISABLE, setOf("webasto"))?.let { it.type == "webasto" && it.value == 0 } == true)
+    check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.WEBASTO_ENABLE, emptySet()) == null)
 
     check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign")) == StarLineWireCommand("ign_start", "ign_start", 1))
     check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign")) == StarLineWireCommand("ign_stop", "ign_stop", 1))
@@ -62,6 +67,8 @@ fun main() {
     check(StarLineCommandSafety.armQuietBlockReason(safe.copy(isMoving = null)) != null)
     check(StarLineCommandSafety.disarmQuietBlockReason(safe.copy(isArmed = true)) == null)
     check(StarLineCommandSafety.disarmQuietBlockReason(safe.copy(isArmed = false)) != null)
+    check(StarLineCommandSafety.isConfirmed(StarLineCommand.WEBASTO_ENABLE, safe.copy(webastoActive = true)))
+    check(StarLineCommandSafety.isConfirmed(StarLineCommand.WEBASTO_DISABLE, safe.copy(webastoActive = false)))
 
     val remoteStarted = safe.copy(engineRunning = true, remoteStartActive = true, isArmed = true)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted) == null)

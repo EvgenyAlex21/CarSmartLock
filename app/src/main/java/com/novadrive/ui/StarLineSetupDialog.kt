@@ -232,10 +232,14 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                                         buildString {
                                             append(device.model ?: "StarLine")
                                             device.isOnline?.let { append(if (it) " · на связи" else " · нет связи") }
+                                            if (device.isShared) append(" · общий доступ · просмотр")
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (device.isShared && device.accessRoles.isNotEmpty()) {
+                                        Text("Роли API: ${device.accessRoles.joinToString()}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                     device.activityAtEpochSeconds?.let(::formatEpochTimestamp)?.let { timestamp ->
                                         Text("Активность: $timestamp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }

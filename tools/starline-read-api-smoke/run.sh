@@ -4,12 +4,16 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CLIENT="$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineHttpApiClient.kt"
 CONNECTOR="$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineConnector.kt"
 ACTIVITY="$ROOT/app/src/main/java/com/novadrive/MainActivity.kt"
+ADVANCED="$ROOT/app/src/main/java/com/novadrive/ui/StarLineAdvancedScreens.kt"
+SETTINGS_UI="$ROOT/app/src/main/java/com/novadrive/ui/VehicleToolsScreens.kt"
 
 for endpoint in \
   '/json/v2/device/${pathSegment(deviceId)}/events' \
   '/json/v3/library/events' \
   '/json/v4/device/${pathSegment(deviceId)}/settings' \
-  '/json/v1/device/${pathSegment(deviceId)}/supported_comfort_options'; do
+  '/json/v1/device/${pathSegment(deviceId)}/supported_comfort_options' \
+  '/json/v1/device/${pathSegment(deviceId)}/ways' \
+  '/json/v1/device/${pathSegment(deviceId)}/put_comfort_options'; do
   grep -Fq "$endpoint" "$CLIENT"
 done
 
@@ -17,22 +21,50 @@ grep -Fq '.put("period_start", periodStartEpochSeconds)' "$CLIENT"
 grep -Fq '.put("period_end", periodEndEpochSeconds)' "$CLIENT"
 grep -Fq 'override suspend fun loadEvents' "$CLIENT"
 grep -Fq 'override suspend fun loadDeviceSettings' "$CLIENT"
+grep -Fq 'override suspend fun loadObdReport(deviceId: String, forceRefresh: Boolean)' "$CLIENT"
+grep -Fq 'if (!forceRefresh && cached != null' "$CLIENT"
+grep -Fq 'OBD_MANUAL_REFRESH_COOLDOWN_SECONDS = 90L' "$CLIENT"
+grep -Fq 'lastForcedObdRequestsByDevice[deviceId]' "$CLIENT"
+grep -Fq 'loadObdReport(deviceId, forceRefresh = true)' "$ACTIVITY"
 grep -Fq 'override suspend fun loadComfortOptions' "$CLIENT"
 grep -Fq 'suspend fun loadEvents' "$CONNECTOR"
 grep -Fq 'suspend fun loadDeviceSettings' "$CONNECTOR"
 grep -Fq 'suspend fun loadComfortOptions' "$CONNECTOR"
 
-# History/profile are explicitly user-triggered. No remote refresh is inserted
-# into the normal telemetry refresh path.
-grep -Fq 'onRefreshCloud = { range -> refreshStarLineHistory(range) }' "$ACTIVITY"
-grep -Fq 'onRefreshSettings = { starLineDevice?.id?.let(::refreshStarLineDeviceProfile) }' "$ACTIVITY"
-grep -Fq 'Text("Загрузить из StarLine"' "$ACTIVITY"
-grep -Fq 'Загрузить сведения устройства' "$ACTIVITY"
+# Mutations use pre-read, per-device write guard, constrained schema and read-back.
+for function in 'saveVehicleInfo' 'savePushConfig' 'saveRemoteStartSettings' 'saveSensorSettings' 'saveSmartComfortOptions'; do
+  grep -Fq "override suspend fun $function" "$CLIENT"
+done
+grep -Fq 'ensureDeviceWritable(deviceId)' "$CLIENT"
+grep -Fq 'val current = loadPushConfig(deviceId)' "$CLIENT"
+grep -Fq 'val verified = loadPushConfig(deviceId)' "$CLIENT"
+grep -Fq 'remoteStartMatches(settings, verified)' "$CLIENT"
+grep -Fq 'sensorSettingsMatch(settings, verified)' "$CLIENT"
+grep -Fq 'loadSmartComfortOptions(deviceId)' "$CLIENT"
+grep -Fq 'requested.periodStart == null || requested.periodStart == actual.periodStart' "$CLIENT"
+grep -Fq 'value == 0 || value in 2..24' "$CLIENT"
+grep -Fq 'value == 0 || value in -27..-3' "$CLIENT"
+grep -Fq 'timersSpecified' "$CLIENT"
+grep -Fq 'private suspend fun ensureDeviceWritable' "$CLIENT"
+grep -Fq 'deviceId !in sharedDeviceIds' "$CLIENT"
 
-# Settings mutation endpoints are intentionally not exposed in the UI.
-if grep -Eq 'putComfortOptions|updateWebastoSettings|updateRemoteStartSettings|updateShockSensorSettings|updateMonitoringSettings' "$ACTIVITY"; then
-  echo 'Unexpected StarLine settings write wired to the UI.' >&2
-  exit 1
-fi
+grep -Fq 'supported_features' "$CLIENT"
+grep -Fq 'private fun settingsWritePath' "$CLIENT"
+grep -Fq 'if (xmlSettings) "" else "/v3"' "$CLIENT"
+grep -Fq '"/json/v1/device/${pathSegment(deviceId)}/tariffs/connect"' "$CLIENT"
+grep -Fq '.put("phone_number", normalizedPhone)' "$CLIENT"
+grep -Fq '.put("discount_code", tariffOptionId)' "$CLIENT"
+grep -Fq 'val currentCatalog = loadSimTariffs(deviceId)' "$CLIENT"
+grep -Fq 'onConnectTariff' "$ADVANCED"
+grep -Fq 'Подтвердить подключение' "$ADVANCED"
 
-echo 'STARLINE_READ_API_AND_USER_TRIGGERED_UI_SMOKE_OK'
+
+# Profile/settings screens are wired to these operations and show read-only state for shared devices.
+grep -Fq 'onSaveRemoteStart = { config -> starLineDevice?.id?.let { saveStarLineRemoteStartSettings(it, config) } }' "$ACTIVITY"
+grep -Fq 'onSaveSensors = { config -> starLineDevice?.id?.let { saveStarLineSensorSettings(it, config) } }' "$ACTIVITY"
+grep -Fq 'onSave = { config -> starLineDevice?.id?.let { saveStarLinePushConfig(it, config) } }' "$ACTIVITY"
+grep -Fq 'readOnly = starLineDevice?.isShared == true' "$ACTIVITY"
+grep -Fq 'enabled = !saving && !readOnly && remoteStartDirty' "$SETTINGS_UI"
+grep -Fq 'enabled = !loading && !saving && !readOnly' "$ADVANCED"
+
+echo 'STARLINE_READ_WRITE_SETTINGS_AND_READBACK_SMOKE_OK'

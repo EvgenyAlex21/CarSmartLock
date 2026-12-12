@@ -8,6 +8,7 @@ kotlinc \
   "$ROOT/app/src/main/java/com/novadrive/data/source/VehicleConnector.kt" \
   "$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineConnector.kt" \
   "$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLinePayloadMapper.kt" \
+  "$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineTrackPayloadMapper.kt" \
   "$ROOT/app/src/main/java/com/novadrive/data/history/VehicleHistoryEvent.kt" \
   "$ROOT/tools/mapper-smoke/StarLineMapperSmoke.kt" \
   -include-runtime -d "$OUT"

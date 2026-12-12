@@ -7,6 +7,8 @@ data class StarLineWireCommand(
     val value: Int
 )
 
+data class StarLineTimedEngineCommand(val type: String, val minutes: Int)
+
 /**
  * Resolves commands only when the selected A97 advertises the matching alias.
  * API capability IDs in data.functions are deliberately never accepted here.
@@ -34,8 +36,8 @@ object StarLineCommandProtocol {
      * Resolve remote engine actions through dedicated Open API payloads.
      * Some A97 control catalogues advertise `ign` as the engine-control capability
      * rather than listing `ign_start`/`ign_stop` separately. In that case `ign`
-     * unlocks the UI, but the wire request remains ign_start/ign_stop; we never
-     * send an `ign=1/0` payload. `ign_start_nn` requires `minutes` and is not exposed.
+     * unlocks standard start/stop UI, but the wire request remains ign_start/ign_stop;
+     * we never send an `ign=1/0` payload. Timed start is resolved separately below.
      */
     fun resolveEngineCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? =
         when (command) {
@@ -48,8 +50,20 @@ object StarLineCommandProtocol {
             else -> null
         }
 
+    /**
+     * StarLine 2 has a separate duration picker for `ign_start_nn` and passes a
+     * VariableInt named `minutes`. Only enable it when this exact alias is returned
+     * for the selected device. The official app's picker range is 5..60 minutes.
+     */
+    fun resolveTimedEngineStart(minutes: Int, advertisedKeys: Set<String>): StarLineTimedEngineCommand? {
+        if (minutes !in 5..60 || "ign_start_nn" !in advertisedKeys) return null
+        return StarLineTimedEngineCommand(type = "ign_start_nn", minutes = minutes)
+    }
+
     /** `ign` is accepted only as a per-device capability marker; it is never sent as the wire command. */
     fun supportsEngineStart(advertisedKeys: Set<String>): Boolean = "ign_start" in advertisedKeys || "ign" in advertisedKeys
+
+    fun supportsTimedEngineStart(advertisedKeys: Set<String>): Boolean = "ign_start_nn" in advertisedKeys
 
     fun supportsEngineStop(advertisedKeys: Set<String>): Boolean = "ign_stop" in advertisedKeys || "ign" in advertisedKeys
 
@@ -79,6 +93,12 @@ object StarLineCommandProtocol {
             StarLineCommand.DISARM_TRUNK -> Triple("disarm_trunk", 1, "disarm_trunk")
             StarLineCommand.PANIC -> Triple("panic", 1, "panic")
             StarLineCommand.GET_SIM_BALANCE -> Triple("getbalance", 1, "getbalance")
+            StarLineCommand.GET_SIM_BALANCE_2 -> Triple("getbalance", 2, "getbalance")
+            StarLineCommand.CALL_DEVICE -> Triple("call", 1, "call")
+            StarLineCommand.RESET_MOTOR_HOURS -> Triple("motohours_reset", 1, "motohours_reset")
+            // Official StarLine 2 maps the preheater action to the `webasto` alias with 1/0.
+            StarLineCommand.WEBASTO_ENABLE -> Triple("webasto", 1, "webasto")
+            StarLineCommand.WEBASTO_DISABLE -> Triple("webasto", 0, "webasto")
             else -> null
         } ?: return null
 
@@ -99,7 +119,10 @@ object StarLineCommandProtocol {
         StarLineCommand.HANDS_FREE_ENABLE, StarLineCommand.HANDS_FREE_DISABLE -> "hfree"
         StarLineCommand.DISARM_TRUNK -> "disarm_trunk"
         StarLineCommand.PANIC -> "panic"
-        StarLineCommand.GET_SIM_BALANCE -> "getbalance"
+        StarLineCommand.GET_SIM_BALANCE, StarLineCommand.GET_SIM_BALANCE_2 -> "getbalance"
+        StarLineCommand.CALL_DEVICE -> "call"
+        StarLineCommand.RESET_MOTOR_HOURS -> "motohours_reset"
+        StarLineCommand.WEBASTO_ENABLE, StarLineCommand.WEBASTO_DISABLE -> "webasto"
         else -> null
     }
 }

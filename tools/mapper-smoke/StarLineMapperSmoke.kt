@@ -1,4 +1,5 @@
 import com.novadrive.data.source.starline.StarLinePayloadMapper
+import com.novadrive.data.source.starline.StarLineTrackPayloadMapper
 import com.novadrive.data.source.starline.StarLineAlarmFlags
 import com.novadrive.data.history.StarLineHistoryDiff
 import org.json.JSONArray
@@ -118,5 +119,20 @@ fun main() {
     check(historyEvents.any { it.title == "Датчик удара · высокий уровень" })
     check(historyEvents.any { it.title == "Датчик наклона" })
     check(StarLineHistoryDiff.between(previousSnapshot, nextSnapshot.copy(isCachedResponse = true)).isEmpty())
-    println("STARLINE_A97_SYNTHETIC_MAPPER_AND_HISTORY_SMOKE_OK")
+    // Official StarLine 3.9.2692 track node schema (DataNode / StopNode):
+    // t=time, y=latitude, x=longitude, s=speed, i=speed index; STOP adds waiting_time.
+    val movementNode = JSONObject(mapOf("t" to 1_795_000_000L, "y" to 55.75, "x" to 37.61, "s" to 21, "i" to 2))
+    val stopNode = JSONObject(mapOf("t" to 1_795_000_060L, "y" to 55.751, "x" to 37.611, "s" to 0, "i" to 0, "type" to "STOP", "waiting_time" to 300))
+    val trackNodes = JSONArray(listOf(movementNode, stopNode))
+    val trackSlice = JSONObject(mapOf("nodes" to trackNodes))
+    val trackPayload = JSONObject(mapOf("slices" to JSONArray(listOf(trackSlice))))
+    val trackPoints = StarLineTrackPayloadMapper.map(trackPayload)
+    check(trackPoints.size == 2)
+    check(trackPoints[0].timestampEpochSeconds == 1_795_000_000L)
+    check(trackPoints[0].latitude == 55.75 && trackPoints[0].longitude == 37.61)
+    check(trackPoints[0].speedValue == 21.0 && trackPoints[0].speedUnit == null)
+    check(trackPoints[0].speedIndex == 2)
+    check(trackPoints[1].nodeType == "STOP" && trackPoints[1].waitingTimeRaw == 300)
+
+    println("STARLINE_A97_STATE_HISTORY_AND_OFFICIAL_TRACK_SCHEMA_SMOKE_OK")
 }

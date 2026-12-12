@@ -16,19 +16,20 @@ class StarLineEngineCommandTest {
             StarLineWireCommand("ign_stop", "ign_stop", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign_stop"))
         )
-        // The official StarLine 2 command model uses `ign` as an engine toggle.
+        // `ign` is only a capability marker. Remote start/stop must remain
+        // dedicated commands and must never be serialized as ign=1/0.
         assertEquals(
-            StarLineWireCommand("ign", "ign", 1),
+            StarLineWireCommand("ign_start", "ign_start", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign"))
         )
         assertEquals(
-            StarLineWireCommand("ign", "ign", 0),
+            StarLineWireCommand("ign_stop", "ign_stop", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign"))
         )
-        // `ign_start_nn` needs an additional minutes parameter and is not a plain toggle.
+        // Timed start is a separate command and is never treated as a plain toggle.
         assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign_start_nn")))
-        // If both ignition and the dedicated remote-start alias are advertised,
-        // the dedicated alias is the only one used for remote engine operations.
+        // If both the capability marker and dedicated remote-start alias are advertised,
+        // the dedicated alias is used for remote engine operations.
         assertEquals(
             StarLineWireCommand("ign_start", "ign_start", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign", "ign_start"))
@@ -39,6 +40,23 @@ class StarLineEngineCommandTest {
         )
         assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("startEngine")))
         assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("startEngine")))
+    }
+
+    @Test
+    fun timedEngineStartRequiresExactAliasAndOfficialMinutesRange() {
+        assertEquals(
+            StarLineTimedEngineCommand("ign_start_nn", 5),
+            StarLineCommandProtocol.resolveTimedEngineStart(5, setOf("ign_start_nn"))
+        )
+        assertEquals(
+            StarLineTimedEngineCommand("ign_start_nn", 60),
+            StarLineCommandProtocol.resolveTimedEngineStart(60, setOf("ign_start_nn"))
+        )
+        assertNull(StarLineCommandProtocol.resolveTimedEngineStart(4, setOf("ign_start_nn")))
+        assertNull(StarLineCommandProtocol.resolveTimedEngineStart(61, setOf("ign_start_nn")))
+        assertNull(StarLineCommandProtocol.resolveTimedEngineStart(20, setOf("ign")))
+        assertTrue(StarLineCommandProtocol.supportsTimedEngineStart(setOf("ign_start_nn")))
+        assertTrue(!StarLineCommandProtocol.supportsTimedEngineStart(setOf("ign_start")))
     }
 
     @Test

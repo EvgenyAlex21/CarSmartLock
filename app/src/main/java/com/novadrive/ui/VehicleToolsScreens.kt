@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,6 +55,11 @@ import com.novadrive.data.local.LocalNotificationCategory
 import com.novadrive.data.local.ReminderMetric
 import com.novadrive.data.local.VehicleGeofence
 import com.novadrive.data.local.VehicleReminder
+import com.novadrive.data.local.LocalVehicleProfile
+import com.novadrive.data.source.starline.StarLineRemoteStartSettings
+import com.novadrive.data.source.starline.StarLineRemoteStartTimer
+import com.novadrive.data.source.starline.StarLineSensorSettings
+import com.novadrive.data.source.starline.StarLineSmartComfortOption
 import java.time.LocalDate
 
 @Composable
@@ -64,21 +70,38 @@ fun RemindersScreen(
     dueIds: Set<String>,
     onBack: () -> Unit,
     onAdd: (VehicleReminder) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onArchive: (String, Boolean) -> Unit
 ) {
     var editorOpen by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var title by rememberSaveable { mutableStateOf("") }
     var comment by rememberSaveable { mutableStateOf("") }
     var metric by rememberSaveable { mutableStateOf(ReminderMetric.DATE) }
     var target by rememberSaveable { mutableStateOf(LocalDate.now().plusMonths(1).toString()) }
+    var earlyThreshold by rememberSaveable { mutableStateOf("") }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    val editingReminder = reminders.firstOrNull { it.id == editingId }
 
+    fun openEditor(reminder: VehicleReminder?) {
+        editingId = reminder?.id
+        title = reminder?.title.orEmpty()
+        comment = reminder?.comment.orEmpty()
+        metric = reminder?.metric ?: ReminderMetric.DATE
+        target = reminder?.target ?: LocalDate.now().plusMonths(1).toString()
+        earlyThreshold = reminder?.earlyThreshold.orEmpty()
+        validation = null
+        editorOpen = true
+    }
+
+    val visibleReminders = reminders.filter { it.archived == showArchived }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { ToolsHeader("Напоминания", "Сервисные и пользовательские напоминания", onBack) }
+        item { ToolsHeader("Напоминания", "По дате, пробегу и моточасам · с ранним предупреждением и архивом", onBack) }
         item {
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -95,23 +118,28 @@ fun RemindersScreen(
             }
         }
         item {
-            Button(onClick = {
-                title = ""
-                comment = ""
-                metric = ReminderMetric.DATE
-                target = LocalDate.now().plusMonths(1).toString()
-                validation = null
-                editorOpen = true
-            }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Outlined.Event, null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Добавить напоминание")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!showArchived) {
+                    Button(onClick = { openEditor(null) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                        Icon(Icons.Outlined.Event, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Добавить")
+                    }
+                }
+                OutlinedButton(onClick = { showArchived = !showArchived }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                    Text(if (showArchived) "Активные (${reminders.count { !it.archived }})" else "Архив (${reminders.count { it.archived }})")
+                }
             }
         }
-        if (reminders.isEmpty()) {
-            item { ToolsEmptyState("Пока нет напоминаний", "Добавь напоминание по дате, пробегу или моточасам.") }
+        if (visibleReminders.isEmpty()) {
+            item {
+                ToolsEmptyState(
+                    if (showArchived) "Архив пуст" else "Пока нет напоминаний",
+                    if (showArchived) "Архивированные напоминания можно восстановить." else "Создай напоминание по дате, пробегу или моточасам. Можно настроить предупреждение заранее."
+                )
+            }
         } else {
-            items(reminders, key = { it.id }) { reminder ->
+            items(visibleReminders, key = { it.id }) { reminder ->
                 Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,31 +148,44 @@ fun RemindersScreen(
                                 Text(reminder.metric.titleForUi() + " · " + reminder.targetLabel(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             when {
+                                reminder.archived -> Text("АРХИВ", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                 reminder.id in dueIds -> Text("СРОК", color = MaterialTheme.colorScheme.error, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                reminder.notified -> Text("УВЕДОМЛЕНО", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                else -> Text("АКТИВНО", color = MaterialTheme.colorScheme.tertiary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            }
-                            IconButton(onClick = { onDelete(reminder.id) }) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = "Удалить напоминание", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                reminder.notified -> Text("ВЫПОЛНЕНО", color = MaterialTheme.colorScheme.primary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                reminder.earlyNotified -> Text("ПРЕДУПРЕЖДЕНО", color = MaterialTheme.colorScheme.tertiary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                else -> Text("АКТИВНО", color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         if (reminder.comment.isNotBlank()) Text(reminder.comment, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (reminder.earlyThreshold.toDoubleOrNull()?.let { it > 0 } == true) {
+                            val suffix = when (reminder.metric) {
+                                ReminderMetric.DATE -> "дн. заранее"
+                                ReminderMetric.MILEAGE -> "км заранее"
+                                ReminderMetric.MOTOR_HOURS -> "моточасов заранее"
+                            }
+                            Text("Раннее предупреждение: ${reminder.earlyThreshold} $suffix", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { openEditor(reminder) }) { Text("Изменить") }
+                            TextButton(onClick = { onArchive(reminder.id, !reminder.archived) }) { Text(if (reminder.archived) "Восстановить" else "В архив") }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { onDelete(reminder.id) }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+                        }
                     }
                 }
             }
         }
-        item { Text("Напоминания хранятся на этом устройстве. Сроки по пробегу и моточасам проверяются при получении новых данных автомобиля; дата проверяется при запуске и обновлении NovaDrive.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Напоминания и ранние предупреждения хранятся на телефоне. Даты проверяются локально, а пробег, моточасы и геозоны — при новых данных автомобиля и периодической фоновой задаче WorkManager (примерно раз в 30 минут при доступной сети). Это не точный будильник и не непрерывный опрос.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
     if (editorOpen) {
         AlertDialog(
             onDismissRequest = { editorOpen = false },
-            title = { Text("Новое напоминание") },
+            title = { Text(if (editingReminder == null) "Новое напоминание" else "Изменить напоминание") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     OutlinedTextField(value = title, onValueChange = { title = it; validation = null }, label = { Text("Название") }, singleLine = true)
                     OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Комментарий") }, minLines = 2)
-                    Text("Уведомить", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Уведомить по", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         ReminderMetric.entries.forEach { option ->
                             TextButton(onClick = {
@@ -154,6 +195,7 @@ fun RemindersScreen(
                                     ReminderMetric.MILEAGE -> currentMileageKm?.let { (it + 1000).toLong().toString() } ?: ""
                                     ReminderMetric.MOTOR_HOURS -> currentMotorHours?.let { (it + 50).toInt().toString() } ?: ""
                                 }
+                                earlyThreshold = ""
                             }) {
                                 Text(if (metric == option) "● ${option.shortTitle()}" else option.shortTitle(), fontSize = 10.sp, color = if (metric == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -167,29 +209,121 @@ fun RemindersScreen(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = if (metric == ReminderMetric.DATE) KeyboardType.Text else KeyboardType.Decimal)
                     )
+                    OutlinedTextField(
+                        value = earlyThreshold,
+                        onValueChange = { earlyThreshold = it; validation = null },
+                        label = { Text("Предупредить заранее") },
+                        placeholder = { Text(when (metric) { ReminderMetric.DATE -> "Например, 7 дней"; ReminderMetric.MILEAGE -> "Например, 500 км"; ReminderMetric.MOTOR_HOURS -> "Например, 20 часов" }) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    )
+                    Text("Поле необязательное. Единица измерения зависит от выбранного типа напоминания.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
                 }
             },
             confirmButton = {
                 Button(onClick = {
                     val normalized = target.trim().replace(',', '.')
+                    val earlyNormalized = earlyThreshold.trim().replace(',', '.')
                     val valid = when (metric) {
                         ReminderMetric.DATE -> runCatching { LocalDate.parse(normalized) }.isSuccess
                         ReminderMetric.MILEAGE -> normalized.toDoubleOrNull()?.let { it > 0 } == true
                         ReminderMetric.MOTOR_HOURS -> normalized.toDoubleOrNull()?.let { it > 0 } == true
                     }
+                    val earlyValid = earlyNormalized.isBlank() || when (metric) {
+                        ReminderMetric.DATE -> earlyNormalized.toIntOrNull()?.let { it > 0 } == true
+                        ReminderMetric.MILEAGE, ReminderMetric.MOTOR_HOURS -> earlyNormalized.toDoubleOrNull()?.let { it > 0 } == true
+                    }
                     when {
                         title.isBlank() -> validation = "Укажи название напоминания."
                         !valid -> validation = "Проверь значение. Для даты используй ГГГГ-ММ-ДД."
+                        !earlyValid -> validation = "Раннее предупреждение должно быть положительным числом."
                         else -> {
-                            onAdd(VehicleReminder(title = title.trim(), comment = comment.trim(), metric = metric, target = normalized))
+                            val old = editingReminder
+                            onAdd(VehicleReminder(
+                                id = old?.id ?: java.util.UUID.randomUUID().toString(),
+                                title = title.trim(), comment = comment.trim(), metric = metric, target = normalized,
+                                notified = old?.notified == true && old.metric == metric && old.target == normalized,
+                                createdAtEpochSeconds = old?.createdAtEpochSeconds ?: System.currentTimeMillis() / 1000L,
+                                earlyThreshold = earlyNormalized,
+                                earlyNotified = old?.earlyNotified == true && old.earlyThreshold == earlyNormalized,
+                                archived = old?.archived ?: false
+                            ))
                             editorOpen = false
                         }
                     }
-                }) { Text("Создать") }
+                }) { Text(if (editingReminder == null) "Создать" else "Сохранить") }
             },
             dismissButton = { TextButton(onClick = { editorOpen = false }) { Text("Отмена") } }
         )
+    }
+}
+
+@Composable
+fun VehicleProfileEditorScreen(
+    profile: LocalVehicleProfile?,
+    hasSelectedDevice: Boolean,
+    saving: Boolean,
+    readOnly: Boolean = false,
+    saveMessage: String?,
+    onSave: (LocalVehicleProfile) -> Unit,
+    onBack: () -> Unit
+) {
+    var vehicleName by rememberSaveable(profile?.vehicleName) { mutableStateOf(profile?.vehicleName.orEmpty()) }
+    var plate by rememberSaveable(profile?.registrationPlate) { mutableStateOf(profile?.registrationPlate.orEmpty()) }
+    var vin by rememberSaveable(profile?.vin) { mutableStateOf(profile?.vin.orEmpty()) }
+    var category by rememberSaveable(profile?.category) { mutableStateOf(profile?.category ?: "Легковой") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    // Official StarLine 3.9.2692 CarType enum: UNKNOWN, CAR, TRUCK, BUS.
+    val categories = listOf("Легковой", "Грузовой", "Автобус", "Неизвестно")
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { ToolsHeader("Мой автомобиль", "Данные профиля автомобиля", onBack) }
+        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Профиль доступен для просмотра, редактирование отключено.") }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(vehicleName, { vehicleName = it; error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Название автомобиля") }, singleLine = true, enabled = !readOnly && !saving)
+                    OutlinedTextField(plate, { plate = it.uppercase(); error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Государственный номер") }, singleLine = true, enabled = !readOnly && !saving)
+                    OutlinedTextField(vin, { vin = it.uppercase(); error = null }, modifier = Modifier.fillMaxWidth(), label = { Text("VIN") }, supportingText = { Text("17 символов, без I, O и Q") }, singleLine = true, enabled = !readOnly && !saving)
+                    Text("Категория транспортного средства", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    categories.forEach { item ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { category = item }, enabled = !readOnly && !saving) {
+                                Text(if (category == item) "● $item" else item, color = if (category == item) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (!error.isNullOrBlank()) Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                    if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                    Button(
+                        onClick = {
+                            val normalizedVin = vin.trim().uppercase()
+                            when {
+                                !hasSelectedDevice -> error = "Сначала подключи устройство StarLine."
+                                normalizedVin.isNotEmpty() && (normalizedVin.length != 17 || normalizedVin.any { !it.isLetterOrDigit() || it in "IOQ" }) -> error = "VIN должен содержать 17 символов и не включать I, O или Q."
+                                else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category))
+                            }
+                        },
+                        enabled = hasSelectedDevice && !saving && !readOnly,
+                        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (saving) {
+                            androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (saving) "Сохраняем в StarLine…" else "Сохранить профиль")
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Важно", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Название, VIN, госномер и категория сохраняются через профиль StarLine (/info). Категории сопоставлены с официальным enum StarLine 2: car, truck, bus, unknown. После записи NovaDrive перечитывает профиль.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 }
 
@@ -254,7 +388,7 @@ fun GeofencesScreen(
                 }
             }
         }
-        item { Text("Это локальные геозоны NovaDrive, не синхронизированные с облаком StarLine. Проверка выполняется по новым GPS-снимкам, полученным приложением; постоянный фоновый мониторинг при закрытом приложении пока не включён.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Это локальные геозоны NovaDrive, не синхронизированные с облаком StarLine. Проверка выполняется при новых GPS-снимках и периодической фоновой задаче WorkManager примерно раз в 30 минут при доступной сети. Android может отложить такую задачу; мгновенное отслеживание в реальном времени не гарантируется.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
     if (editorOpen) {
@@ -468,8 +602,12 @@ fun DeviceSettingsOverviewScreen(
     controlKeys: Set<String>,
     comfortOptions: List<String>,
     loading: Boolean,
+    saving: Boolean,
+    readOnly: Boolean = false,
     error: String?,
     onRefresh: () -> Unit,
+    onSaveRemoteStart: (StarLineRemoteStartSettings) -> Unit,
+    onSaveSensors: (StarLineSensorSettings) -> Unit,
     onBack: () -> Unit
 ) {
     val remoteStart = state?.remoteStartCapabilities
@@ -508,9 +646,54 @@ fun DeviceSettingsOverviewScreen(
         "Герконы и дополнительные зоны" to listOf("Передано герконов: ${state?.reedSensorCount ?: 0}"),
         "Умный комфорт" to if (comfortOptions.isNotEmpty()) comfortOptions else listOf("Опции комфорта не возвращены")
     )
+    // These are the same functional groups shown by the official StarLine 2
+    // settings tree. They are listed even when this particular Open API account
+    // does not expose a typed read/write contract for a group.
+    val officialMenuGroups = listOf(
+        "Основные параметры" to listOf(
+            "Световые сигналы и сирена", "Центральный замок", "Комфорт по CAN", "Свободные руки",
+            "Метка", "Антиограбление при потере метки/брелока", "Режимы работы", "Настройки АКБ", "Видеорегистратор"
+        ),
+        "Запуск двигателя" to listOf(
+            "Общие параметры запуска", "Турботаймер", "Умный климат", "Предпусковой подогреватель"
+        ),
+        "Режимы автозапуска" to listOf(
+            "По температуре двигателя", "По температуре салона", "Периодический запуск",
+            "По напряжению аккумулятора", "По будильнику", "Предпусковой подогреватель по будильнику"
+        ),
+        "Телематика" to listOf(
+            "Настройки сети", "SIM1", "SIM2", "Список телефонов", "Мониторинг", "Управление",
+            "Уведомления", "Дополнительные SMS-уведомления", "Страховая телематика", "Режим маяка"
+        ),
+        "Настройка датчиков" to listOf(
+            "Основные настройки датчиков", "Отключение на время автозапуска", "Отключение на время работы подогревателя", "Дополнительные настройки"
+        ),
+        "Настройка герконов" to listOf("Состояние и конфигурация герконовых датчиков"),
+        "Push-уведомления" to listOf("Тревога", "Охрана", "Двигатель", "Связь", "Баланс", "Геозоны", "Напоминания")
+    )
+    var settingsSearchQuery by rememberSaveable(deviceSettings?.fetchedAtEpochSeconds) { mutableStateOf("") }
+    val normalizedSearch = settingsSearchQuery.trim().lowercase()
+    val visibleOfficialMenuGroups = officialMenuGroups.mapNotNull { (title, entries) ->
+        val filtered = entries.filter { entry ->
+            normalizedSearch.isEmpty() || title.lowercase().contains(normalizedSearch) || entry.lowercase().contains(normalizedSearch)
+        }
+        if (filtered.isEmpty() && normalizedSearch.isNotEmpty()) null else title to filtered
+    }
+
+    fun groupEvidence(title: String): String = when (title) {
+        "Основные параметры" -> if (state != null) "Состояния охраны и кузова доступны для чтения; редактирование параметров блока через публичный API не подтверждено." else "Параметры ещё не получены."
+        "Запуск двигателя" -> if (controlKeys.any { it in setOf("ign", "ign_start", "ign_stop") }) "Команды запуска обнаружены в каталоге; дополнительные настройки показываются только если их вернул API." else "Параметры запуска и команды не получены от выбранного блока."
+        "Режимы автозапуска" -> if (deviceSettings?.remoteStartSettings != null) "Параметры получены через settings v4; NovaDrive использует POST settings/remote_start с повторным чтением и проверкой результата." else if (remoteStart != null || deviceSettings?.availableSections?.contains("Автозапуск") == true) "Блок сообщает поддержку режимов, но настройки ещё не вернул в typed DTO." else "Настройки режимов не переданы API."
+        "Телематика" -> if (state?.gsmSignalLevel != null || state?.gpsSignalLevel != null || deviceSettings?.vehicleInfo?.simSlots?.isNotEmpty() == true || deviceSettings?.vehicleInfo?.phoneNumber != null) "Переданы уровни GSM/GPS, основной номер tel и SIM1/SIM2 из sim_info. NovaDrive позволяет обновить номера; сетевые, страховые и SMS-параметры остаются только для чтения, если их нет в контракте этого аккаунта." else "Телематические значения не загружены."
+        "Настройка датчиков" -> if (deviceSettings?.sensorSettings != null) "Пороги shock_light, shock_heavy и tilt_sens можно сохранить через settings/shock_sens; допустимая шкала 0–14 взята из официального StarLine mapper." else if (state?.alarmFlags != null || deviceSettings?.availableSections?.contains("Датчики удара") == true) "Состояния датчиков доступны частично; числовые пороги ещё не возвращены." else "Данные датчиков не получены."
+        "Настройка герконов" -> if (state?.reedSensorCount != null) "Получено количество герконов: ${state.reedSensorCount}. Конфигурация каналов не передана." else "Количество и конфигурация герконов не получены."
+        "Push-уведомления" -> "Категории читаются и сохраняются через серверный push_cfg; после записи NovaDrive повторно запрашивает конфигурацию и сверяет поля."
+        else -> "Для этого раздела пока нет подтверждённого метода изменения через используемый публичный контракт. NovaDrive показывает только полученные значения и не отправляет неподтверждённые параметры."
+    }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Настройки устройства", "Обзор параметров StarLine A97", onBack) }
+        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Параметры можно просматривать, но изменять их NovaDrive не будет до подтверждения серверных прав записи.") }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (deviceSettings == null) "Сведения устройства не загружены" else "Данные от ${formatTimestamp(deviceSettings.fetchedAtEpochSeconds)}", modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -518,6 +701,30 @@ fun DeviceSettingsOverviewScreen(
             }
         }
         if (!error.isNullOrBlank()) item { Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+        item {
+            OutlinedTextField(
+                value = settingsSearchQuery,
+                onValueChange = { settingsSearchQuery = it.take(80) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Поиск по настройкам") },
+                singleLine = true,
+                trailingIcon = {
+                    if (settingsSearchQuery.isNotBlank()) {
+                        TextButton(onClick = { settingsSearchQuery = "" }) { Text("Очистить") }
+                    }
+                }
+            )
+        }
+        item {
+            StarLineDeviceSettingsEditor(
+                remoteStart = deviceSettings?.remoteStartSettings,
+                sensors = deviceSettings?.sensorSettings,
+                saving = saving || readOnly,
+                readOnly = readOnly,
+                onSaveRemoteStart = onSaveRemoteStart,
+                onSaveSensors = onSaveSensors
+            )
+        }
         items(sections) { (title, values) ->
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -526,7 +733,26 @@ fun DeviceSettingsOverviewScreen(
                 }
             }
         }
-        val settingGroups = deviceSettings?.values.orEmpty().groupBy { it.section }.toList()
+        item { Text("СТРУКТУРА НАСТРОЕК STARLINE 2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+        items(visibleOfficialMenuGroups, key = { it.first }) { (title, items) ->
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(title.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    items.forEach { entry ->
+                        Text("• $entry", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text(groupEvidence(title), fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        val settingGroups = deviceSettings?.values.orEmpty().groupBy { it.section }.mapNotNull { (section, values) ->
+            val filtered = values.filter { setting ->
+                normalizedSearch.isEmpty() || section.lowercase().contains(normalizedSearch) ||
+                    setting.key.lowercase().contains(normalizedSearch) || setting.value.lowercase().contains(normalizedSearch)
+            }
+            if (filtered.isEmpty() && normalizedSearch.isNotEmpty()) null else section to filtered
+        }
         if (settingGroups.isNotEmpty()) {
             item { Text("ПАРАМЕТРЫ, ПЕРЕДАННЫЕ STARLINE API", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
             items(settingGroups, key = { it.first }) { (section, values) ->
@@ -544,20 +770,31 @@ fun DeviceSettingsOverviewScreen(
                 }
             }
         }
-        item { Text("Это обзор доступных значений. Запись настроек блока, расписаний, Webasto, датчиков и SIM будет включаться только после подтверждения схемы запроса и поддержки конкретным A97.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (normalizedSearch.isNotEmpty() && visibleOfficialMenuGroups.isEmpty() && settingGroups.isEmpty()) {
+            item { Text("По запросу ничего не найдено среди групп и значений, полученных от StarLine.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        item { Text("NovaDrive показывает подтверждённые значения и весь перечень основных разделов официального StarLine 2. Серверные изменения настроек будут включаться только по проверенному публичному контракту и при наличии соответствующего alias у выбранного A97. Неподдерживаемые параметры не отправляются наугад.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
 
 @Composable
 fun SmartComfortOverviewScreen(
     state: com.novadrive.data.source.starline.StarLineState?,
-    comfortOptions: List<String>,
+    comfortOptions: List<StarLineSmartComfortOption>,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
-    loading: Boolean
+    onSave: (List<StarLineSmartComfortOption>) -> Unit,
+    loading: Boolean,
+    saving: Boolean,
+    readOnly: Boolean = false,
+    error: String?
 ) {
+    var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
+    var confirmSave by remember { mutableStateOf(false) }
+    val changed = comfortOptions.isNotEmpty() && draft != comfortOptions
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Умный комфорт", "Состояние и поддерживаемые опции", onBack) }
+        item { ToolsHeader("Умный комфорт", "Настройки поддерживаемых CAN-функций", onBack) }
+        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Опции комфорта доступны только для просмотра.") }
         item {
             ToolsDataCard("ТЕКУЩИЕ ПАРАМЕТРЫ", listOf(
                 "Температура салона" to state?.cabinTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },
@@ -567,28 +804,230 @@ fun SmartComfortOverviewScreen(
             ))
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Опции, возвращённые этим устройством", modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = onRefresh, enabled = !loading) { Text(if (loading) "Загрузка…" else "Обновить") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Опции конкретного устройства", modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onRefresh, enabled = !loading && !saving) { Text(if (loading) "Загрузка…" else "Обновить") }
             }
         }
+        if (!error.isNullOrBlank()) item { Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
         if (comfortOptions.isEmpty()) {
-            item { ToolsEmptyState("Нет списка опций", "StarLine API пока не вернул поддерживаемые опции комфорта для этого устройства.") }
+            item { ToolsEmptyState("Нет списка опций", "StarLine API не вернул supported_comfort_options для выбранного устройства. Управление не отображается, пока нет списка и идентификаторов опций.") }
         } else {
-            items(comfortOptions) { option ->
+            items(draft, key = { it.id }) { option ->
+                val original = comfortOptions.firstOrNull { it.id == option.id }
                 Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(option, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Поддержка заявлена API · управление не подтверждено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(option.name ?: option.id, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(option.group ?: "Функция автомобиля", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = option.enabled,
+                                onCheckedChange = { enabled -> draft = draft.map { if (it.id == option.id) it.copy(enabled = enabled) else it } },
+                                enabled = !saving && !readOnly
+                            )
                         }
+                        option.modifier?.let { modifier ->
+                            if (modifier.min != null && modifier.max != null && modifier.max > modifier.min) {
+                                val value = (modifier.value ?: modifier.min).coerceIn(modifier.min, modifier.max)
+                                val step = (modifier.step ?: 1).coerceAtLeast(1)
+                                Text("Значение: $value · диапазон ${modifier.min}–${modifier.max}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(
+                                    value = value.toFloat(),
+                                    onValueChange = { next ->
+                                        val snapped = (modifier.min + ((next.toInt() - modifier.min) / step) * step).coerceIn(modifier.min, modifier.max)
+                                        draft = draft.map { current ->
+                                            if (current.id == option.id) current.copy(modifier = current.modifier?.copy(value = snapped)) else current
+                                        }
+                                    },
+                                    valueRange = modifier.min.toFloat()..modifier.max.toFloat(),
+                                    steps = (((modifier.max - modifier.min) / step) - 1).coerceAtLeast(0),
+                                    enabled = !saving && !readOnly
+                                )
+                            }
+                        }
+                        if (original == null) Text("Параметр не был в исходном каталоге. Сохранение отключено.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
+            item {
+                Button(onClick = { confirmSave = true }, enabled = changed && !loading && !saving && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                    Text(if (saving) "Сохраняем…" else "Сохранить настройки комфорта")
+                }
+            }
         }
-        item { Text("Экран пока работает в режиме чтения. NovaDrive не показывает активные переключатели подогрева сидений, руля, стёкол или вентиляции, пока не подтверждены параметры команды и фактическая поддержка оборудования автомобиля.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Сохранение использует адаптерный запрос put_comfort_options: comfort_options[] с id, enabled и modifier.value. Этот маршрут нужно сверить с одобренной документацией и конкретным A97; после записи NovaDrive перечитывает список и сверяет значения. Фактический результат нагревателей/вентиляции зависит от CAN-комплектации автомобиля.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    if (confirmSave) {
+        AlertDialog(
+            onDismissRequest = { confirmSave = false },
+            title = { Text("Изменить настройки комфорта?") },
+            text = { Text("NovaDrive отправит настройки выбранных CAN-опций в StarLine и проверит ответ повторным чтением.") },
+            confirmButton = { Button(onClick = { confirmSave = false; onSave(draft) }) { Text("Сохранить") } },
+            dismissButton = { TextButton(onClick = { confirmSave = false }) { Text("Отмена") } }
+        )
+    }
+}
+
+@Composable
+private fun StarLineDeviceSettingsEditor(
+    remoteStart: StarLineRemoteStartSettings?,
+    sensors: StarLineSensorSettings?,
+    saving: Boolean,
+    readOnly: Boolean,
+    onSaveRemoteStart: (StarLineRemoteStartSettings) -> Unit,
+    onSaveSensors: (StarLineSensorSettings) -> Unit
+) {
+    var enabled by remember(remoteStart) { mutableStateOf(remoteStart?.enabled) }
+    var warmUp by remember(remoteStart) { mutableStateOf(remoteStart?.warmUp?.toString().orEmpty()) }
+    var period by remember(remoteStart) { mutableStateOf(remoteStart?.periodStart?.toString().orEmpty()) }
+    var temperature by remember(remoteStart) { mutableStateOf(remoteStart?.tempStart?.toString().orEmpty()) }
+    var battery by remember(remoteStart) { mutableStateOf(remoteStart?.batteryStart?.toString().orEmpty()) }
+    var timers by remember(remoteStart) { mutableStateOf(remoteStart?.timers.orEmpty()) }
+    var timersSpecified by remember(remoteStart) { mutableStateOf(remoteStart?.timersSpecified == true) }
+    var sensorDraft by remember(sensors) { mutableStateOf(sensors) }
+    var confirmRemoteStart by remember { mutableStateOf(false) }
+    var confirmSensors by remember { mutableStateOf(false) }
+    var validation by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("АВТОЗАПУСК И ПОДОГРЕВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                if (remoteStart == null) {
+                    Text("Настройки удалённого запуска не получены. Обнови сведения устройства.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Автоматические режимы разрешены", fontSize = 12.sp)
+                            Text("Параметр enabled из settings v4", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = enabled == true, onCheckedChange = { enabled = it }, enabled = !saving && !readOnly && remoteStart.enabled != null)
+                    }
+                    OutlinedTextField(warmUp, { warmUp = it.filter(Char::isDigit).take(1); validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Время работы двигателя: 1=10 мин, 2=20, 3=30, 4=без ограничения") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, enabled = !saving && !readOnly && remoteStart.warmUp != null)
+                    OutlinedTextField(period, { period = it.filter(Char::isDigit).take(2); validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Периодический запуск, часы: 0 или 2–24") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, enabled = !saving && !readOnly && remoteStart.periodStart != null)
+                    OutlinedTextField(temperature, { temperature = it.filter { ch -> ch.isDigit() || ch == '-' }.take(4); validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Порог температуры двигателя, °C: 0 или −27…−3") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, enabled = !saving && !readOnly && remoteStart.tempStart != null)
+                    OutlinedTextField(battery, { battery = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(5); validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Порог АКБ, В: 0 или ${remoteStart.batteryStartMin ?: 11.7}–${remoteStart.batteryStartMax ?: 12.3}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = !saving && !readOnly && remoteStart.batteryStart != null)
+                    if (timersSpecified) {
+                        Text("РАСПИСАНИЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        timers.forEachIndexed { index, timer ->
+                            var active by remember(timer, index) { mutableStateOf(timer.active) }
+                            var hour by remember(timer, index) { mutableStateOf(timer.hour?.toString().orEmpty()) }
+                            var minute by remember(timer, index) { mutableStateOf(timer.minute?.toString().orEmpty()) }
+                            var weekdays by remember(timer, index) { mutableStateOf(timer.weekdays.joinToString(",")) }
+                            Text("Таймер ${index + 1}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Активен", modifier = Modifier.weight(1f), fontSize = 11.sp)
+                                Switch(checked = active, onCheckedChange = { next ->
+                                    active = next
+                                    timers = timers.toMutableList().also { it[index] = it[index].copy(active = next) }
+                                }, enabled = !saving && !readOnly)
+                                TextButton(onClick = {
+                                    timers = timers.filterIndexed { timerIndex, _ -> timerIndex != index }
+                                    timersSpecified = true
+                                }, enabled = !saving && !readOnly) { Text("Удалить") }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(hour, { value ->
+                                    hour = value.filter(Char::isDigit).take(2)
+                                    val parsed = hour.toIntOrNull()?.takeIf { it in 0..23 }
+                                    timers = timers.toMutableList().also { it[index] = it[index].copy(hour = parsed) }
+                                }, modifier = Modifier.weight(1f), label = { Text("Часы") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, enabled = !saving && !readOnly)
+                                OutlinedTextField(minute, { value ->
+                                    minute = value.filter(Char::isDigit).take(2)
+                                    val parsed = minute.toIntOrNull()?.takeIf { it in 0..59 }
+                                    timers = timers.toMutableList().also { it[index] = it[index].copy(minute = parsed) }
+                                }, modifier = Modifier.weight(1f), label = { Text("Минуты") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, enabled = !saving && !readOnly)
+                            }
+                            OutlinedTextField(weekdays, { value ->
+                                weekdays = value.filter { it.isDigit() || it == ',' }.take(20)
+                                val days = weekdays.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.distinct()
+                                timers = timers.toMutableList().also { it[index] = it[index].copy(weekdays = days) }
+                            }, modifier = Modifier.fillMaxWidth(), label = { Text("Дни недели: 1–7 через запятую") }, singleLine = true, enabled = !saving && !readOnly)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                        TextButton(
+                            onClick = {
+                                timers = timers + StarLineRemoteStartTimer(active = false, hour = null, minute = null, weekdays = emptyList())
+                                timersSpecified = true
+                            },
+                            enabled = !saving && !readOnly,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Добавить таймер") }
+                        if (timers.isEmpty()) Text("Все таймеры удалены. При сохранении будет отправлен пустой список — расписание будет очищено.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text("Расписание не изменяется: сервер не передал массив timers, поэтому NovaDrive не может безопасно добавлять или очищать таймеры.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    remoteStart.exists?.let { Text("Поддержка автозапуска по данным блока: ${if (it) "есть" else "нет"}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    remoteStart.clockStart?.let { Text("clock_start (код StarLine, только чтение): $it", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    remoteStart.nextStart?.let { Text("next_start (значение API, только чтение): $it", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (!validation.isNullOrBlank()) Text(validation.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
+                    val draftWarmUp = warmUp.toIntOrNull() ?: remoteStart.warmUp
+                    val draftPeriod = period.toIntOrNull() ?: remoteStart.periodStart
+                    val draftTemperature = temperature.toIntOrNull() ?: remoteStart.tempStart
+                    val draftBattery = battery.replace(',', '.').toDoubleOrNull() ?: remoteStart.batteryStart
+                    val remoteStartDirty = enabled != remoteStart.enabled ||
+                        draftWarmUp != remoteStart.warmUp || draftPeriod != remoteStart.periodStart ||
+                        draftTemperature != remoteStart.tempStart || draftBattery != remoteStart.batteryStart ||
+                        (timersSpecified && timers != remoteStart.timers)
+                    Button(onClick = {
+                        val warm = warmUp.toIntOrNull()
+                        val per = period.toIntOrNull()
+                        val temp = temperature.toIntOrNull()
+                        val volt = battery.replace(',', '.').toDoubleOrNull()
+                        val invalid = when {
+                            remoteStart.warmUp != null && warmUp.isNotBlank() && warm !in 1..4 -> "Время работы двигателя должно быть 1, 2, 3 или 4."
+                            remoteStart.periodStart != null && period.isNotBlank() && (per == null || (per != 0 && per !in 2..24)) -> "Периодический запуск должен быть выключен (0) или установлен от 2 до 24 часов."
+                            remoteStart.tempStart != null && temperature.isNotBlank() && (temp == null || (temp != 0 && temp !in -27..-3)) -> "Порог температуры должен быть 0 (выключено) или от −27 до −3 °C."
+                            remoteStart.batteryStart != null && battery.isNotBlank() && volt == null -> "Порог АКБ должен быть числом."
+                            remoteStart.batteryStart != null && volt != null && volt != 0.0 && volt !in (remoteStart.batteryStartMin ?: 11.7)..(remoteStart.batteryStartMax ?: 12.3) -> "Порог АКБ должен быть 0 (выключено) или в диапазоне ${remoteStart.batteryStartMin ?: 11.7}–${remoteStart.batteryStartMax ?: 12.3} В."
+                            timers.any { it.active && (it.hour == null || it.minute == null || it.weekdays.isEmpty()) } -> "Для каждого активного таймера укажи время и хотя бы один день недели."
+                            else -> null
+                        }
+                        validation = invalid
+                        if (invalid == null) confirmRemoteStart = true
+                    }, enabled = !saving && !readOnly && remoteStartDirty && (remoteStart.enabled != null || remoteStart.warmUp != null || remoteStart.periodStart != null || remoteStart.tempStart != null || remoteStart.batteryStart != null || timersSpecified), modifier = Modifier.fillMaxWidth()) { Text("Сохранить автозапуск") }
+                }
+            }
+        }
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ЧУВСТВИТЕЛЬНОСТЬ ДАТЧИКОВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                if (sensorDraft == null) {
+                    Text("Пороговые значения датчиков не получены из StarLine.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    @Composable
+                    fun sensorSlider(title: String, current: Int?, update: (Int) -> Unit) {
+                        if (current != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, modifier = Modifier.weight(1f), fontSize = 11.sp)
+                                Text(current.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(value = current.toFloat(), onValueChange = { update(it.toInt().coerceIn(0, 14)) }, valueRange = 0f..14f, steps = 13, enabled = !saving && !readOnly)
+                        } else Text("$title: не передано устройством", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    sensorSlider("Датчик удара — предупредительный", sensorDraft?.shockLight) { v -> sensorDraft = sensorDraft?.copy(shockLight = v) }
+                    sensorSlider("Датчик удара — тревожный", sensorDraft?.shockHeavy) { v -> sensorDraft = sensorDraft?.copy(shockHeavy = v) }
+                    sensorSlider("Датчик наклона", sensorDraft?.tiltSensitivity) { v -> sensorDraft = sensorDraft?.copy(tiltSensitivity = v) }
+                    Button(onClick = { confirmSensors = true }, enabled = !saving && !readOnly && sensorDraft != sensors, modifier = Modifier.fillMaxWidth()) { Text("Сохранить чувствительность") }
+                }
+            }
+        }
+    }
+    if (confirmRemoteStart && remoteStart != null) {
+        val next = remoteStart.copy(
+            enabled = enabled,
+            warmUp = warmUp.toIntOrNull() ?: remoteStart.warmUp,
+            periodStart = period.toIntOrNull() ?: remoteStart.periodStart,
+            tempStart = temperature.toIntOrNull() ?: remoteStart.tempStart,
+            batteryStart = battery.replace(',', '.').toDoubleOrNull() ?: remoteStart.batteryStart,
+            timers = timers,
+            timersSpecified = timersSpecified
+        )
+        AlertDialog(onDismissRequest = { confirmRemoteStart = false }, title = { Text("Сохранить настройки автозапуска?") }, text = { Text("Настройки будут отправлены на сервер StarLine и перечитаны. Это меняет реальные условия автоматического запуска двигателя.") }, confirmButton = { Button(onClick = { confirmRemoteStart = false; onSaveRemoteStart(next) }) { Text("Подтвердить") } }, dismissButton = { TextButton(onClick = { confirmRemoteStart = false }) { Text("Отмена") } })
+    }
+    if (confirmSensors && sensorDraft != null) {
+        AlertDialog(onDismissRequest = { confirmSensors = false }, title = { Text("Сохранить чувствительность датчиков?") }, text = { Text("Изменятся реальные пороги датчиков охранной системы. После записи NovaDrive проверит значения повторным чтением.") }, confirmButton = { Button(onClick = { confirmSensors = false; onSaveSensors(sensorDraft!!) }) { Text("Подтвердить") } }, dismissButton = { TextButton(onClick = { confirmSensors = false }) { Text("Отмена") } })
     }
 }
 

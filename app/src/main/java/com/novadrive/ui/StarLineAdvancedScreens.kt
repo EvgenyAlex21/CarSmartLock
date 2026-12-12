@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +61,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.novadrive.data.source.starline.StarLineObdReport
 import com.novadrive.data.source.starline.StarLineSimBalance
+import com.novadrive.data.source.starline.StarLineSimSlot
+import com.novadrive.data.source.starline.StarLineSimTariffCatalog
+import com.novadrive.data.source.starline.StarLineTariffOption
+import com.novadrive.data.source.starline.StarLinePushConfig
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineTrack
 import com.novadrive.data.source.starline.StarLineTrackPoint
@@ -101,13 +106,15 @@ fun StarLineObdScreen(
         }
         if (!error.isNullOrBlank()) item { AdvancedMessage(error, isError = true) }
         if (report == null) {
-            item { AdvancedEmpty("Нет отчёта OBD", "Нажми «Запросить». NovaDrive выполнит отдельные чтения OBD-параметров и списка ошибок. Автоматический опрос не запускается.") }
+            item { AdvancedEmpty("Нет отчёта OBD", "Нажми «Запросить». NovaDrive обойдёт локальный трёхчасовой кэш и запросит текущий снимок параметров и DTC у StarLine. Это не запускает диагностическую сессию ЭБУ напрямую.") }
         } else {
             item {
                 AdvancedDataCard("ПАРАМЕТРЫ ЭБУ", listOf(
                     "Уровень топлива" to report.fuel?.let { formatMetric(it.value, it.unit) },
                     "Пробег OBD" to report.mileage?.let { formatMetric(it.value, it.unit) },
                     "Счётчик ошибок в параметрах" to report.errorCount?.toString(),
+                    "Обновление счётчика ошибок" to report.errorCountUpdatedAtEpochSeconds?.let(::formatAdvancedTime),
+                    "Ответ API получен" to formatAdvancedTime(report.fetchedAtEpochSeconds),
                     "Обновление топлива" to report.fuel?.updatedAtEpochSeconds?.let(::formatAdvancedTime),
                     "Обновление пробега" to report.mileage?.updatedAtEpochSeconds?.let(::formatAdvancedTime),
                     "Минимальная версия прошивки" to report.minimumFirmwareVersion
@@ -125,7 +132,7 @@ fun StarLineObdScreen(
                         when {
                             !report.errorListAvailable -> report.errorsError ?: "Список DTC не получен. Это не означает, что ошибок нет."
                             report.errorCount != null && report.errorCount > 0 -> "Счётчик OBD сообщает ${report.errorCount} ошибк(и), но отдельный список кодов пуст."
-                            else -> "В полученном списке StarLine нет DTC-кодов. Полная диагностика всех блоков автомобиля этим не подтверждается."
+                            else -> "В последнем полученном списке StarLine нет DTC-кодов. Это снимок сервера, а не мгновенная проверка всех ЭБУ: сам блок опрашивает ошибки во время поездки. Полная диагностика всех блоков автомобиля этим не подтверждается."
                         },
                         isError = !report.errorListAvailable || (report.errorCount ?: 0) > 0
                     )
@@ -152,7 +159,7 @@ fun StarLineObdScreen(
         }
         item {
             AdvancedMessage(
-                "Важно: StarLine может обновлять OBD с задержкой и отдаёт только поддерживаемые автомобилем параметры. NovaDrive не очищает коды и не запускает сервисные диагностические процедуры.",
+                "Как обновляются DTC: по разъяснению техподдержки StarLine, блок опрашивает коды ошибок во время поездки, когда движение определяется по GPS/ГЛОНАСС. Кнопка «Запросить» обходит локальный кэш NovaDrive и перечитывает серверный снимок, но не запускает диагностику ЭБУ немедленно. Полученные ошибки могут оставаться в списке до следующего ответа ЭБУ без ошибок. Чтобы беречь лимит API, ручные запросы ограничены интервалом 90 секунд. NovaDrive не очищает коды и не запускает сервисные диагностические процедуры.",
                 isError = false
             )
         }
@@ -214,21 +221,51 @@ fun StarLineTrackReplayScreen(
         if (!error.isNullOrBlank()) item { AdvancedMessage(error, isError = true) }
         if (track != null) {
             item {
+                val speedSamples = points.mapNotNull { it.speedValue }
+                val maxSpeed = speedSamples.maxOrNull()
+                val stopPoints = points.filter { it.nodeType == "STOP" }
                 AdvancedDataCard("ОТЧЁТ ПО ТРЕКУ", listOf(
                     "GPS-точек" to track.points.size.toString(),
+                    "Остановок StarLine" to stopPoints.size.toString(),
                     "Начало периода" to formatAdvancedTime(track.beginEpochSeconds),
                     "Конец периода" to formatAdvancedTime(track.endEpochSeconds),
                     "Длина маршрута" to track.distanceKm?.let { "${"%.2f".format(it)} км" },
                     "Длительность" to track.durationSeconds?.let(::formatDuration),
+                    "Максимальная скорость (как передал StarLine)" to maxSpeed?.let { value ->
+                        "${"%.0f".format(value)}${points.firstNotNullOfOrNull { it.speedUnit }?.let { " $it" }.orEmpty()}"
+                    },
                     "Получено" to formatAdvancedTime(track.fetchedAtEpochSeconds)
                 ))
+            }
+            if (stopPoints.isNotEmpty()) {
+                item {
+                    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("ОСТАНОВКИ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            stopPoints.forEachIndexed { index, stop ->
+                                Text(
+                                    buildString {
+                                        append("${index + 1}. ")
+                                        append(stop.timestampEpochSeconds?.let(::formatAdvancedTime) ?: "Время не передано")
+                                        stop.waitingTimeRaw?.let { append(" · waiting_time=$it") }
+                                    },
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text("waiting_time показан как исходное значение StarLine; единица не выводится без подтверждения.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
             if (points.size >= 2) {
                 item {
                     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("СХЕМА МАРШРУТА", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            TrackPolyline(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth().height(220.dp))
+                            Text("МАРШРУТ НА КАРТЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            StarLineTrackMapView(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth())
+                            Text("Офлайн-схема GPS-трека", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TrackPolyline(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth().height(170.dp))
                             Text("Положение ${safeIndex + 1} из ${points.size}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             Slider(
                                 value = safeIndex.toFloat(),
@@ -256,38 +293,293 @@ fun StarLineTrackReplayScreen(
 fun SimManagementOverviewScreen(
     deviceName: String?,
     phoneNumber: String?,
+    simSlots: List<StarLineSimSlot>,
     balance: StarLineSimBalance?,
-    onRequestBalance: () -> Unit,
+    tariffCatalog: StarLineSimTariffCatalog?,
+    tariffsLoading: Boolean,
+    tariffConnectBusy: Boolean,
+    tariffConnectMessage: String?,
+    onLoadTariffs: () -> Unit,
+    onConnectTariff: (Int, String, String) -> Unit,
+    onRequestBalance: (Int) -> Unit,
     loading: Boolean,
+    simSaving: Boolean,
+    readOnly: Boolean = false,
+    simSaveMessage: String?,
+    onSaveSimSlots: (List<StarLineSimSlot>, String?) -> Unit,
     onBack: () -> Unit
 ) {
+    var editedSlots by remember(simSlots) { mutableStateOf(simSlots) }
+    var editedPhoneNumber by remember(phoneNumber) { mutableStateOf(phoneNumber.orEmpty()) }
+    var confirmSaveSlots by remember { mutableStateOf(false) }
+    var pendingTariffSlot by remember { mutableIntStateOf(0) }
+    var pendingTariffPhone by remember { mutableStateOf("") }
+    var pendingTariff by remember { mutableStateOf<StarLineTariffOption?>(null) }
+    val simNumbersChanged = editedSlots != simSlots || editedPhoneNumber.trim() != phoneNumber.orEmpty().trim()
+    val sim1Available = simSlots.any { it.slot == 1 } || !phoneNumber.isNullOrBlank()
+    val sim2Available = simSlots.any { it.slot == 2 } || tariffCatalog?.supportedSlots?.any { it.slot == 2 } == true || balance?.slot == 2
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { AdvancedHeader("SIM-карта и связь", deviceName ?: "StarLine", onBack) }
+        item { AdvancedHeader("SIM-карты и связь", deviceName ?: "StarLine", onBack) }
+        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Информация SIM доступна для чтения; редактирование номеров и запросы командой отключены.") }
         item {
-            AdvancedDataCard("ДАННЫЕ SIM, ПОЛУЧЕННЫЕ ОТ API", listOf(
-                "Номер" to phoneNumber,
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("ОСНОВНОЙ НОМЕР УСТРОЙСТВА", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(
+                        value = editedPhoneNumber,
+                        onValueChange = { editedPhoneNumber = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Номер телефона") },
+                        supportingText = { Text("Поле tel профиля StarLine; не путать с отдельными слотами sim_info.") },
+                        singleLine = true,
+                        enabled = !simSaving && !readOnly
+                    )
+                }
+            }
+        }
+        if (simSlots.isNotEmpty()) {
+            items(simSlots) { slot ->
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("SIM${slot.slot}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        val editedNumber = editedSlots.firstOrNull { it.slot == slot.slot }?.phoneNumber.orEmpty()
+                        OutlinedTextField(
+                            value = editedNumber,
+                            onValueChange = { value -> editedSlots = editedSlots.map { if (it.slot == slot.slot) it.copy(phoneNumber = value) else it } },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Номер SIM${slot.slot}") },
+                            supportingText = { Text("Значение из sim_info; сохранение отправит обновлённый профиль устройства") },
+                            singleLine = true,
+                            enabled = !simSaving && !readOnly
+                        )
+                        OutlinedButton(onClick = { onRequestBalance(slot.slot) }, enabled = !loading && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                            Text(if (loading) "Запрос…" else "Запросить баланс SIM${slot.slot}", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        } else {
+            item { AdvancedEmpty("Слоты SIM не переданы", "Профиль StarLine не вернул sim_info. NovaDrive не добавляет вымышленные SIM-слоты; доступен только основной номер устройства.") }
+        }
+        item {
+            Button(onClick = { confirmSaveSlots = true }, enabled = simNumbersChanged && !simSaving && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Text(if (simSaving) "Сохраняем…" else "Сохранить номера и телефон")
+            }
+            if (!simSaveMessage.isNullOrBlank()) Text(simSaveMessage, fontSize = 10.sp, color = if (simSaveMessage.contains("проверен", true) || simSaveMessage.contains("сохранены", true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+        }
+        item {
+            AdvancedDataCard("ПОСЛЕДНИЙ ОТВЕТ ПО БАЛАНСУ", listOf(
                 "Оператор" to balance?.operator,
                 "Баланс" to balance?.value?.let { value -> "${"%.2f".format(value)} ${balance.currency.orEmpty()}".trim() },
-                "Статус баланса" to balance?.state,
-                "Номер слота" to balance?.slot?.toString(),
-                "Последнее обновление" to balance?.updatedAtEpochSeconds?.let(::formatAdvancedTime)
+                "Статус" to balance?.state,
+                "Слот" to balance?.slot?.toString(),
+                "Обновлено" to balance?.updatedAtEpochSeconds?.let(::formatAdvancedTime)
             ))
         }
         item {
-            Button(onClick = onRequestBalance, enabled = !loading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Outlined.SimCard, null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(7.dp))
-                Text(if (loading) "Запрос отправляется…" else "Запросить баланс SIM")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { onRequestBalance(1) }, enabled = !loading && !readOnly && sim1Available, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Баланс SIM1", fontSize = 11.sp) }
+                OutlinedButton(onClick = { onRequestBalance(2) }, enabled = !loading && !readOnly && sim2Available, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Баланс SIM2", fontSize = 11.sp) }
             }
         }
         item {
+            OutlinedButton(onClick = onLoadTariffs, enabled = !tariffsLoading, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                Text(if (tariffsLoading) "Загружаем тарифы…" else "Обновить тарифы и предложения")
+            }
+        }
+        tariffCatalog?.let { catalog ->
+            item { Text("АКТИВНЫЕ ТАРИФЫ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            if (catalog.active.isEmpty()) item { AdvancedEmpty("Активные тарифы не переданы", "StarLine не вернул текущие тарифы или они не подключены.") }
+            items(catalog.active) { tariff ->
+                AdvancedDataCard(tariff.name ?: "Активный тариф", listOf(
+                    "Описание" to tariff.description,
+                    "Стоимость" to tariff.price?.let { "$it" },
+                    "Действует с" to tariff.startsAtEpochSeconds?.let(::formatAdvancedTime),
+                    "Действует до" to tariff.endsAtEpochSeconds?.let(::formatAdvancedTime)
+                ))
+            }
+            item { Text("ДОСТУПНЫЕ ПРЕДЛОЖЕНИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            catalog.supportedSlots.forEach { slot ->
+                item { Text("SIM${slot.slot}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                if (slot.tariffs.isEmpty()) item { AdvancedEmpty("Нет предложений", "Для этого слота предложения не получены.") }
+                items(slot.tariffs) { tariff ->
+                    val number = editedSlots.firstOrNull { it.slot == slot.slot }?.phoneNumber.orEmpty().trim()
+                    val canConnect = !readOnly && !tariffConnectBusy && !simSaving &&
+                        !tariff.id.isNullOrBlank() && tariff.price != null && tariff.price >= 0 && number.isNotBlank()
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text(tariff.name ?: "Тариф", fontWeight = FontWeight.SemiBold)
+                            tariff.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            Text("Стоимость по данным StarLine: ${tariff.price?.toString() ?: "не передана"}", fontSize = 12.sp)
+                            Text("ID предложения: ${tariff.id ?: "не передан"}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (number.isBlank()) {
+                                Text("Для подключения нужен номер SIM${slot.slot}, сохранённый в sim_info.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                            }
+                            if (tariff.price == null) {
+                                Text("StarLine не передал цену. Подключение заблокировано, пока стоимость не будет известна.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                            }
+                            Button(
+                                onClick = {
+                                    pendingTariffSlot = slot.slot
+                                    pendingTariffPhone = number
+                                    pendingTariff = tariff
+                                },
+                                enabled = canConnect,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text(if (tariffConnectBusy) "Запрос выполняется…" else "Подключить тариф") }
+                        }
+                    }
+                }
+            }
+            tariffConnectMessage?.let { message ->
+                item { AdvancedMessage(message, isError = message.startsWith("Ошибка", true) || message.contains("отклонил", true)) }
+            }
+            item { Text("Подключение отправляется в StarLine API только после отдельного подтверждения. Запрос может изменить условия обслуживания или привести к списанию средств у оператора. Цена отображается в исходной единице API: валюта не предполагается автоматически.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        item {
+            if (!sim2Available) AdvancedMessage("Второй слот SIM2 не подтверждён ответом устройства. Запрос баланса SIM2 отключён, чтобы не отправлять запрос для отсутствующей SIM.", isError = false)
+        }
+        item {
             AdvancedMessage(
-                "Текущий API-ответ содержит один общий номер телефона и один объект баланса. NovaDrive пока не получил достоверное сопоставление SIM1/SIM2, отдельное переключение слотов или тарифные команды. Поэтому второй слот не отображается как подтверждённый и не предлагается к изменению.",
+                "Основной номер сохраняется в поле tel, номера SIM1/SIM2 — в sim_info. Баланс запрашивается отдельно командой getbalance с номером подтверждённого слота. Подключение тарифа доступно только после подтверждения выбранного предложения; переключение активного SIM-слота пока не реализовано.",
                 isError = false
             )
         }
     }
+    pendingTariff?.let { selected ->
+        AlertDialog(
+            onDismissRequest = { pendingTariff = null },
+            title = { Text("Подключить тариф SIM$pendingTariffSlot?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(selected.name ?: "Тариф StarLine")
+                    Text("Номер SIM: $pendingTariffPhone")
+                    Text("Стоимость по данным StarLine: ${selected.price ?: "неизвестна"}")
+                    Text("Подключение может повлечь изменение условий обслуживания или списание средств. Подтверди подключение только после проверки тарифа у оператора.")
+                    Text("После отправки NovaDrive не повторяет запрос автоматически, даже если сеть оборвётся.", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val tariffId = selected.id
+                        if (!tariffId.isNullOrBlank() && pendingTariffSlot in 1..2 && pendingTariffPhone.isNotBlank()) {
+                            onConnectTariff(pendingTariffSlot, pendingTariffPhone, tariffId)
+                        }
+                        pendingTariff = null
+                    },
+                    enabled = !tariffConnectBusy
+                ) { Text("Подтвердить подключение") }
+            },
+            dismissButton = { TextButton(onClick = { pendingTariff = null }) { Text("Отмена") } }
+        )
+    }
+    if (confirmSaveSlots) {
+        AlertDialog(
+            onDismissRequest = { confirmSaveSlots = false },
+            title = { Text("Сохранить номера SIM-карт?") },
+            text = { Text("NovaDrive обновит основной номер tel и существующие номера SIM через профиль StarLine, затем перечитает их. Пустое поле tel не используется для удаления существующего номера.") },
+            confirmButton = { Button(onClick = { confirmSaveSlots = false; onSaveSimSlots(editedSlots, editedPhoneNumber) }) { Text("Сохранить") } },
+            dismissButton = { TextButton(onClick = { confirmSaveSlots = false }) { Text("Отмена") } }
+        )
+    }
 }
+
+@Composable
+fun StarLinePushNotificationsScreen(
+    deviceName: String?,
+    config: StarLinePushConfig?,
+    loading: Boolean,
+    saving: Boolean,
+    readOnly: Boolean = false,
+    error: String?,
+    onRefresh: () -> Unit,
+    onSave: (StarLinePushConfig) -> Unit,
+    onBack: () -> Unit
+) {
+    var draft by remember(config) { mutableStateOf(config ?: StarLinePushConfig()) }
+    var confirmSave by remember { mutableStateOf(false) }
+    val dirty = config != null && draft != config
+
+    @Composable
+    fun toggleRow(title: String, value: Boolean?, update: (Boolean) -> StarLinePushConfig) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 13.sp)
+                if (value == null) Text("Параметр не передан сервером", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = value == true, onCheckedChange = { draft = update(it) }, enabled = !loading && !saving && !readOnly && config != null && value != null)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { AdvancedHeader("Push-уведомления StarLine", deviceName ?: "Серверные категории", onBack) }
+        if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Серверные категории можно просматривать, но изменение прав уведомлений недоступно.") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onRefresh, enabled = !loading && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(if (loading) "Загрузка…" else "Обновить") }
+                Button(onClick = { confirmSave = true }, enabled = dirty && !loading && !saving && !readOnly, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text(if (saving) "Сохраняем…" else "Сохранить") }
+            }
+        }
+        if (!error.isNullOrBlank()) item { AdvancedMessage(error, isError = true) }
+        if (config == null && !loading) item { AdvancedEmpty("Нет серверной конфигурации", "Нажми «Обновить». Если сервер StarLine не отдаёт push_cfg для выбранного устройства, NovaDrive покажет причину ошибки и не подменит серверные настройки локальными переключателями.") }
+        if (config != null) {
+            item {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("СОБЫТИЯ ОХРАНЫ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        toggleRow("Тревога", draft.alarm) { draft.copy(alarm = it) }
+                        toggleRow("Выключение антиограбления", draft.antiHijackOff) { draft.copy(antiHijackOff = it) }
+                        toggleRow("Включение антиограбления", draft.antiHijackOn) { draft.copy(antiHijackOn = it) }
+                        toggleRow("Снятие с охраны", draft.disarm) { draft.copy(disarm = it) }
+                        toggleRow("Постановка на охрану", draft.arm) { draft.copy(arm = it) }
+                    }
+                }
+            }
+            item {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        toggleRow("Низкий баланс SIM", draft.lowBalance) { draft.copy(lowBalance = it) }
+                        toggleRow("Общие уведомления", draft.general) { draft.copy(general = it) }
+                        toggleRow("Выключение двигателя", draft.engineOff) { draft.copy(engineOff = it) }
+                        toggleRow("Запуск двигателя", draft.engineStart) { draft.copy(engineStart = it) }
+                        toggleRow("Выключение дополнительного канала", draft.extraChannelOff) { draft.copy(extraChannelOff = it) }
+                        toggleRow("Включение дополнительного канала", draft.extraChannelOn) { draft.copy(extraChannelOn = it) }
+                    }
+                }
+            }
+            item {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("СЕРВИСНЫЕ УВЕДОМЛЕНИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        toggleRow("Умные напоминания", draft.smartReminders) { draft.copy(smartReminders = it) }
+                        toggleRow("Контроль канала связи", draft.communication) { draft.copy(communication = it) }
+                        toggleRow("Оплата парковки", draft.parking) { draft.copy(parking = it) }
+                        toggleRow("Напоминания", draft.reminders) { draft.copy(reminders = it) }
+                        toggleRow("Геометки", draft.geofences) { draft.copy(geofences = it) }
+                        toggleRow("Датчики/герконы", draft.reed) { draft.copy(reed = it) }
+                    }
+                }
+            }
+        }
+        item { Text("Это настройки push_cfg на стороне StarLine, а не локальные каналы Android. Состояние после сохранения перечитывается с сервера.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+
+    if (confirmSave) {
+        AlertDialog(
+            onDismissRequest = { confirmSave = false },
+            title = { Text("Сохранить push-настройки StarLine?") },
+            text = { Text("Изменятся серверные категории уведомлений выбранного устройства. Продолжить?") },
+            confirmButton = { Button(onClick = { confirmSave = false; onSave(draft) }) { Text("Сохранить") } },
+            dismissButton = { TextButton(onClick = { confirmSave = false }) { Text("Отмена") } }
+        )
+    }
+}
+
+private fun StarLineTariffOption.codeSafeLabel(): String = id ?: "не передан"
 
 @Composable
 fun DeviceAccessCodesScreen(
@@ -442,7 +734,13 @@ private fun TrackPointDetails(point: StarLineTrackPoint, isStart: Boolean, isEnd
         "Долгота" to "${"%.6f".format(point.longitude)}",
         "Время" to point.timestampEpochSeconds?.let(::formatAdvancedTime),
         "Направление" to point.directionDegrees?.let { "${"%.0f".format(it)}°" },
-        "Метка" to when { isStart -> "Начало маршрута"; isEnd -> "Конец маршрута"; else -> "В пути" }
+        "Скорость" to point.speedValue?.let { value ->
+            "${"%.0f".format(value)}${point.speedUnit?.let { " $it" }.orEmpty()}"
+        },
+        "Индекс скорости (raw)" to point.speedIndex?.toString(),
+        "Тип точки" to point.nodeType,
+        "Ожидание (waiting_time, raw)" to point.waitingTimeRaw?.toString(),
+        "Метка" to when { point.nodeType == "STOP" -> "Остановка"; isStart -> "Начало маршрута"; isEnd -> "Конец маршрута"; else -> "В пути" }
     ))
 }
 
@@ -483,6 +781,12 @@ private fun AdvancedMessage(message: String, isError: Boolean) {
             color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+
+@Composable
+fun AdvancedReadOnlyInfo(message: String) {
+    AdvancedMessage(message, isError = false)
 }
 
 @Composable
