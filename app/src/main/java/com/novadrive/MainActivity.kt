@@ -2983,7 +2983,7 @@ private fun ProfileScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("NovaDrive", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Версия 0.9.3 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Text("Версия 0.9.4 · управление через StarLine A97", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                     }
                 }
             }

@@ -948,6 +948,7 @@ fun SmartComfortOverviewScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Опции конкретного устройства", modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { draft = comfortOptions }, enabled = changed && !saving && !readOnly) { Text("Сбросить") }
                 OutlinedButton(onClick = onRefresh, enabled = !loading && !saving) { Text(if (loading) "Загрузка…" else "Обновить") }
             }
         }
@@ -971,22 +972,27 @@ fun SmartComfortOverviewScreen(
                             )
                         }
                         option.modifier?.let { modifier ->
-                            if (modifier.min != null && modifier.max != null && modifier.max > modifier.min) {
-                                val value = (modifier.value ?: modifier.min).coerceIn(modifier.min, modifier.max)
+                            if (modifier.min != null && modifier.max != null && modifier.max > modifier.min &&
+                                (modifier.type.isNullOrBlank() || modifier.type in setOf("int", "integer", "number", "range", "slider"))) {
+                                val minValue = modifier.min
+                                val maxValue = modifier.max
+                                val value = (modifier.value ?: minValue).coerceIn(minValue, maxValue)
                                 val step = (modifier.step ?: 1).coerceAtLeast(1)
-                                Text("Значение: $value · диапазон ${modifier.min}–${modifier.max}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Значение: $value · диапазон $minValue–$maxValue · шаг $step", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Slider(
                                     value = value.toFloat(),
                                     onValueChange = { next ->
-                                        val snapped = (modifier.min + ((next.toInt() - modifier.min) / step) * step).coerceIn(modifier.min, modifier.max)
+                                        val snapped = (minValue + ((next.toInt() - minValue) / step) * step).coerceIn(minValue, maxValue)
                                         draft = draft.map { current ->
                                             if (current.id == option.id) current.copy(modifier = current.modifier?.copy(value = snapped)) else current
                                         }
                                     },
-                                    valueRange = modifier.min.toFloat()..modifier.max.toFloat(),
-                                    steps = (((modifier.max - modifier.min) / step) - 1).coerceAtLeast(0),
+                                    valueRange = minValue.toFloat()..maxValue.toFloat(),
+                                    steps = (((maxValue - minValue) / step) - 1).coerceAtLeast(0),
                                     enabled = !saving && !readOnly
                                 )
+                            } else if (modifier.value != null || modifier.type != null) {
+                                Text("Дополнительный параметр: ${modifier.value ?: "—"} · тип ${modifier.type ?: "не указан"}. Изменение отключено: формат не подтверждён.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         if (original == null) Text("Параметр не был в исходном каталоге. Сохранение отключено.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
@@ -999,7 +1005,7 @@ fun SmartComfortOverviewScreen(
                 }
             }
         }
-        item { Text("Сохранение использует адаптерный запрос put_comfort_options: comfort_options[] с id, enabled и modifier.value. Этот маршрут нужно сверить с одобренной документацией и конкретным A97; после записи NovaDrive перечитывает список и сверяет значения. Фактический результат нагревателей/вентиляции зависит от CAN-комплектации автомобиля.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("NovaDrive отправляет только ID опций, полученные от выбранного блока, и только числовые модификаторы с известными границами/шагом. После записи список перечитывается и сравнивается. Включение опции в настройках не гарантирует физическую работу нагревателя или вентиляции: это зависит от CAN-комплектации и установленного оборудования.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     if (confirmSave) {
         AlertDialog(
