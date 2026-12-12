@@ -1,4 +1,6 @@
 import com.novadrive.data.source.starline.StarLinePayloadMapper
+import com.novadrive.data.source.starline.StarLineAlarmFlags
+import com.novadrive.data.history.StarLineHistoryDiff
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -75,14 +77,33 @@ fun main() {
     check(mapped.latitude == 40.7484 && mapped.longitude == -73.9857)
     check(mapped.anyDoorOpen == true && mapped.driverDoorOpen == true)
     check(mapped.hbrakeFlag == true && mapped.pbrakeFlag == false)
-    check(mapped.alarmFlags?.additionalLow == true && mapped.alarmFlags?.shockLow == true)
+    check(mapped.alarmFlags?.additionalLow == true && mapped.alarmFlags.shockLow == true)
     check(mapped.fuelPercent == 61.0 && mapped.rangeKm == 318.0)
     check(mapped.fuelConvertedRaw == 37.0 && mapped.fuelLitres == null)
     check(mapped.mileageKm == 12345.0 && mapped.motorHours == 44.5)
     check(mapped.supportedFunctions.size == 29)
-    check(mapped.remoteStartCapabilities?.battery == true && mapped.remoteStartCapabilities?.temperature == true)
+    check(mapped.remoteStartCapabilities?.battery == true && mapped.remoteStartCapabilities.temperature == true)
     check(mapped.systemExtraState?.lowVoltageWarning == false)
-    check(mapped.simBalance?.mcc == 999 && mapped.simBalance?.hasTariffOffer == true)
+    check(mapped.simBalance?.mcc == 999 && mapped.simBalance.hasTariffOffer == true)
     check(mapped.dvrTimerRaw == 120 && mapped.webastoTimerRaw == null)
-    println("STARLINE_A97_SYNTHETIC_MAPPER_SMOKE_OK")
+    val previousSnapshot = mapped.copy(
+        isArmed = false,
+        engineRunning = false,
+        anyDoorOpen = false,
+        alarmFlags = StarLineAlarmFlags(shockHigh = false, tilt = false)
+    )
+    val nextSnapshot = mapped.copy(
+        isArmed = true,
+        engineRunning = true,
+        anyDoorOpen = true,
+        alarmFlags = StarLineAlarmFlags(shockHigh = true, tilt = true),
+        updatedAtEpochSeconds = 1_800_000_000L
+    )
+    val historyEvents = StarLineHistoryDiff.between(previousSnapshot, nextSnapshot)
+    check(historyEvents.any { it.title == "Охрана" && it.detail == "Охрана включена" })
+    check(historyEvents.any { it.title == "Двигатель" && it.detail == "Двигатель работает" })
+    check(historyEvents.any { it.title == "Датчик удара · высокий уровень" })
+    check(historyEvents.any { it.title == "Датчик наклона" })
+    check(StarLineHistoryDiff.between(previousSnapshot, nextSnapshot.copy(isCachedResponse = true)).isEmpty())
+    println("STARLINE_A97_SYNTHETIC_MAPPER_AND_HISTORY_SMOKE_OK")
 }
