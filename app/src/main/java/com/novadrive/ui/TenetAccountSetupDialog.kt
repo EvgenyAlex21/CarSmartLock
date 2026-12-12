@@ -37,12 +37,18 @@ fun TenetAccountSetupDialog(
     isBusy: Boolean,
     statusMessage: String?,
     onConnect: (login: String, password: CharArray, vin: String) -> Unit,
+    onRetryGarage: () -> Unit,
     onLogout: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var vin by remember { mutableStateOf("") }
+    val statusIsWarning = statusMessage?.let { message ->
+        listOf("недоступ", "ошиб", "не найден", "не удалось", "не прошла").any { marker ->
+            message.contains(marker, ignoreCase = true)
+        }
+    } == true
 
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
@@ -94,12 +100,25 @@ fun TenetAccountSetupDialog(
                 statusMessage?.let {
                     Text(
                         it,
-                        color = if (accountAuthenticated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = when {
+                            !accountAuthenticated -> MaterialTheme.colorScheme.onSurfaceVariant
+                            statusIsWarning -> MaterialTheme.colorScheme.tertiary
+                            else -> MaterialTheme.colorScheme.primary
+                        },
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                if (accountAuthenticated) {
+                    OutlinedButton(
+                        onClick = onRetryGarage,
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Повторить проверку гаража без повторного входа")
+                    }
+                }
                 Text(
-                    "Пароль не сохраняется. Полученные токены аккаунта хранятся зашифрованно через Android Keystore. VIN используется только для сверки с автомобилями в гараже.",
+                    "Пароль не сохраняется. Токены аккаунта и VIN для повторной проверки хранятся зашифрованно через Android Keystore. VIN используется только для сверки с автомобилями в гараже.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )

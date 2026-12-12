@@ -1,6 +1,7 @@
 package com.novadrive.data.source.tenet
 
 import com.novadrive.security.AndroidSecretVault
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -68,6 +69,7 @@ class TenetAccountApiClient(
                 ?: throw TenetAccountApiException(
                     loginJson.optString("InfoMessage").ifBlank { "TENET не вернул AccessToken." }
                 )
+            val normalizedVin = vin.trim().uppercase()
             val refreshToken = loginJson.optString("RefreshToken").takeUnless { it.isBlank() || it == "null" }
             val userId = loginJson.optLong("UserId").takeIf { it > 0L }
 
@@ -76,9 +78,14 @@ class TenetAccountApiClient(
             if (refreshToken != null) vault.put(KEY_REFRESH_TOKEN, refreshToken) else vault.remove(KEY_REFRESH_TOKEN)
             userId?.let { vault.put(KEY_USER_ID, it.toString()) } ?: vault.remove(KEY_USER_ID)
             vault.put(KEY_LOGIN_AT_EPOCH_SECONDS, (System.currentTimeMillis() / 1000L).toString())
+            // Encrypted locally so the garage request can be retried without asking for
+            // the TENET password or repeating LoginByPassword.
+            vault.put(KEY_LAST_VIN, normalizedVin)
 
             val cars = try {
                 loadCarsWithToken(accessToken)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 // Account authentication can succeed while the garage read is unavailable.
                 return@withContext TenetAccountConnectResult(
@@ -86,10 +93,10 @@ class TenetAccountApiClient(
                     userId = userId,
                     vehicleCount = null,
                     matchedVehicle = null,
-                    message = "Аккаунт TENET авторизован. Проверка VIN в гараже не удалась: ${safeMessage(failure)}"
+                    message = "Аккаунт TENET авторизован, токен сохранён. Список автомобилей пока недоступен: ${safeMessage(failure)} VIN ещё не подтверждён. Можно повторить только проверку гаража без повторного входа."
                 )
             }
-            val matched = cars.firstOrNull { it.vin.equals(vin.trim(), ignoreCase = true) }
+            val matched = cars.firstOrNull { it.vin.equals(normalizedVin, ignoreCase = true) }
             TenetAccountConnectResult(
                 authenticated = true,
                 userId = userId,
@@ -122,11 +129,37 @@ class TenetAccountApiClient(
         loadCarsWithToken(token)
     }
 
+    /**
+     * Repeats only GET /garage/v1/Cars using the encrypted saved account token.
+     * It never asks for or resends the password.
+     */
+    suspend fun retryGarageCheck(): TenetAccountConnectResult = withContext(Dispatchers.IO) {
+        val token = vault.get(KEY_ACCESS_TOKEN)
+            ?: throw TenetAccountApiException("Сначала войди в аккаунт TENET.")
+        val vin = vault.get(KEY_LAST_VIN)
+            ?: throw TenetAccountApiException("VIN для повторной проверки не сохранён. Выполни вход и укажи VIN ещё раз.")
+        val cars = loadCarsWithToken(token)
+        val matched = cars.firstOrNull { it.vin.equals(vin, ignoreCase = true) }
+        val userId = vault.get(KEY_USER_ID)?.toLongOrNull()
+        TenetAccountConnectResult(
+            authenticated = true,
+            userId = userId,
+            vehicleCount = cars.size,
+            matchedVehicle = matched,
+            message = if (matched != null) {
+                "Гараж TENET успешно загружен. Указанный VIN найден. IOV-сессия NovaDrive ещё не создана."
+            } else {
+                "Гараж TENET успешно загружен (${cars.size} автомобилей), но сохранённый VIN в списке не найден. Проверь привязку автомобиля в официальном аккаунте."
+            }
+        )
+    }
+
     suspend fun logout() = withContext(Dispatchers.IO) {
         vault.remove(KEY_ACCESS_TOKEN)
         vault.remove(KEY_REFRESH_TOKEN)
         vault.remove(KEY_USER_ID)
         vault.remove(KEY_LOGIN_AT_EPOCH_SECONDS)
+        vault.remove(KEY_LAST_VIN)
     }
 
     private fun loadCarsWithToken(accessToken: String): List<TenetGarageCar> {
@@ -191,6 +224,8 @@ class TenetAccountApiClient(
                         400, 401 -> "Проверь логин и пароль TENET (HTTP ${response.code})."
                         403 -> "TENET отказал в доступе для этого аккаунта (HTTP 403)."
                         429 -> "TENET временно ограничил запросы. Попробуй позже."
+                        503 -> "$fallback: TENET Gateway сообщил ServiceUnavailable (HTTP 503). Это недоступность сервиса обработки данных, а не подтверждение ошибки пароля или VIN. Повтори запрос позже."
+                        in 500..599 -> "$fallback: TENET Gateway временно не может обработать запрос (HTTP ${response.code}). Повтори позже."
                         in 300..399 -> "TENET вернул перенаправление. Оно остановлено, чтобы не передавать учётные данные другому адресу."
                         else -> "$fallback (HTTP ${response.code})."
                     }
@@ -212,7 +247,7 @@ class TenetAccountApiClient(
         is TenetAccountApiException -> failure.message.orEmpty()
         is IOException -> "ошибка сети"
         else -> failure::class.java.simpleName
-    }.take(160)
+    }.take(220)
 
     companion object {
         private val VIN_PATTERN = Regex("[A-HJ-NPR-Z0-9]{17}")
@@ -221,6 +256,7 @@ class TenetAccountApiClient(
         private const val KEY_REFRESH_TOKEN = "tenet_account_refresh_token"
         private const val KEY_USER_ID = "tenet_account_user_id"
         private const val KEY_LOGIN_AT_EPOCH_SECONDS = "tenet_account_login_at"
+        private const val KEY_LAST_VIN = "tenet_account_last_vin"
     }
 }
 

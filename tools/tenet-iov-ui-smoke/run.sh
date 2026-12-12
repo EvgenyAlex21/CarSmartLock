@@ -13,6 +13,8 @@ checks = {
     "catalog feature dialog explains disabled send": 'Сейчас команда не отправлена: IOV SDK-сессия NovaDrive отсутствует.' in s,
     "connection requirements dialog is reachable": 'onClick = { showConnectionInfo = true }' in s,
     "account login is reachable from Control tab": 'onConnectAccount = { tenetSetupVisible = true }' in s and 'Войти в TENET' in s,
+    "garage retry callback is wired": 'onRetryGarage = ::retryTenetGarageCheck' in s,
+    "startup does not poll garage automatically": 'Do not repeatedly hit the garage endpoint at every cold start' in s,
 }
 for label, ok in checks.items():
     if not ok:

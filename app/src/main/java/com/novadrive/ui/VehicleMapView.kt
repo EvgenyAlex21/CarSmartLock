@@ -140,7 +140,9 @@ fun VehicleMapView(
             },
             onRelease = { webView ->
                 webView.stopLoading()
-                webView.webChromeClient = null
+                // WebViewClient/WebChromeClient properties are non-null in this SDK typing;
+                // stop JS work and destroy the view instead of assigning null.
+                webView.settings.javaScriptEnabled = false
                 webView.removeAllViews()
                 webView.destroy()
             }

@@ -170,12 +170,10 @@ private fun NovaDriveApp() {
             tenetAccountAuthenticated = restored.authenticated
             tenetAccountUserId = restored.userId
             if (restored.authenticated) {
-                try {
-                    tenetAccountGarageCount = tenetAccountApi.loadCars().size
-                    tenetAccountMessage = "Сохранённая сессия аккаунта TENET работает. Автомобилей в гараже: ${tenetAccountGarageCount ?: 0}. IOV-сессия NovaDrive пока не создана."
-                } catch (failure: Exception) {
-                    tenetAccountMessage = "Сессия аккаунта сохранена, но проверка гаража не прошла: ${failure.message ?: failure::class.java.simpleName}"
-                }
+                // Do not repeatedly hit the garage endpoint at every cold start when the
+                // service may be returning 503. The user can retry it explicitly in the dialog.
+                tenetAccountGarageCount = null
+                tenetAccountMessage = "Сессия аккаунта TENET сохранена${restored.userId?.let { " · ID $it" }.orEmpty()}. Проверку списка автомобилей можно повторить вручную без повторного ввода пароля. IOV-сессия NovaDrive пока не создана."
             }
         } catch (_: Exception) {
             tenetAccountAuthenticated = false
@@ -219,6 +217,39 @@ private fun NovaDriveApp() {
                 snackbarHostState.showSnackbar(tenetAccountMessage ?: "Ошибка TENET.")
             } finally {
                 passwordChars.fill('\u0000')
+                tenetAccountBusy = false
+            }
+        }
+    }
+
+    fun retryTenetGarageCheck() {
+        if (tenetAccountBusy || !tenetAccountAuthenticated) return
+        tenetAccountBusy = true
+        tenetAccountMessage = "Повторно запрашиваем только список автомобилей TENET. Повторный вход и отправка пароля не выполняются…"
+        scope.launch {
+            try {
+                val result = tenetAccountApi.retryGarageCheck()
+                tenetAccountUserId = result.userId ?: tenetAccountUserId
+                tenetAccountGarageCount = result.vehicleCount
+                tenetAccountMessage = buildString {
+                    append(result.message)
+                    result.matchedVehicle?.let { vehicle ->
+                        append("\nАвтомобиль: ")
+                        append(vehicle.description.ifBlank { "TENET" })
+                        vehicle.carId?.let { append(" · ID ").append(it) }
+                    }
+                }
+                snackbarHostState.showSnackbar(
+                    if (result.matchedVehicle != null) "VIN найден в гараже TENET."
+                    else "Проверка гаража завершена. Проверь сообщение подключения."
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                tenetAccountGarageCount = null
+                tenetAccountMessage = failure.message ?: "Не удалось повторно получить список автомобилей TENET."
+                snackbarHostState.showSnackbar(tenetAccountMessage ?: "Ошибка проверки гаража.")
+            } finally {
                 tenetAccountBusy = false
             }
         }
@@ -523,6 +554,7 @@ private fun NovaDriveApp() {
             isBusy = tenetAccountBusy,
             statusMessage = tenetAccountMessage,
             onConnect = ::connectTenetAccount,
+            onRetryGarage = ::retryTenetGarageCheck,
             onLogout = ::disconnectTenetAccount,
             onDismiss = { if (!tenetAccountBusy) tenetSetupVisible = false }
         )
@@ -1747,7 +1779,7 @@ private fun ProfileScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.8.0 · вход TENET Gateway и подготовка IOV")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.8.1 · TENET garage retry и IOV readiness")
                 }
             }
         }
