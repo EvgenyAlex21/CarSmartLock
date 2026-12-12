@@ -17,7 +17,7 @@ interface StarLineOpenApiClient {
     suspend fun restoreSession(): Boolean
     suspend fun isSessionReady(): Boolean
     suspend fun loadDevices(): List<StarLineDevice>
-    suspend fun loadState(deviceId: String): StarLineState
+    suspend fun loadState(deviceId: String, forceFresh: Boolean = false): StarLineState
     /** Read-only list of controls advertised for this device model. */
     suspend fun loadControls(deviceId: String): List<StarLineControl> = emptyList()
     suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult
@@ -204,9 +204,16 @@ enum class StarLineCommand {
 }
 
 data class StarLineCommandResult(
+    /** True means the API explicitly accepted the request, not that the car changed state. */
     val accepted: Boolean,
+    /** True only after a fresh state read reflects the requested state. */
+    val confirmed: Boolean = false,
     val commandId: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    val observedState: StarLineState? = null,
+    val wasAlreadyInTargetState: Boolean = false,
+    /** A transport failure after POST may mean the server received the command but its reply was lost. */
+    val requestMayHaveReachedServer: Boolean = false
 )
 
 /** Optional connector; TENET keeps working when StarLine is not configured. */
@@ -294,7 +301,12 @@ class StarLineConnector(
         }
         return try {
             val result = api.sendCommand(id, mapped)
-            if (result.accepted) CommandExecution.Accepted(source, result.commandId, result.message ?: "StarLine принял команду")
+            if (result.accepted) CommandExecution.Accepted(
+                source = source,
+                commandId = result.commandId,
+                message = result.message ?: "StarLine принял команду",
+                confirmed = result.confirmed
+            )
             else CommandExecution.Rejected(result.message ?: "StarLine отклонил команду", source)
         } catch (error: Exception) {
             CommandExecution.Rejected(error.message?.take(240) ?: "Ошибка отправки команды StarLine", source)

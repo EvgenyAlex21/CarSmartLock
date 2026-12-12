@@ -1,7 +1,9 @@
 package com.novadrive.data.source.starline
 
 import com.novadrive.security.AndroidSecretVault
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,7 +22,8 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * Personal, read-only StarLine Open API client.
+ * Personal StarLine Open API client. Read operations are quota-throttled;
+ * the only write operations currently enabled are explicitly confirmed ARM/DISARM.
  *
  * Authentication follows the public sample published in StarLine's own
  * `starline/openapi` GitLab project (app code -> app token -> SLID user token
@@ -28,9 +31,11 @@ import java.util.concurrent.TimeUnit
  * persisted. App credentials and returned tokens are encrypted by Android
  * Keystore through [AndroidSecretVault].
  *
- * Command execution intentionally remains disabled until its exact request
- * schema and confirmation semantics are verified for the developer account
- * and the installed A97 firmware.
+ * ARM/DISARM use the v1 set_param endpoint and arm attribute documented by
+ * public Open API examples and mapped by StarLine's own controls-library
+ * resources. Every request is preflighted against fresh A97 state and its
+ * advertised functions, then verified with fresh reads. No automatic POST
+ * retries are performed because a lost response may follow a successful send.
  */
 class StarLineHttpApiClient(
     private val vault: AndroidSecretVault,
@@ -43,6 +48,8 @@ class StarLineHttpApiClient(
 ) : StarLineOpenApiClient {
 
     private val stateRequestMutex = Mutex()
+    private val commandRequestMutex = Mutex()
+    @Volatile private var lastCommandAttemptAtEpochMillis: Long = 0L
     @Volatile private var cachedStateDeviceId: String? = null
     @Volatile private var cachedState: StarLineState? = null
     @Volatile private var cachedStateFetchedAtEpochSeconds: Long = 0L
@@ -162,12 +169,12 @@ class StarLineHttpApiClient(
         }.sortedBy { it.key }
     }
 
-    override suspend fun loadState(deviceId: String): StarLineState = withContext(Dispatchers.IO) {
+    override suspend fun loadState(deviceId: String, forceFresh: Boolean): StarLineState = withContext(Dispatchers.IO) {
         require(deviceId.isNotBlank()) { "Не выбран StarLine." }
         stateRequestMutex.withLock {
             val now = Instant.now().epochSecond
             val cached = cachedState
-            if (cached != null && cachedStateDeviceId == deviceId &&
+            if (!forceFresh && cached != null && cachedStateDeviceId == deviceId &&
                 now - cachedStateFetchedAtEpochSeconds < MIN_STATE_REFRESH_INTERVAL_SECONDS
             ) {
                 return@withLock cached.copy(isCachedResponse = true)
@@ -185,21 +192,225 @@ class StarLineHttpApiClient(
         }
     }
 
-    override suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult {
-        // No command is sent in this build. The next phase will enable only
-        // commands whose exact API schema and A97 support have been verified.
-        return StarLineCommandResult(
-            accepted = false,
-            message = "Команды StarLine пока заблокированы: сначала завершаем проверку схемы Open API и устройства A97."
-        )
+    override suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult =
+        withContext(Dispatchers.IO) {
+            require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+            commandRequestMutex.withLock {
+                val nowMillis = System.currentTimeMillis()
+                if (nowMillis - lastCommandAttemptAtEpochMillis < COMMAND_DEBOUNCE_MS) {
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "Команда недавно отправлялась. Подожди подтверждения и обнови состояние перед повторной попыткой."
+                    )
+                }
+                val targetArmed = when (command) {
+                    StarLineCommand.ARM -> true
+                    StarLineCommand.DISARM -> false
+                    else -> return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "В этой версии разрешены только постановка и снятие с охраны."
+                    )
+                }
+                ensureSession()
+
+                // A fresh read prevents issuing a duplicate command from an old cached state.
+                val before = loadState(deviceId, forceFresh = true)
+                if (before.isArmed == null) {
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "StarLine не передал достоверный флаг охраны. Команда не отправлена.",
+                        observedState = before
+                    )
+                }
+
+                // Keep an unresolved command lock in encrypted storage so an app restart
+                // cannot make a second tap resend a command whose acknowledgement was lost.
+                val pendingTarget = vault.get(pendingArmTargetKey(deviceId))?.toBooleanStrictOrNull()
+                val pendingAt = vault.get(pendingArmAtKey(deviceId))?.toLongOrNull() ?: 0L
+                when (StarLinePendingCommandGuard.evaluate(
+                    currentArmed = before.isArmed,
+                    pendingTarget = pendingTarget,
+                    pendingAtMillis = pendingAt,
+                    nowMillis = nowMillis,
+                    timeoutMillis = COMMAND_PENDING_TIMEOUT_MS
+                )) {
+                    PendingArmDecision.NONE -> Unit
+                    PendingArmDecision.RESOLVED -> clearPendingArmCommand(deviceId)
+                    PendingArmDecision.BLOCK_RETRY -> return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "Предыдущий запрос охраны ещё не разрешён. NovaDrive не отправит повторную команду, пока не увидит результат или не истечёт защитный интервал. Обнови состояние A97 позже.",
+                        observedState = before,
+                        requestMayHaveReachedServer = true
+                    )
+                    PendingArmDecision.EXPIRED -> {
+                        // A fresh snapshot still shows the old state after the lock window.
+                        // A new send still requires a separate user confirmation in the UI.
+                        clearPendingArmCommand(deviceId)
+                    }
+                }
+
+                if (before.isArmed == targetArmed) {
+                    return@withLock StarLineCommandResult(
+                        accepted = true,
+                        confirmed = true,
+                        message = if (targetArmed) "Охрана уже включена." else "Охрана уже выключена.",
+                        observedState = before,
+                        wasAlreadyInTargetState = true
+                    )
+                }
+
+                if (targetArmed && (before.isMoving != false || before.anyDoorOpen != false || before.hoodOpen != false || before.trunkOpen != false)) {
+                    val reasons = buildList {
+                        if (before.isMoving == true) add("автомобиль движется")
+                        else if (before.isMoving == null) add("нет подтверждения, что автомобиль стоит")
+                        if (before.anyDoorOpen == true) add("открыта дверь")
+                        else if (before.anyDoorOpen == null) add("неизвестно состояние дверей")
+                        if (before.hoodOpen == true) add("открыт капот")
+                        else if (before.hoodOpen == null) add("неизвестно состояние капота")
+                        if (before.trunkOpen == true) add("открыт багажник")
+                        else if (before.trunkOpen == null) add("неизвестно состояние багажника")
+                    }
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "Постановка на охрану заблокирована проверкой безопасности: ${reasons.joinToString()}. Команда не отправлена.",
+                        observedState = before
+                    )
+                }
+
+                val advertised = before.supportedFunctions.toSet()
+                val requiredAlias = if (targetArmed) "arm_start" else "arm_stop"
+                if (requiredAlias !in advertised && "arm" !in advertised) {
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "A97 не объявил функцию $requiredAlias в ответе устройства. Команда не отправлена.",
+                        observedState = before
+                    )
+                }
+
+                // StarLine's controls library maps arm_start/arm_stop to the
+                // underlying `arm` attribute with target values 1/0. The v1
+                // set_param payload below follows public Open API examples.
+                val payload = JSONObject()
+                    .put("type", "arm")
+                    .put("arm", if (targetArmed) 1 else 0)
+
+                lastCommandAttemptAtEpochMillis = System.currentTimeMillis()
+                vault.put(pendingArmTargetKey(deviceId), targetArmed.toString())
+                vault.put(pendingArmAtKey(deviceId), lastCommandAttemptAtEpochMillis.toString())
+                val response = try {
+                    authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/set_param", payload)
+                } catch (cancelled: CancellationException) {
+                    // Do not swallow structured concurrency cancellation. Keep the pending
+                    // marker because the HTTP request may already have left the device.
+                    throw cancelled
+                } catch (error: Exception) {
+                    cachedState = null
+                    cachedStateDeviceId = null
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "Не удалось надёжно прочитать ответ отправки. Запрос мог дойти до StarLine; не повторяй его сразу. Сначала обнови состояние A97. (${error.message ?: "неизвестная ошибка"})",
+                        observedState = before,
+                        requestMayHaveReachedServer = true
+                    )
+                }
+                try {
+                    ensureCommandAccepted(response)
+                } catch (rejected: StarLineApiException) {
+                    // A non-standard/negative acknowledgement does not prove that the
+                    // server did not queue the request. Keep the persisted lock and require
+                    // a fresh state read before any later retry.
+                    cachedState = null
+                    cachedStateDeviceId = null
+                    return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "StarLine не подтвердил приём команды: ${rejected.message ?: "неизвестный ответ"}. Запрос не будет отправлен повторно автоматически; обнови состояние A97 перед следующей попыткой.",
+                        observedState = before,
+                        requestMayHaveReachedServer = true
+                    )
+                }
+                val commandId = firstString(response, "command_id", "commandId", "id")
+                cachedState = null
+                cachedStateDeviceId = null
+                cachedStateFetchedAtEpochSeconds = 0L
+
+                // A successful HTTP/API response is only an acknowledgement.
+                // Confirm by observing the requested value in a fresh device snapshot.
+                var lastObserved: StarLineState? = null
+                repeat(COMMAND_CONFIRMATION_ATTEMPTS) {
+                    delay(COMMAND_CONFIRMATION_DELAY_MS)
+                    val latest = try {
+                        loadState(deviceId, forceFresh = true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (latest != null) {
+                        lastObserved = latest
+                        if (latest.isArmed == targetArmed) {
+                            clearPendingArmCommand(deviceId)
+                            return@withLock StarLineCommandResult(
+                                accepted = true,
+                                confirmed = true,
+                                commandId = commandId,
+                                message = if (targetArmed) "Охрана включена и подтверждена состоянием A97." else "Охрана выключена и подтверждена состоянием A97.",
+                                observedState = latest
+                            )
+                        }
+                    }
+                }
+                StarLineCommandResult(
+                    accepted = true,
+                    confirmed = false,
+                    commandId = commandId,
+                    message = "StarLine принял запрос, но изменение охраны пока не подтверждено свежими данными. Не отправляй команду повторно; обнови состояние позже.",
+                    observedState = lastObserved ?: before
+                )
+            }
+        }
+
+    private suspend fun authenticatedPostJson(path: String, json: JSONObject): JSONObject {
+        val token = vault.get(KEY_SLNET_TOKEN)
+            ?: throw StarLineApiException("Нет активной сессии StarLine.")
+        val body = json.toString().toRequestBody(JSON_MEDIA_TYPE)
+        val request = Request.Builder()
+            .url("https://$API_HOST$path")
+            .header("Cookie", "slnet=$token")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        return executeJson(request)
+    }
+
+    private fun ensureCommandAccepted(json: JSONObject) {
+        // Public Open API usage example treats code=200 as the command ACK.
+        // Do not infer rejection from a non-empty codestring when the numeric ACK is valid;
+        // final success is determined only by the follow-up state.arm read.
+        val code = json.optString("code").takeIf { it.isNotBlank() && it != "null" }
+        if (code != "200") {
+            val detail = firstString(json, "codestring", "message", "error", "reason")
+            throw StarLineApiException(
+                detail?.let { "StarLine не подтвердил приём команды (code=${code ?: "нет кода"}): $it" }
+                    ?: "StarLine не подтвердил приём команды (code=${code ?: "нет кода"})."
+            )
+        }
     }
 
     suspend fun forgetCredentials() = withContext(Dispatchers.IO) {
+        vault.get(KEY_DEVICE_ID)?.let(::clearPendingArmCommand)
         listOf(
             KEY_APP_ID, KEY_APP_SECRET, KEY_LOGIN, KEY_SLID_TOKEN, KEY_SLNET_TOKEN,
             KEY_USER_ID, KEY_SESSION_EXPIRY, KEY_DEVICE_ID
         ).forEach(vault::remove)
     }
+
+    private fun clearPendingArmCommand(deviceId: String) {
+        vault.remove(pendingArmTargetKey(deviceId))
+        vault.remove(pendingArmAtKey(deviceId))
+    }
+
+    private fun pendingArmTargetKey(deviceId: String): String = "$KEY_PENDING_ARM_TARGET_PREFIX${digest("SHA-256", deviceId).take(16)}"
+    private fun pendingArmAtKey(deviceId: String): String = "$KEY_PENDING_ARM_AT_PREFIX${digest("SHA-256", deviceId).take(16)}"
 
     fun savedDeviceId(): String? = vault.get(KEY_DEVICE_ID)
     fun savedAppId(): String? = vault.get(KEY_APP_ID)
@@ -496,6 +707,14 @@ class StarLineHttpApiClient(
         // Home Assistant's official integration advises >=90 s and uses 180 s by default.
         // Keep 3-minute polling to leave room under StarLine's 1000-request/day quota.
         private const val MIN_STATE_REFRESH_INTERVAL_SECONDS = 180L
+        private const val COMMAND_CONFIRMATION_ATTEMPTS = 5
+        private const val COMMAND_CONFIRMATION_DELAY_MS = 2_500L
+        private const val COMMAND_DEBOUNCE_MS = 15_000L
+        // Persist an unresolved target for two minutes. The next send is blocked
+        // across app restarts until a fresh snapshot resolves it or the interval expires.
+        private const val COMMAND_PENDING_TIMEOUT_MS = 120_000L
+        private const val KEY_PENDING_ARM_TARGET_PREFIX = "starline.pending_arm_target."
+        private const val KEY_PENDING_ARM_AT_PREFIX = "starline.pending_arm_at."
         private const val SESSION_RENEWAL_MARGIN_SECONDS = 120L
         private const val JSON_MEDIA_TYPE_TEXT = "application/json; charset=utf-8"
         private val JSON_MEDIA_TYPE = JSON_MEDIA_TYPE_TEXT.toMediaType()

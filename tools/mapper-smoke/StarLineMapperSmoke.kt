@@ -76,6 +76,19 @@ fun main() {
     check(mapped.batteryVoltage == 12.4)
     check(mapped.latitude == 40.7484 && mapped.longitude == -73.9857)
     check(mapped.anyDoorOpen == true && mapped.driverDoorOpen == true)
+
+    // Individual door flags must override an inconsistent aggregate `door=false`.
+    val inconsistentDoorState = StarLinePayloadMapper.map(JSONObject(mapOf("data" to JSONObject(mapOf(
+        "state" to JSONObject(mapOf(
+            "door" to false, "driver_door" to true, "front_pass_door" to false,
+            "rear_left_door" to false, "rear_right_door" to false
+        ))
+    )))))
+    check(inconsistentDoorState.anyDoorOpen == true)
+    val incompleteDoorState = StarLinePayloadMapper.map(JSONObject(mapOf("data" to JSONObject(mapOf(
+        "state" to JSONObject(mapOf("driver_door" to false))
+    )))))
+    check(incompleteDoorState.anyDoorOpen == null)
     check(mapped.hbrakeFlag == true && mapped.pbrakeFlag == false)
     check(mapped.alarmFlags?.additionalLow == true && mapped.alarmFlags.shockLow == true)
     check(mapped.fuelPercent == 61.0 && mapped.rangeKm == 318.0)

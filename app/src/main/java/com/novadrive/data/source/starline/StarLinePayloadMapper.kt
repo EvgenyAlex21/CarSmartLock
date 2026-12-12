@@ -24,6 +24,17 @@ internal object StarLinePayloadMapper {
         val commonTs = firstLong(common, "ts")
         val stateTs = firstLong(state, "ts")
         val positionTs = firstLong(position, "ts")
+        val driverDoorOpen = firstBoolean(state, "driver_door")
+        val frontPassengerDoorOpen = firstBoolean(state, "front_pass_door")
+        val rearLeftDoorOpen = firstBoolean(state, "rear_left_door")
+        val rearRightDoorOpen = firstBoolean(state, "rear_right_door")
+        val aggregateDoorOpen = firstBoolean(state, "door")
+        val individualDoorFlags = listOf(driverDoorOpen, frontPassengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen)
+        val anyDoorOpen = when {
+            aggregateDoorOpen == true || individualDoorFlags.any { it == true } -> true
+            aggregateDoorOpen == false || individualDoorFlags.all { it == false } -> false
+            else -> null
+        }
         val obdTs = firstLong(obd, "ts")
         val fuelTs = firstLong(obd, "fuel_ts")
         val fuelReserveTs = firstLong(obd, "fuel_reserve_ts")
@@ -83,11 +94,11 @@ internal object StarLinePayloadMapper {
                 )
             },
 
-            anyDoorOpen = firstBoolean(state, "door"),
-            driverDoorOpen = firstBoolean(state, "driver_door"),
-            frontPassengerDoorOpen = firstBoolean(state, "front_pass_door"),
-            rearLeftDoorOpen = firstBoolean(state, "rear_left_door"),
-            rearRightDoorOpen = firstBoolean(state, "rear_right_door"),
+            anyDoorOpen = anyDoorOpen,
+            driverDoorOpen = driverDoorOpen,
+            frontPassengerDoorOpen = frontPassengerDoorOpen,
+            rearLeftDoorOpen = rearLeftDoorOpen,
+            rearRightDoorOpen = rearRightDoorOpen,
             hoodOpen = firstBoolean(state, "hood"),
             trunkOpen = firstBoolean(state, "trunk"),
             hbrakeFlag = firstBoolean(state, "hbrake"),

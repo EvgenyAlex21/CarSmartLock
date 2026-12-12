@@ -104,7 +104,9 @@ sealed interface CommandExecution {
     data class Accepted(
         val source: VehicleSource,
         val commandId: String? = null,
-        val message: String = "Команда принята системой"
+        val message: String = "Команда принята системой",
+        /** True only when a fresh post-command state confirms the target value. */
+        val confirmed: Boolean = false
     ) : CommandExecution
 
     data class Rejected(
