@@ -35,6 +35,15 @@ import java.io.File
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan
+import kotlin.math.ln
+import kotlin.math.log2
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sinh
 
 /**
  * Native OSM map. OSMdroid owns tile loading, caching, retry and gestures; this
@@ -42,6 +51,50 @@ import org.osmdroid.views.overlay.Polyline
  * Requests stay limited to the visible viewport and use an identifying User-Agent.
  */
 data class OsmMapPoint(val latitude: Double, val longitude: Double)
+
+
+/**
+ * Fits a route without MapView.zoomToBoundingBox (which can block the main
+ * thread while waiting for layout). All projection math is O(1) once extrema
+ * are known and map camera mutations are cheap.
+ */
+private fun fitMapToRoute(map: MapView, points: List<GeoPoint>, paddingPx: Int) {
+    if (points.isEmpty()) return
+    if (points.size == 1) {
+        map.controller.setZoom(15.5)
+        map.controller.setCenter(points.first())
+        map.invalidate()
+        return
+    }
+
+    val north = points.maxOf { it.latitude }.coerceIn(-85.05112878, 85.05112878)
+    val south = points.minOf { it.latitude }.coerceIn(-85.05112878, 85.05112878)
+    val east = points.maxOf { it.longitude }
+    val west = points.minOf { it.longitude }
+    val lonSpan = max((east - west) / 360.0, 1e-9)
+
+    fun mercatorY(latitude: Double): Double {
+        val radians = Math.toRadians(latitude.coerceIn(-85.05112878, 85.05112878))
+        val sine = sin(radians)
+        return 0.5 - ln((1.0 + sine) / (1.0 - sine)) / (4.0 * PI)
+    }
+
+    val northY = mercatorY(north)
+    val southY = mercatorY(south)
+    val ySpan = max(abs(southY - northY), 1e-9)
+    val viewportWidth = (map.width - paddingPx * 2).coerceAtLeast(1).toDouble()
+    val viewportHeight = (map.height - paddingPx * 2).coerceAtLeast(1).toDouble()
+    val zoomX = log2(viewportWidth / (256.0 * lonSpan))
+    val zoomY = log2(viewportHeight / (256.0 * ySpan))
+    val zoom = (min(zoomX, zoomY) - 0.35).coerceIn(3.0, 19.0)
+
+    val centerY = (northY + southY) / 2.0
+    val centerLatitude = Math.toDegrees(atan(sinh(PI * (1.0 - 2.0 * centerY))))
+    val centerLongitude = (west + east) / 2.0
+    map.controller.setZoom(zoom)
+    map.controller.setCenter(GeoPoint(centerLatitude, centerLongitude))
+    map.invalidate()
+}
 
 @Composable
 fun OsmTileMapView(
@@ -161,13 +214,14 @@ fun OsmTileMapView(
                             map.overlays.add(route)
                             addMarker(geoPoints.first(), "Начало маршрута")
                             if (geoPoints.size > 2) addMarker(geoPoints.last(), "Конец маршрута")
-                            val north = geoPoints.maxOf { it.latitude }
-                            val south = geoPoints.minOf { it.latitude }
-                            val east = geoPoints.maxOf { it.longitude }
-                            val west = geoPoints.minOf { it.longitude }
-                            val bounds = org.osmdroid.util.BoundingBox(north, east, south, west)
-                            runCatching { map.zoomToBoundingBox(bounds, true, 56) }
-                                .onFailure { map.controller.setCenter(selection) }
+                            // MapView.zoomToBoundingBox performs a synchronous layout/zoom
+                            // calculation on the UI thread. On large tracks this blocked input
+                            // dispatch and produced the ANR seen in Logcat at this exact line.
+                            // Fit bounds with constant-time math after the view has dimensions.
+                            map.tag = routeSignature
+                            map.post {
+                                if (map.isAttachedToWindow && map.tag == routeSignature) fitMapToRoute(map, geoPoints, 56)
+                            }
                         } else {
                             map.controller.setZoom(15.5)
                             map.controller.setCenter(selection)

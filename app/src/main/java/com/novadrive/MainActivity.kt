@@ -360,23 +360,8 @@ private fun NovaDriveApp() {
             starLineComfortOptions = emptyList()
             starLineComfortDeviceId = null
         }
-        starLineControlsLoading = true
-        starLineControlsError = null
-        try {
-            starLineControls = starLineApi.loadControls(deviceId)
-            starLineControlsDeviceId = deviceId
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            starLineControlsError = failure.message ?: "Не удалось получить каталог команд StarLine."
-            if (starLineControlsDeviceId != deviceId) starLineControls = emptyList()
-        } finally {
-            starLineControlsLoading = false
-        }
-
-        // Smart Comfort is a separate API catalogue from the action aliases.
-        // Load it alongside those aliases so steering wheel,
-        // seat and glass heaters are not incorrectly reported as unavailable.
+        // Load the climate catalogue first: the home-card heater marker depends
+        // on this configuration and should not wait behind the command catalogue.
         starLineComfortLoading = true
         starLineComfortError = null
         try {
@@ -393,6 +378,20 @@ private fun NovaDriveApp() {
             }
         } finally {
             starLineComfortLoading = false
+        }
+
+        starLineControlsLoading = true
+        starLineControlsError = null
+        try {
+            starLineControls = starLineApi.loadControls(deviceId)
+            starLineControlsDeviceId = deviceId
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            starLineControlsError = failure.message ?: "Не удалось получить каталог команд StarLine."
+            if (starLineControlsDeviceId != deviceId) starLineControls = emptyList()
+        } finally {
+            starLineControlsLoading = false
         }
     }
 
@@ -1380,6 +1379,7 @@ private fun NovaDriveApp() {
                     refreshing = starLineRefreshing,
                     starLineConnected = starLineDevice != null,
                     starLineState = starLineState,
+                    smartComfortOptions = starLineComfortDetails.takeIf { starLineComfortDeviceId == starLineDevice?.id }.orEmpty(),
                     engineRunningConfirmed = engineStartUiConfirmed,
                     engineRuntimeEndsAtEpochSeconds = engineRuntimeEndsAtEpochSeconds,
                     lastRefreshAtEpochSeconds = starLineLastRefreshAtEpochSeconds,
@@ -1822,6 +1822,7 @@ private fun HomeScreen(
     refreshing: Boolean,
     starLineConnected: Boolean,
     starLineState: StarLineState?,
+    smartComfortOptions: List<StarLineSmartComfortOption>,
     engineRunningConfirmed: Boolean,
     engineRuntimeEndsAtEpochSeconds: Long?,
     lastRefreshAtEpochSeconds: Long?,
@@ -1831,6 +1832,21 @@ private fun HomeScreen(
     starLineError: String?
 ) {
     val context = LocalContext.current
+    val smartComfortHeatingConfigured = remember(smartComfortOptions) {
+        smartComfortOptions.any { option ->
+            option.enabled && option.id in setOf(
+                "eng_seat_heater",
+                "eng_steering_wheel_heater",
+                "eng_window_mirror_heater"
+            )
+        }
+    }
+    // StarLine separates selected heating options from the automatic climate
+    // scenario switch. Do not infer an active heater from the seat/wheel options
+    // alone when the server explicitly reports that Smart Comfort is inactive.
+    val smartComfortAutoScenarioConfigured = remember(smartComfortOptions) {
+        smartComfortOptions.any { it.id == "eng_climate_cfg_auto" && it.enabled }
+    }
     val updatedAtLabel = lastRefreshAtEpochSeconds?.let(::formatUiTimestamp)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1841,8 +1857,16 @@ private fun HomeScreen(
         val apiTimerBase = starLineState?.stateUpdatedAtEpochSeconds ?: lastRefreshAtEpochSeconds
         val apiRuntimeDeadline = if (apiRemainingSeconds != null && apiTimerBase != null) apiTimerBase + apiRemainingSeconds else null
         val displayedRuntimeDeadline = engineRuntimeEndsAtEpochSeconds ?: apiRuntimeDeadline
+        val remoteStartSessionActive = starLineState?.remoteStartActive == true ||
+            (starLineState?.remoteStartTimerRaw?.let { it > 0 } == true) ||
+            (engineRunningConfirmed && engineRuntimeEndsAtEpochSeconds != null)
+        val smartComfortStateKnown = starLineState?.smartComfortActive != null
+        val smartComfortInferredFromConfiguration = !smartComfortStateKnown &&
+            remoteStartSessionActive && smartComfortAutoScenarioConfigured && smartComfortHeatingConfigured
         val heaterActive = starLineState?.webastoActive == true ||
-            (starLineState?.webastoTimerRaw?.let { it > 0 } == true) || starLineState?.smartComfortActive == true
+            (starLineState?.webastoTimerRaw?.let { it > 0 } == true) ||
+            starLineState?.smartComfortActive == true ||
+            smartComfortInferredFromConfiguration
         item {
             VehicleHeroCard(
                 onConnections = onConnections,
@@ -2315,6 +2339,39 @@ private fun StarLineControlScreen(
                             )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        if (startAvailable || stopAvailable) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (startAvailable) {
+                                    Button(
+                                        onClick = {
+                                            if (has("ign_start_nn")) showTimedStartDialog = true
+                                            else onCommand(StarLineCommand.START_ENGINE)
+                                        },
+                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
+                                            !engineRunningForUi && startBlockReason == null,
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                        contentPadding = PaddingValues(vertical = 12.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Запустить", fontSize = 11.sp)
+                                    }
+                                }
+                                if (stopAvailable) {
+                                    OutlinedButton(
+                                        onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
+                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
+                                            (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
+                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
+                                        contentPadding = PaddingValues(vertical = 12.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Остановить", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onCommand(StarLineCommand.ARM) },
@@ -2356,39 +2413,6 @@ private fun StarLineControlScreen(
                                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(vertical = 10.dp)
                                     ) { Text("Снять тихо", fontSize = 10.sp) }
-                                }
-                            }
-                        }
-                        if (startAvailable || stopAvailable) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (startAvailable) {
-                                    Button(
-                                        onClick = {
-                                            if (has("ign_start_nn")) showTimedStartDialog = true
-                                            else onCommand(StarLineCommand.START_ENGINE)
-                                        },
-                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
-                                            !engineRunningForUi && startBlockReason == null,
-                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
-                                        contentPadding = PaddingValues(vertical = 12.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Запустить", fontSize = 11.sp)
-                                    }
-                                }
-                                if (stopAvailable) {
-                                    OutlinedButton(
-                                        onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
-                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
-                                            (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
-                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
-                                        contentPadding = PaddingValues(vertical = 12.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Остановить", fontSize = 11.sp)
-                                    }
                                 }
                             }
                         }
