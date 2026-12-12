@@ -183,7 +183,6 @@ fun StarLineTrackReplayScreen(
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(track?.fetchedAtEpochSeconds, track?.points?.size) { selectedPointIndex = 0 }
     val points = track?.points.orEmpty()
-    val stopPoints = points.filter { it.nodeType == "STOP" }
     val safeIndex = selectedPointIndex.coerceIn(0, (points.size - 1).coerceAtLeast(0))
     val selected = points.getOrNull(safeIndex)
 
@@ -228,6 +227,7 @@ fun StarLineTrackReplayScreen(
             item {
                 val speedSamples = points.mapNotNull { it.speedValue }
                 val maxSpeed = speedSamples.maxOrNull()
+                val stopPoints = points.filter { it.nodeType == "STOP" }
                 AdvancedDataCard("ОТЧЁТ ПО ТРЕКУ", listOf(
                     "GPS-точек" to track.points.size.toString(),
                     "Остановок StarLine" to stopPoints.size.toString(),
