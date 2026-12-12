@@ -16,8 +16,21 @@ class StarLineEngineCommandTest {
             StarLineWireCommand("ign_stop", "ign_stop", 1),
             StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign_stop"))
         )
-        assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("startEngine")))
+        // Generic ign toggles ignition; it is not the remote-start command.
+        assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign")))
         assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign")))
+        // If both ignition and the dedicated remote-start alias are advertised,
+        // the dedicated alias is the only one used for remote engine operations.
+        assertEquals(
+            StarLineWireCommand("ign_start", "ign_start", 1),
+            StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign", "ign_start"))
+        )
+        assertEquals(
+            StarLineWireCommand("ign_stop", "ign_stop", 1),
+            StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign", "ign_stop"))
+        )
+        assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("startEngine")))
+        assertNull(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("startEngine")))
     }
 
     @Test
@@ -37,6 +50,10 @@ class StarLineEngineCommandTest {
             StarLineCommandSafety.startBlockReason(ready.copy(isMoving = null))
         )
         assertTrue(StarLineCommandSafety.startBlockReason(ready.copy(hoodOpen = true))!!.contains("капота"))
+        // The separate remote-start flag can be omitted by a firmware family;
+        // a confirmed stopped engine is sufficient unless the flag is explicitly active.
+        assertNull(StarLineCommandSafety.startBlockReason(ready.copy(remoteStartActive = null)))
+        assertTrue(StarLineCommandSafety.startBlockReason(ready.copy(remoteStartActive = true))!!.contains("уже активен"))
     }
 
     @Test

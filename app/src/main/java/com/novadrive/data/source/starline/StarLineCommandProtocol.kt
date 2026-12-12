@@ -31,10 +31,10 @@ object StarLineCommandProtocol {
     }
 
     /**
-     * Engine payloads are based on a published StarLine Open API client example:
-     * ign_start -> {"type":"ign_start","ign_start":1}
-     * ign_stop  -> {"type":"ign_stop","ign_stop":1}
-     * The per-device controls list remains the mandatory authorization allow-list.
+     * Remote engine start/stop use dedicated aliases. The generic `ign` alias
+     * is the ignition toggle in StarLine client implementations and must not be
+     * substituted for remote start: it can energize/de-energize ignition rather
+     * than request the vehicle's configured remote-start procedure.
      */
     fun resolveEngineCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? =
         when (command) {
@@ -83,6 +83,8 @@ object StarLineCommandProtocol {
     }
 
     fun requiredAlias(command: StarLineCommand): String? = when (command) {
+        StarLineCommand.START_ENGINE -> "ign_start"
+        StarLineCommand.STOP_ENGINE -> "ign_stop"
         StarLineCommand.ARM_QUIET -> "arm_start_quiet или arm_quiet"
         StarLineCommand.DISARM_QUIET -> "arm_stop_quiet или arm_quiet"
         StarLineCommand.HORN_AND_LIGHTS -> "poke"

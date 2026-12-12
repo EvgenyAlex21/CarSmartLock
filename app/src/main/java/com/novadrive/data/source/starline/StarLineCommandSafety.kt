@@ -9,7 +9,7 @@ object StarLineCommandSafety {
         state.hoodOpen != false -> "Запуск заблокирован: проверь состояние капота."
         state.trunkOpen != false -> "Запуск заблокирован: проверь состояние багажника."
         state.engineRunning != false -> "Запуск заблокирован: двигатель уже работает или его состояние неизвестно."
-        state.remoteStartActive != false -> "Запуск заблокирован: состояние дистанционного запуска неизвестно или уже активно."
+        state.remoteStartActive == true -> "Запуск заблокирован: дистанционный запуск уже активен."
         else -> null
     }
 

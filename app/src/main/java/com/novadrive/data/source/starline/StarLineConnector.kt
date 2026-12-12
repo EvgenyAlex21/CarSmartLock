@@ -20,6 +20,12 @@ interface StarLineOpenApiClient {
     suspend fun loadState(deviceId: String, forceFresh: Boolean = false): StarLineState
     /** Read-only list of controls advertised for this device model. */
     suspend fun loadControls(deviceId: String): List<StarLineControl> = emptyList()
+    /** Manufacturer event archive; requested only when the user opens a time period. */
+    suspend fun loadEvents(deviceId: String, periodStartEpochSeconds: Long, periodEndEpochSeconds: Long): List<StarLineRemoteEvent> = emptyList()
+    /** Read-only device profile/settings data; never includes credentials or session tokens. */
+    suspend fun loadDeviceSettings(deviceId: String): StarLineDeviceSettings? = null
+    /** Read-only comfort options advertised by this device. */
+    suspend fun loadComfortOptions(deviceId: String): List<String> = emptyList()
     suspend fun sendCommand(deviceId: String, command: StarLineCommand): StarLineCommandResult
 }
 
@@ -40,6 +46,21 @@ data class StarLineDevice(
 )
 
 data class StarLineControl(val key: String, val title: String)
+
+data class StarLineRemoteEvent(
+    val occurredAtEpochSeconds: Long,
+    val groupId: Int?,
+    val type: Int?,
+    val description: String?
+)
+
+data class StarLineDeviceSettings(
+    val deviceName: String? = null,
+    val simPhoneNumber: String? = null,
+    val firmwareVersion: String? = null,
+    val availableSections: List<String> = emptyList(),
+    val fetchedAtEpochSeconds: Long
+)
 
 data class StarLineAlarmFlags(
     val additionalHigh: Boolean? = null,

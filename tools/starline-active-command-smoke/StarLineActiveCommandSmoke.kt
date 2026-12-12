@@ -30,6 +30,13 @@ fun main() {
     check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_ENABLE, setOf("hfree"))?.value == 1)
     check(StarLineCommandProtocol.resolveActionCommand(StarLineCommand.HANDS_FREE_DISABLE, setOf("hfree"))?.value == 0)
 
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign")) == null)
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign")) == null)
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.START_ENGINE, setOf("ign", "ign_start")) == StarLineWireCommand("ign_start", "ign_start", 1))
+    check(StarLineCommandProtocol.resolveEngineCommand(StarLineCommand.STOP_ENGINE, setOf("ign", "ign_stop")) == StarLineWireCommand("ign_stop", "ign_stop", 1))
+    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.START_ENGINE) == "ign_start")
+    check(StarLineCommandProtocol.requiredAlias(StarLineCommand.STOP_ENGINE) == "ign_stop")
+
     val safe = StarLineState(
         isOnline = true,
         isMoving = false,
@@ -44,6 +51,8 @@ fun main() {
     check(StarLineCommandSafety.startBlockReason(safe.copy(isOnline = null)) == null)
     check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = null)) != null)
     check(StarLineCommandSafety.startBlockReason(safe.copy(hoodOpen = true)) != null)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(remoteStartActive = null)) == null)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(remoteStartActive = true)) != null)
     check(StarLineCommandSafety.armQuietBlockReason(safe) == null)
     check(StarLineCommandSafety.armQuietBlockReason(safe.copy(isMoving = null)) != null)
     check(StarLineCommandSafety.disarmQuietBlockReason(safe.copy(isArmed = true)) == null)

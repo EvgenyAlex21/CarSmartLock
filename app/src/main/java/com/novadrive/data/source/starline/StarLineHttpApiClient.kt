@@ -60,6 +60,7 @@ class StarLineHttpApiClient(
     @Volatile private var cachedStateDeviceId: String? = null
     @Volatile private var cachedState: StarLineState? = null
     @Volatile private var cachedStateFetchedAtEpochSeconds: Long = 0L
+    @Volatile private var cachedEventDescriptions: Map<Pair<Int, Int>, String>? = null
 
     override suspend fun authenticate(
         appId: String,
@@ -197,6 +198,148 @@ class StarLineHttpApiClient(
                 title = libraryTitles[key] ?: knownControlTitle(key) ?: key
             )
         }.distinctBy { it.key }.sortedBy { it.title.lowercase() }
+    }
+
+    override suspend fun loadEvents(
+        deviceId: String,
+        periodStartEpochSeconds: Long,
+        periodEndEpochSeconds: Long
+    ): List<StarLineRemoteEvent> = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        require(periodStartEpochSeconds > 0L && periodEndEpochSeconds > periodStartEpochSeconds) {
+            "Период истории StarLine задан неверно."
+        }
+        ensureSession()
+        val response = authenticatedPostJson(
+            "/json/v2/device/${pathSegment(deviceId)}/events",
+            JSONObject()
+                .put("period_start", periodStartEpochSeconds)
+                .put("period_end", periodEndEpochSeconds)
+        )
+        ensureApiSuccess(response)
+        val eventArray = response.optJSONArray("events")
+            ?: response.optJSONObject("data")?.optJSONArray("events")
+            ?: response.optJSONObject("result")?.optJSONArray("events")
+            ?: JSONArray()
+        if (eventArray.length() == 0) return@withContext emptyList()
+
+        val descriptions = runCatching { loadEventDescriptions() }.getOrDefault(emptyMap())
+        buildList {
+            for (index in 0 until eventArray.length()) {
+                val item = eventArray.optJSONObject(index) ?: continue
+                val timestamp = firstLong(item, "timestamp", "ts", "time") ?: continue
+                val groupId = firstInt(item, "groupId", "group_id")
+                val type = firstInt(item, "type", "code", "event_type")
+                val description = if (groupId != null && type != null) descriptions[groupId to type] else null
+                add(
+                    StarLineRemoteEvent(
+                        occurredAtEpochSeconds = timestamp,
+                        groupId = groupId,
+                        type = type,
+                        description = description
+                    )
+                )
+            }
+        }.sortedByDescending { it.occurredAtEpochSeconds }
+    }
+
+    override suspend fun loadDeviceSettings(deviceId: String): StarLineDeviceSettings = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureSession()
+        val root = authenticatedGet("/json/v4/device/${pathSegment(deviceId)}/settings")
+        ensureApiSuccess(root)
+        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
+        val general = data.optJSONObject("general")
+            ?: data.optJSONObject("device")?.optJSONObject("general")
+        val sections = listOf(
+            "remote_start" to "Автозапуск",
+            "webasto" to "Предпусковой подогреватель",
+            "monitoring" to "Телематика и мониторинг",
+            "shock_sens" to "Датчики удара"
+        ).mapNotNull { (key, title) ->
+            val value = data.opt(key)
+            if (value != null && value != JSONObject.NULL) title else null
+        }
+        StarLineDeviceSettings(
+            deviceName = firstString(general, "name", "alias"),
+            simPhoneNumber = firstString(general, "tel", "phone", "phone_number"),
+            firmwareVersion = firstString(general, "fw_version", "firmware_version"),
+            availableSections = sections,
+            fetchedAtEpochSeconds = Instant.now().epochSecond
+        )
+    }
+
+    override suspend fun loadComfortOptions(deviceId: String): List<String> = withContext(Dispatchers.IO) {
+        require(deviceId.isNotBlank()) { "Не выбрано устройство StarLine." }
+        ensureSession()
+        val root = authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/supported_comfort_options")
+        ensureApiSuccess(root)
+        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
+        val raw = data.opt("comfort_options")
+            ?: data.opt("options")
+            ?: data.opt("supported_comfort_options")
+            ?: data
+        extractComfortOptionNames(raw).distinct().take(50)
+    }
+
+    private suspend fun loadEventDescriptions(): Map<Pair<Int, Int>, String> {
+        cachedEventDescriptions?.let { return it }
+        val root = authenticatedGet("/json/v3/library/events")
+        ensureApiSuccess(root)
+        val data = root.optJSONObject("data") ?: root.optJSONObject("result") ?: root
+        val descriptions = data.optJSONArray("eventDescriptions")
+            ?: data.optJSONArray("event_descriptions")
+            ?: data.optJSONArray("events")
+            ?: JSONArray()
+        val result = buildMap {
+            for (index in 0 until descriptions.length()) {
+                val item = descriptions.optJSONObject(index) ?: continue
+                val group = firstInt(item, "group_id", "groupId") ?: continue
+                val code = firstInt(item, "code", "type") ?: continue
+                val title = firstString(item, "desc", "title", "name", "description") ?: continue
+                put(group to code, title)
+            }
+        }
+        cachedEventDescriptions = result
+        return result
+    }
+
+    private fun extractComfortOptionNames(raw: Any?): List<String> = when (raw) {
+        is JSONArray -> (0 until raw.length()).flatMap { index ->
+            when (val item = raw.opt(index)) {
+                is JSONObject -> {
+                    val title = firstString(item, "title", "name", "desc", "description")
+                    if (title != null) listOf(title) else {
+                        val key = firstString(item, "key", "type", "id")
+                        key?.let { listOf(humanizeComfortOption(it)) }.orEmpty()
+                    }
+                }
+                is String -> listOf(humanizeComfortOption(item))
+                else -> emptyList()
+            }
+        }
+        is JSONObject -> {
+            val titled = firstString(raw, "title", "name", "desc", "description")
+            if (titled != null) listOf(titled) else {
+                raw.keys().asSequence().filter { key ->
+                    val value = raw.opt(key)
+                    value == true || (value is Number && value.toInt() == 1)
+                }.map(::humanizeComfortOption).toList()
+            }
+        }
+        is String -> listOf(humanizeComfortOption(raw))
+        else -> emptyList()
+    }
+
+    private fun humanizeComfortOption(key: String): String = when (key.lowercase()) {
+        "steering_wheel_heating", "steering_wheel_heat", "wheel_heating" -> "Обогрев руля"
+        "seat_heating", "seats_heating", "seat_heat" -> "Обогрев сидений"
+        "seat_ventilation", "seats_ventilation" -> "Вентиляция сидений"
+        "windshield_heating", "front_window_heating" -> "Обогрев лобового стекла"
+        "rear_window_heating", "rear_defrost" -> "Обогрев заднего стекла"
+        "mirror_heating" -> "Обогрев зеркал"
+        "climate", "climate_control" -> "Климат-контроль"
+        else -> key.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
     private fun extractDeviceControlKeys(root: JSONObject?): List<String> {
@@ -574,9 +717,9 @@ class StarLineHttpApiClient(
         val advertised = controls.map { it.key }.toSet()
         val wireCommand = StarLineCommandProtocol.resolveEngineCommand(command, advertised)
         if (wireCommand == null) {
-            val alias = if (command == StarLineCommand.START_ENGINE) "ign_start" else "ign_stop"
+            val alias = StarLineCommandProtocol.requiredAlias(command) ?: "команду двигателя"
             val detail = controlsError?.let { "Не удалось получить каталог команд A97: $it." }
-                ?: "Выбранный A97 не объявил команду $alias."
+                ?: "Выбранный A97 не объявил ни один из вариантов: $alias."
             return StarLineCommandResult(
                 accepted = false,
                 message = "$detail Запрос не отправлен.",

@@ -12,14 +12,14 @@ checks = {
     "control tab is StarLine-first": "RootTab.CONTROL -> StarLineControlScreen(" in main,
     "StarLine controls use one command callback": "onCommand = { pendingSecurityCommand = it }" in main and "onCommand: (StarLineCommand) -> Unit" in main,
     "additional controls have individual alias gates": all(x in main for x in ("ign_start", "ign_stop", "update_position", "disarm_trunk", "getbalance", "arm_start_quiet")),
-    "static raw A97 function catalog is not displayed": "ФУНКЦИИ МОДУЛЯ" not in main and "Показать функции" not in main,
+    "reference action list is human-readable and not a raw API dump": "StarLineObservedActionCatalog.actions.forEach" in main and "data.functions" not in main,
     "only one embedded vehicle map remains on the dashboard": main.count("VehicleMapView(latitude = latitude, longitude = longitude)") == 1,
     "T7 visual and StarLine map remain on home": "TenetT7Visualization(" in main and "VehicleMapView(latitude = latitude, longitude = longitude)" in main,
     "TENET account form is not reachable in standard navigation": "TenetAccountSetupDialog" not in main and "TenetAccountApiClient" not in main,
     "raw API IDs and A97 catalog dump are absent from primary UI": all(x not in main for x in ("data.functions", "ctrls_library", "29 функций", "20 ролей", "СВЕРКА СО СПИСКОМ")),
     "StarLine setup no longer exposes raw A97 dump or schema export": all(x not in setup for x in ("position.s", "battery_wt", "dataStatusCode", "lastSanitizedResponseSchema", "Скопировать безопасную структуру ответа", "Проверить доступные возможности")),
     "StarLine connection dialog keeps concise vehicle status": "StateLine(\"Охрана\"" in setup and "StateLine(\"Двигатель\"" in setup,
-    "map retains browser User-Agent and app identifier": "${settings.userAgentString} NovaDrive/0.8.4" in map_view,
+    "map retains browser User-Agent and app identifier": "${settings.userAgentString} NovaDrive/0.8.5" in map_view,
     "map handles tile-server failures": "tile.openstreetmap.org" in map_view,
 }
 for label, ok in checks.items():

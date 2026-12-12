@@ -17,7 +17,7 @@ object StarLineObservedActionCatalog {
 
     val actions = listOf(
         StarLineObservedAction("Управление режимом охраны", "arm"),
-        StarLineObservedAction("Управление двигателем", "ign"),
+        StarLineObservedAction("Управление зажиганием", "ign", "Отдельный переключатель зажигания; не подменяет дистанционный запуск двигателя."),
         StarLineObservedAction("Сигнал", "poke"),
         StarLineObservedAction("Управление режимом Антиограбление", "hijack"),
         StarLineObservedAction("Управление сервисным режимом", "valet"),
