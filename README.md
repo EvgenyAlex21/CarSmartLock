@@ -1,8 +1,16 @@
 # NovaDrive — единое приложение TENET + StarLine
 
-Текущая исходная версия проекта — **0.9.9** (Kotlin + Jetpack Compose, `versionCode=40`). NovaDrive объединяет модель автомобиля и раздельные провайдеры TENET/StarLine. Для выбранного StarLine A97 реализованы чтение телеметрии, набор команд по capability, история, настройки доступных полей, диагностика и инструменты автомобиля. TENET account login отделён от IOV-сессии; команды TENET IOV остаются выключенными до разрешённого SDK/API и собственной IOV-сессии.
+Текущая исходная версия проекта — **0.9.10** (Kotlin + Jetpack Compose, `versionCode=41`). NovaDrive объединяет модель автомобиля и раздельные провайдеры TENET/StarLine. Для выбранного StarLine A97 реализованы чтение телеметрии, набор команд по capability, история, настройки доступных полей, диагностика и инструменты автомобиля. TENET account login отделён от IOV-сессии; команды TENET IOV остаются выключенными до разрешённого SDK/API и собственной IOV-сессии.
 
-## 0.9.9 — карта, достоверность движения и безопасные команды A97
+## 0.9.10 — исправление компиляции и pending-команд охраны
+
+- `StarLinePendingCommandGuard.evaluate` принимает nullable `currentArmed`, соответствующий реальной модели `StarLineState.isArmed`.
+- Если состояние охраны отсутствует, pending-команда получает `UNKNOWN_STATE`: она не считается подтверждённой или неудачной, а повторная отправка блокируется до появления достоверного состояния.
+- Добавлены проверки `UNKNOWN_STATE` и `NONE` для nullable armed-state.
+- Версия проекта: `0.9.10`, `versionCode=41`.
+- Targeted Kotlin smoke checks passed; полный Android build не заявляется без выполнения Gradle compile на Android toolchain.
+
+## 0.9.10 — карта, достоверность движения и безопасные команды A97
 
 - Карта блокирует перехват жестов родительским экраном во время касания; панорамирование/масштабирование остаётся на карте.
 - Устаревший GPS-флаг больше не показывается как текущее движение.
@@ -354,10 +362,10 @@ NovaDrive/
 - Документация: `docs/AUTO_START_CLIMATE_0.9.4.md`.
 
 
-## 0.9.9
+## 0.9.10
 
 - Fixed OSM map drag gesture interception by Compose LazyColumn.
 - GPS movement flag is treated as stale after 3 minutes; fresh `position.s` speed in km/h takes priority over a conflicting `is_move` flag (`0 km/h` = stationary, positive speed = moving). If speed is absent, `is_move` remains the fallback.
 - Engine start/stop and arming request a fresh A97 position when movement data is stale or absent and send only after stationarity plus other safety checks are confirmed.
 - Removed duplicate StarLine subtitle and redundant control banner from the Auto tab.
-- See `docs/RELEASE_NOTES_0.9.9.md`.
+- See `docs/RELEASE_NOTES_0.9.10.md`.

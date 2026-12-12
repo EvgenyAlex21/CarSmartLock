@@ -1385,6 +1385,12 @@ class StarLineHttpApiClient(
                 )) {
                     PendingArmDecision.NONE -> Unit
                     PendingArmDecision.RESOLVED -> clearPendingArmCommand(deviceId)
+                    PendingArmDecision.UNKNOWN_STATE -> return@withLock StarLineCommandResult(
+                        accepted = false,
+                        message = "Предыдущий запрос охраны остаётся неподтверждённым: A97 не вернул состояние охраны. NovaDrive не отправит повторную команду, пока состояние не станет известно.",
+                        observedState = before,
+                        requestMayHaveReachedServer = true
+                    )
                     PendingArmDecision.BLOCK_RETRY -> return@withLock StarLineCommandResult(
                         accepted = false,
                         message = "Предыдущий запрос охраны ещё не разрешён. NovaDrive не отправит повторную команду, пока не увидит результат или не истечёт защитный интервал. Обнови состояние A97 позже.",
