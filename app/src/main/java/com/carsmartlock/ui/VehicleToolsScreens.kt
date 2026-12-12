@@ -33,6 +33,8 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -135,16 +137,16 @@ fun RemindersScreen(
     ) {
         item { ToolsHeader("Напоминания", "По дате, пробегу и моточасам · с ранним предупреждением и архивом", onBack) }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("ТЕКУЩИЕ ПОКАЗАНИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("ТЕКУЩИЕ ПОКАЗАНИЯ")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Пробег", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(currentMileageKm?.let { "${it.toLong()} км" } ?: "Нет данных", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Пробег", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(currentMileageKm?.let { "${it.toLong()} км" } ?: "Нет данных", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Моточасы", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(currentMotorHours?.let { String.format("%.1f ч", it) } ?: "Нет данных", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Моточасы", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(currentMotorHours?.let { String.format("%.1f ч", it) } ?: "Нет данных", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -172,13 +174,13 @@ fun RemindersScreen(
             }
         } else {
             items(visibleReminders, key = { it.id }) { reminder ->
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(reminder.title, modifier = Modifier.fillMaxWidth(), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(reminder.metric.titleForUi().uppercase(), fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
-                                Text(reminder.targetLabel(), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text(reminder.metric.titleForUi().uppercase(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
+                                Text(reminder.targetLabel(), fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                             }
                             val (statusText, statusColor) = when {
                                 reminder.archived -> "АРХИВ" to MaterialTheme.colorScheme.onSurfaceVariant
@@ -187,10 +189,10 @@ fun RemindersScreen(
                                 reminder.earlyNotified -> "РАННЕЕ УВЕДОМЛЕНИЕ" to MaterialTheme.colorScheme.tertiary
                                 else -> "АКТИВНО" to MaterialTheme.colorScheme.primary
                             }
-                            Text(statusText, fontSize = 9.sp, lineHeight = 12.sp, color = statusColor, fontWeight = FontWeight.Bold)
+                            Text(statusText, fontSize = 11.sp, lineHeight = 12.sp, color = statusColor, fontWeight = FontWeight.Bold)
                         }
                         if (reminder.comment.isNotBlank()) {
-                            Text(reminder.comment, modifier = Modifier.fillMaxWidth(), fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(reminder.comment, modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (reminder.earlyThreshold.toDoubleOrNull()?.let { it > 0 } == true) {
                             val suffix = when (reminder.metric) {
@@ -198,19 +200,19 @@ fun RemindersScreen(
                                 ReminderMetric.MILEAGE -> "км заранее"
                                 ReminderMetric.MOTOR_HOURS -> "ч заранее"
                             }
-                            Text("Предупредить за ${reminder.earlyThreshold} $suffix", fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Предупредить за ${reminder.earlyThreshold} $suffix", fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { openEditor(reminder) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Изменить", fontSize = 10.sp) }
-                            TextButton(onClick = { onArchive(reminder.id, !reminder.archived) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text(if (reminder.archived) "Вернуть" else "В архив", fontSize = 10.sp) }
-                            TextButton(onClick = { onDelete(reminder.id) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Удалить", fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
+                            TextButton(onClick = { openEditor(reminder) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Изменить", fontSize = 12.sp) }
+                            TextButton(onClick = { onArchive(reminder.id, !reminder.archived) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text(if (reminder.archived) "Вернуть" else "В архив", fontSize = 12.sp) }
+                            TextButton(onClick = { onDelete(reminder.id) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp)) { Text("Удалить", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
             }
         }
-        item { Text("Напоминания и ранние предупреждения хранятся на телефоне. Даты проверяются локально, а пробег, моточасы и геозоны — при новых данных автомобиля и периодической фоновой задаче WorkManager (примерно раз в 30 минут при доступной сети). Это не точный будильник и не непрерывный опрос.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Напоминания и ранние предупреждения хранятся на телефоне. Даты проверяются локально, а пробег, моточасы и геозоны — при новых данных автомобиля и периодической фоновой задаче WorkManager (примерно раз в 30 минут при доступной сети). Это не точный будильник и не непрерывный опрос.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
     if (editorOpen) {
@@ -228,10 +230,10 @@ fun RemindersScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(if (editingReminder == null) "Новое напоминание" else "Изменить напоминание", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("Настрой событие и способ, которым CarSmartLock напомнит о нём.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Настрой событие и способ, которым CarSmartLock напомнит о нём.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(title, { title = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Название") }, singleLine = true)
                     OutlinedTextField(comment, { comment = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Комментарий") }, minLines = 2)
-                    Text("НАПОМИНАТЬ ПО", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("НАПОМИНАТЬ ПО")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         ReminderMetric.entries.forEach { option ->
                             val selected = metric == option
@@ -245,7 +247,7 @@ fun RemindersScreen(
                                     onClick = { }, modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 3.dp, vertical = 11.dp)
-                                ) { Text(buttonLabel, fontSize = 10.sp, maxLines = 1) }
+                                ) { Text(buttonLabel, fontSize = 12.sp, maxLines = 1) }
                             } else {
                                 OutlinedButton(
                                     onClick = {
@@ -260,7 +262,7 @@ fun RemindersScreen(
                                     }, modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 3.dp, vertical = 11.dp)
-                                ) { Text(buttonLabel, fontSize = 10.sp, maxLines = 1) }
+                                ) { Text(buttonLabel, fontSize = 12.sp, maxLines = 1) }
                             }
                         }
                     }
@@ -285,8 +287,8 @@ fun RemindersScreen(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                     )
-                    Text("Поле необязательное. Единица измерения зависит от выбранного типа напоминания.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                    Text("Поле необязательное. Единица измерения зависит от выбранного типа напоминания.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = { editorOpen = false }) { Text("Отмена") }
                         Spacer(Modifier.width(6.dp))
@@ -366,7 +368,7 @@ fun VehicleProfileEditorScreen(
         item { ToolsHeader("Данные автомобиля", "Профиль, идентификаторы и параметры бака", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Профиль доступен для просмотра, редактирование отключено.") }
         item {
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f), RoundedCornerShape(16.dp)),
@@ -375,15 +377,15 @@ fun VehicleProfileEditorScreen(
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(vehicleName.ifBlank { "Мой автомобиль" }, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text(if (hasSelectedDevice) "Профиль StarLine подключён" else "StarLine не подключён", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (hasSelectedDevice) "Профиль StarLine подключён" else "StarLine не подключён", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    Text("ИДЕНТИФИКАЦИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("ИДЕНТИФИКАЦИЯ")
                     OutlinedTextField(
                         vehicleName, { vehicleName = it; error = null }, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Название автомобиля") }, placeholder = { Text("Например, Мой автомобиль") },
@@ -405,39 +407,39 @@ fun VehicleProfileEditorScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("ХАРАКТЕРИСТИКИ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("Категория транспортного средства", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    SettingsCardTitle("ХАРАКТЕРИСТИКИ")
+                    Text("Категория транспортного средства", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     categories.chunked(2).forEach { rowItems ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { option ->
                                 if (category == option) {
-                                    Button(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 11.sp) }
+                                    Button(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 13.sp) }
                                 } else {
-                                    OutlinedButton(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 11.sp) }
+                                    OutlinedButton(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 13.sp) }
                                 }
                             }
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Text("Привод и объём топливного бака", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Привод и объём топливного бака", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("2WD" to "2WD · 51 л", "4WD" to "4WD · 57 л").forEach { (layout, label) ->
                             if (driveLayout == layout) {
-                                Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 11.sp) }
+                                Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
                             } else {
-                                OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 11.sp) }
+                                OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
                             }
                         }
                     }
-                    Text("Выбор 2WD/4WD сохраняется локально в CarSmartLock и влияет только на расчёт топлива в литрах. Он не меняет конфигурацию CAN или привод автомобиля.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Выбор 2WD/4WD сохраняется локально в CarSmartLock и влияет только на расчёт топлива в литрах. Он не меняет конфигурацию CAN или привод автомобиля.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         item {
-            if (!error.isNullOrBlank()) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
-            if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true) || saveMessage.contains("проверен", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
+            if (!error.isNullOrBlank()) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true) || saveMessage.contains("проверен", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 13.sp)
             Button(
                 onClick = {
                     val normalizedVin = vin.trim().uppercase()
@@ -499,15 +501,15 @@ fun GeofencesScreen(
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Геозоны", "До трёх зон вокруг сохранённых точек", onBack) }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Place, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
-                        Text("Текущая позиция StarLine", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text("Текущая позиция StarLine", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     }
-                    Text(if (hasLocation) "${"%.5f".format(currentLatitude)}, ${"%.5f".format(currentLongitude)}" else "Координаты пока не получены", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(currentPositionAt?.let { "GPS: ${formatTimestamp(it)}" } ?: "Обнови GPS автомобиля перед созданием геозоны.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (hasLocation) "${"%.5f".format(currentLatitude)}, ${"%.5f".format(currentLongitude)}" else "Координаты пока не получены", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(currentPositionAt?.let { "GPS: ${formatTimestamp(it)}" } ?: "Обнови GPS автомобиля перед созданием геозоны.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -526,28 +528,28 @@ fun GeofencesScreen(
             ToolsEmptyState("Геозоны не созданы", "Создай зону вокруг текущего местоположения автомобиля. CarSmartLock определит вход и выход при получении новых GPS-данных.")
         }
         items(geofences, key = { it.id }) { zone ->
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(zone.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Радиус ${zone.radiusMeters} м", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(zone.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Радиус ${zone.radiusMeters} м", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { openEditor(zone) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                            Text("Изменить", fontSize = 11.sp)
+                            Text("Изменить", fontSize = 13.sp)
                         }
                         IconButton(onClick = { onDelete(zone.id) }) {
                             Icon(Icons.Outlined.DeleteOutline, "Удалить геозону", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Text("Центр: ${"%.5f".format(zone.latitude)}, ${"%.5f".format(zone.longitude)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Вход: ${if (zone.notifyOnEntry) "уведомлять" else "выкл."} · Выход: ${if (zone.notifyOnExit) "уведомлять" else "выкл."}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Статус: ${when (zone.lastInside) { true -> "автомобиль внутри"; false -> "автомобиль вне зоны"; null -> "ожидание следующего GPS-обновления" }}", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                    Text("Центр: ${"%.5f".format(zone.latitude)}, ${"%.5f".format(zone.longitude)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Вход: ${if (zone.notifyOnEntry) "уведомлять" else "выкл."} · Выход: ${if (zone.notifyOnExit) "уведомлять" else "выкл."}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Статус: ${when (zone.lastInside) { true -> "автомобиль внутри"; false -> "автомобиль вне зоны"; null -> "ожидание следующего GPS-обновления" }}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
         item {
-            Text("Это локальные геозоны CarSmartLock, не синхронизированные с облаком StarLine. Проверка выполняется при новых GPS-снимках и периодической фоновой задаче WorkManager примерно раз в 30 минут при доступной сети. Android может отложить такую задачу; мгновенное отслеживание в реальном времени не гарантируется.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Это локальные геозоны CarSmartLock, не синхронизированные с облаком StarLine. Проверка выполняется при новых GPS-снимках и периодической фоновой задаче WorkManager примерно раз в 30 минут при доступной сети. Android может отложить такую задачу; мгновенное отслеживание в реальном времени не гарантируется.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 
@@ -562,14 +564,14 @@ fun GeofencesScreen(
                     OutlinedTextField(value = centerLongitude, onValueChange = { centerLongitude = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Долгота центра") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
                     OutlinedTextField(value = radius, onValueChange = { radius = it; validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Радиус, м (50–5000)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Уведомлять при входе", modifier = Modifier.weight(1f), fontSize = 12.sp)
+                        Text("Уведомлять при входе", modifier = Modifier.weight(1f), fontSize = 14.sp)
                         Switch(checked = notifyEntry, onCheckedChange = { notifyEntry = it })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Уведомлять при выходе", modifier = Modifier.weight(1f), fontSize = 12.sp)
+                        Text("Уведомлять при выходе", modifier = Modifier.weight(1f), fontSize = 14.sp)
                         Switch(checked = notifyExit, onCheckedChange = { notifyExit = it })
                     }
-                    validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                    validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                 }
             },
             confirmButton = {
@@ -625,7 +627,7 @@ fun NotificationSettingsScreen(
     @Composable
     fun pushToggle(title: String, value: Boolean?, enabled: Boolean, update: (Boolean) -> StarLinePushConfig) {
         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+            Text(title, modifier = Modifier.weight(1f), fontSize = 14.sp)
             Switch(
                 checked = value == true,
                 enabled = enabled,
@@ -638,17 +640,17 @@ fun NotificationSettingsScreen(
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { ToolsHeader("Уведомления", "Локальные события CarSmartLock и push-подписки StarLine", onBack) }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
-                        Text("РАЗРЕШЕНИЕ ANDROID", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        SettingsCardTitle("РАЗРЕШЕНИЕ ANDROID")
                     }
                     Text(
                         if (notificationPermissionGranted) "Системное разрешение на уведомления включено."
                         else "Android блокирует показ уведомлений. Включи разрешение, чтобы получать события и напоминания.",
-                        fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (!notificationPermissionGranted) {
                         Button(onClick = onRequestNotificationPermission, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
@@ -659,16 +661,16 @@ fun NotificationSettingsScreen(
             }
         }
         item {
-            Text("ЛОКАЛЬНЫЕ УВЕДОМЛЕНИЯ CARSMARTLOCK", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            Text("Фильтры локальных уведомлений, которые создаёт приложение при получении новых данных.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsSectionLabel("Локальные уведомления CarSmartLock")
+            Text("Фильтры локальных уведомлений, которые создаёт приложение при получении новых данных.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Text("ОХРАНА", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("ОХРАНА")
                     LocalNotificationCategory.entries.filter { it in setOf(LocalNotificationCategory.ALARM, LocalNotificationCategory.ANTI_HIJACK_OFF, LocalNotificationCategory.ANTI_HIJACK_ON, LocalNotificationCategory.DISARM, LocalNotificationCategory.ARM) }.forEach { category ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 14.sp)
                             Switch(checked = enabled[category] ?: true, onCheckedChange = { onToggle(category, it) })
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -677,12 +679,12 @@ fun NotificationSettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Text("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ")
                     LocalNotificationCategory.entries.filter { it in setOf(LocalNotificationCategory.LOW_BALANCE, LocalNotificationCategory.GENERAL, LocalNotificationCategory.ENGINE_OFF, LocalNotificationCategory.ENGINE_START, LocalNotificationCategory.AUX_OFF, LocalNotificationCategory.AUX_ON) }.forEach { category ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 14.sp)
                             Switch(checked = enabled[category] ?: true, onCheckedChange = { onToggle(category, it) })
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -691,12 +693,12 @@ fun NotificationSettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Text("СЕРВИС И ПЛАНИРОВАНИЕ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("СЕРВИС И ПЛАНИРОВАНИЕ")
                     LocalNotificationCategory.entries.filter { it in setOf(LocalNotificationCategory.SMART_REMINDERS, LocalNotificationCategory.COMMUNICATION, LocalNotificationCategory.PARKING, LocalNotificationCategory.REMINDERS, LocalNotificationCategory.GEOFENCES, LocalNotificationCategory.REED) }.forEach { category ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                            Text(category.title, modifier = Modifier.weight(1f), fontSize = 14.sp)
                             Switch(checked = enabled[category] ?: true, onCheckedChange = { onToggle(category, it) })
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -707,8 +709,8 @@ fun NotificationSettingsScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("PUSH STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text(starLineDeviceName ?: "Устройство не подключено", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SettingsSectionLabel("Push StarLine")
+                    Text(starLineDeviceName ?: "Устройство не подключено", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 OutlinedButton(onClick = onRefreshStarLine, enabled = !starLineLoading && starLineDeviceName != null) {
                     Text(if (starLineLoading) "Загрузка…" else "Обновить")
@@ -717,14 +719,14 @@ fun NotificationSettingsScreen(
         }
         if (!starLineError.isNullOrBlank()) item {
             Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Text(starLineError, Modifier.padding(12.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(starLineError, Modifier.padding(12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer)
             }
         }
         if (!pushAvailable) item { ToolsEmptyState("Push-настройки не загружены", "Подключи устройство StarLine и нажми «Обновить». Серверные категории появятся после ответа API.") }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Text("СОБЫТИЯ ОХРАНЫ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("СОБЫТИЯ ОХРАНЫ")
                     pushToggle("Тревога", pushDraft.alarm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(alarm = it) }
                     pushToggle("Выключение антиограбления", pushDraft.antiHijackOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOff = it) }
                     pushToggle("Включение антиограбления", pushDraft.antiHijackOn, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOn = it) }
@@ -734,9 +736,9 @@ fun NotificationSettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Text("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ")
                     pushToggle("Низкий баланс SIM", pushDraft.lowBalance, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(lowBalance = it) }
                     pushToggle("Общие уведомления", pushDraft.general, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(general = it) }
                     pushToggle("Выключение двигателя", pushDraft.engineOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(engineOff = it) }
@@ -747,9 +749,9 @@ fun NotificationSettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Text("СЕРВИСНЫЕ УВЕДОМЛЕНИЯ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("СЕРВИСНЫЕ УВЕДОМЛЕНИЯ")
                     pushToggle("Умные напоминания", pushDraft.smartReminders, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(smartReminders = it) }
                     pushToggle("Контроль канала связи", pushDraft.communication, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(communication = it) }
                     pushToggle("Оплата парковки", pushDraft.parking, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(parking = it) }
@@ -761,13 +763,13 @@ fun NotificationSettingsScreen(
         }
         if (pushAvailable) item {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (starLineReadOnly) Text("Устройство предоставлено через общий доступ: push-подписки доступны только для просмотра.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (starLineReadOnly) Text("Устройство предоставлено через общий доступ: push-подписки доступны только для просмотра.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button(onClick = { confirmPushSave = true }, enabled = pushDirty && !starLineSaving && !starLineReadOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                     Text(if (starLineSaving) "Сохраняем…" else "Сохранить push-настройки")
                 }
             }
         }
-        item { Text("Локальные переключатели управляют уведомлениями CarSmartLock. Push-переключатели отправляются на сервер StarLine и после сохранения перечитываются для подтверждения. Android может дополнительно ограничивать показ уведомлений системным разрешением.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item { Text("Локальные переключатели управляют уведомлениями CarSmartLock. Push-переключатели отправляются на сервер StarLine и после сохранения перечитываются для подтверждения. Android может дополнительно ограничивать показ уведомлений системным разрешением.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
     if (confirmPushSave) {
@@ -791,17 +793,17 @@ fun AppPermissionsScreen(
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Разрешения", "Системные доступы CarSmartLock", onBack) }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(9.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Уведомления", fontWeight = FontWeight.SemiBold)
-                            Text("Напоминания, локальные события и уведомления приложения", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Напоминания, локальные события и уведомления приложения", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Text(if (notificationPermissionGranted) "Разрешение предоставлено" else "Разрешение не предоставлено", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (notificationPermissionGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    Text(if (notificationPermissionGranted) "Разрешение предоставлено" else "Разрешение не предоставлено", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (notificationPermissionGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                     if (!notificationPermissionGranted) {
                         Button(onClick = onRequestNotificationPermission, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Запросить разрешение") }
                     }
@@ -811,8 +813,8 @@ fun AppPermissionsScreen(
         item {
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Другие разрешения не требуются", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    Text("CarSmartLock получает телеметрию, координаты GPS и состояние автомобиля через StarLine API. Приложение не запрашивает доступ к геолокации телефона, контактам, звонкам, микрофону или файлам.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Другие разрешения не требуются", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("CarSmartLock получает телеметрию, координаты GPS и состояние автомобиля через StarLine API. Приложение не запрашивает доступ к геолокации телефона, контактам, звонкам, микрофону или файлам.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -833,24 +835,12 @@ fun AppPermissionsScreen(
 
 @Composable
 private fun ToolsHeader(title: String, subtitle: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад") }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    SettingsScreenHeader(title, subtitle, onBack)
 }
 
 @Composable
 private fun ToolsEmptyState(title: String, description: String) {
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text(description, fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    SettingsEmptyState(Icons.Outlined.Info, title, description)
 }
 
 private fun ReminderMetric.shortTitle(): String = when (this) {
@@ -1035,236 +1025,155 @@ fun DeviceSettingsOverviewScreen(
         else -> "Для неизвестных параметров не предусмотрена универсальная отправка JSON."
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Настройки автомобиля", "Группы параметров StarLine", onBack) }
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { ToolsHeader("Настройки автомобиля", "Параметры и редакторы StarLine", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Настройки доступны только для просмотра.") }
-        if (loading) item {
-            Text("Автоматически обновляем параметры устройства…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (!error.isNullOrBlank()) item { Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+        if (loading) item { SettingsLoadingBar() }
+        if (!error.isNullOrBlank()) item { SettingsErrorCard(error) }
         item {
-            OutlinedTextField(
-                value = settingsSearchQuery,
-                onValueChange = { settingsSearchQuery = it.take(80) },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Поиск по настройкам") },
-                singleLine = true,
-                trailingIcon = { if (settingsSearchQuery.isNotBlank()) TextButton(onClick = { settingsSearchQuery = "" }) { Text("Очистить") } }
-            )
-            if (normalizedSearch.isNotBlank()) {
-                val matchingApiFields = deviceSettings?.values.orEmpty().count { setting ->
-                    setting.section.contains(normalizedSearch, ignoreCase = true) ||
-                        setting.key.contains(normalizedSearch, ignoreCase = true) ||
-                        setting.value.contains(normalizedSearch, ignoreCase = true)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SettingsSearchField(settingsSearchQuery) { settingsSearchQuery = it.take(80) }
+                if (normalizedSearch.isNotBlank()) {
+                    val matchingApiFields = deviceSettings?.values.orEmpty().count { setting ->
+                        setting.section.contains(normalizedSearch, ignoreCase = true) ||
+                            setting.key.contains(normalizedSearch, ignoreCase = true) ||
+                            setting.value.contains(normalizedSearch, ignoreCase = true)
+                    }
+                    Text(
+                        "Найдено: ${pluralRu(visibleOfficialMenuGroups.size, "раздел", "раздела", "разделов")} и ${pluralRu(matchingApiFields, "поле", "поля", "полей")} API",
+                        modifier = Modifier.padding(start = 4.dp),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Text(
-                    "Найдено разделов: ${visibleOfficialMenuGroups.size} · полей API: $matchingApiFields",
-                    modifier = Modifier.padding(start = 4.dp, top = 5.dp),
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
         if (normalizedSearch.isNotBlank()) item {
             if (matchingApiSettings.isNotEmpty()) {
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("НАЙДЕННЫЕ ПОЛЯ STARLINE", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                        matchingApiSettings.forEach { setting ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(StarLineSettingsPresentation.present(setting).title, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("${setting.section} · ${setting.key}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(StarLineSettingsPresentation.present(setting).value, fontSize = 10.sp)
-                            }
-                            if (setting != matchingApiSettings.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        }
-                    }
-                }
+                SettingsSearchResults(matchingApiSettings.map { setting ->
+                    val p = StarLineSettingsPresentation.present(setting)
+                    SettingsSearchHit(p.title, "${setting.section} · ${setting.key}", p.value)
+                })
             } else {
-                Text("Совпадений по полученным параметрам StarLine нет.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Совпадений среди полученных параметров StarLine нет.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        item {
-            val sectionCount = deviceSettings?.availableSections?.size ?: 0
-            val valueCount = deviceSettings?.values?.size ?: 0
+        if (normalizedSearch.isBlank()) item {
             val editableCount = deviceSettings?.values.orEmpty().count {
                 StarLineSettingsPresentation.present(it).editorState == "Есть типизированный редактор"
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("СОСТОЯНИЕ НАСТРОЕК", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(sectionCount.toString() to "разделов API", valueCount.toString() to "полей получено").forEach { (value, label) ->
-                        Card(
-                            modifier = Modifier.weight(1f).heightIn(min = 82.dp),
-                            shape = RoundedCornerShape(15.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth().heightIn(min = 82.dp).padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Text(label, fontSize = 10.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-                Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            when {
-                                deviceSettings == null -> "Ожидаем данные StarLine"
-                                editableCount > 0 -> "Доступны подтверждённые редакторы"
-                                else -> "Нет параметров, доступных для записи"
-                            },
-                            modifier = Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold
-                        )
-                        Text("$editableCount / $valueCount", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+            SettingsSummaryCard(
+                sectionCount = deviceSettings?.availableSections?.size ?: 0,
+                fieldCount = deviceSettings?.values?.size ?: 0,
+                editableCount = editableCount,
+                hasData = deviceSettings != null
+            )
+        }
+        if (normalizedSearch.isBlank()) item {
+            val hasEditors = deviceSettings?.remoteStartSettings != null || deviceSettings?.sensorSettings != null
+            SettingsGroupCard(
+                icon = Icons.Outlined.Tune,
+                title = "Редакторы настроек",
+                status = if (hasEditors) "Автозапуск и чувствительность датчиков" else "Редакторы появятся после получения данных",
+                tone = if (hasEditors) SettingTone.EDITABLE else SettingTone.MISSING,
+                chips = emptyList(),
+                expanded = typedEditorsExpanded,
+                onToggle = { typedEditorsExpanded = !typedEditorsExpanded }
+            ) {
+                StarLineDeviceSettingsEditor(
+                    remoteStart = deviceSettings?.remoteStartSettings,
+                    sensors = deviceSettings?.sensorSettings,
+                    saving = saving || readOnly,
+                    readOnly = readOnly,
+                    onSaveRemoteStart = onSaveRemoteStart,
+                    onSaveSensors = onSaveSensors
+                )
             }
         }
-        item { Text("НАСТРОЙКИ STARLINE 2", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+        item { SettingsSectionTitle("Разделы StarLine", "Нажмите на раздел, чтобы увидеть пункты и значения") }
         items(visibleOfficialMenuGroups, key = { it.first }) { (title, entries) ->
             val expanded = normalizedSearch.isNotBlank() || expandedSettingsGroup == title
             val returnedValues = settingsForGroup(title)
-            Card(
-                modifier = Modifier.fillMaxWidth().animateContentSize(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            val status = groupStatus(title)
+            SettingsGroupCard(
+                icon = groupIcon(title),
+                title = title,
+                status = status,
+                tone = toneForStatus(status),
+                chips = listOfNotNull(
+                    entries.size.takeIf { it > 0 }?.let { pluralRu(it, "пункт", "пункта", "пунктов") },
+                    returnedValues.size.takeIf { it > 0 }?.let { pluralRu(it, "поле API", "поля API", "полей API") }
+                ),
+                expanded = expanded,
+                onToggle = { expandedSettingsGroup = if (expanded) "" else title }
             ) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                buildString {
-                                    append(groupStatus(title))
-                                    if (entries.isNotEmpty()) append(" · ${entries.size} пунктов")
-                                    if (returnedValues.isNotEmpty()) append(" · ${returnedValues.size} полей API")
-                                },
-                                fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(onClick = { expandedSettingsGroup = if (expanded) "" else title }) {
-                            Text(if (expanded) "Свернуть" else "Открыть", fontSize = 11.sp)
-                        }
-                    }
-                    if (expanded && entries.isNotEmpty()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                        entries.forEach { entry ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(entry, modifier = Modifier.weight(1f), fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurface)
-                                Spacer(Modifier.width(10.dp))
-                                Text(entryStatus(title, entry), fontSize = 9.sp, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                    }
-                    if (expanded) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        when (title) {
-                            "Основные параметры" -> {
-                                ToolsDataCard("СОСТОЯНИЕ АВТОМОБИЛЯ", listOf(
-                                    "Охрана" to state?.isArmed?.let { if (it) "Включена" else "Выключена" },
-                                    "Двери" to state?.anyDoorOpen?.let { if (it) "Есть открытые" else "Закрыты" },
-                                    "Капот" to state?.hoodOpen?.let { if (it) "Открыт" else "Закрыт" },
-                                    "Багажник" to state?.trunkOpen?.let { if (it) "Открыт" else "Закрыт" },
-                                    "Свободные руки" to state?.handsFreeMode?.let { if (it) "Включены" else "Выключены" },
-                                    "Антиограбление" to state?.hijackMode?.let { if (it) "Включено" else "Выключено" },
-                                    "Сервисный режим" to state?.valetMode?.let { if (it) "Включён" else "Выключен" },
-                                    "Видеорегистратор" to state?.dvrActive?.let { if (it) "Включён" else "Выключен" },
-                                    "Напряжение АКБ" to state?.batteryVoltage?.let { "${String.format(java.util.Locale.US, "%.1f", it)} В" }
-                                ))
-                            }
-                            "Запуск двигателя" -> {
-                                val webastoFields = returnedValues.filter { it.section.contains("webasto", true) || it.section.contains("подогрев", true) }
-                                if (webastoFields.isNotEmpty()) {
-                                    ToolsDataCard("ПРЕДПУСКОВОЙ ПОДОГРЕВАТЕЛЬ · ДАННЫЕ API", webastoFields.take(20).map {
-                                        StarLineSettingsPresentation.present(it).title to StarLineSettingsPresentation.present(it).value
-                                    })
-                                } else {
-                                    Text("Параметры Webasto не получены от API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            "Телематика" -> {
-                                ToolsDataCard("ТЕЛЕМАТИКА", listOf(
-                                    "GSM" to state?.gsmSignalLevel?.toString(), "GPS" to state?.gpsSignalLevel?.toString(),
-                                    "Спутники" to state?.gpsSatellites?.toString(), "SIM/номер" to deviceSettings?.simPhoneNumber
-                                ))
-                                val monitoringFields = returnedValues.filter { it.section.contains("телемат", true) || it.section.contains("monitor", true) }
-                                if (monitoringFields.isNotEmpty()) {
-                                    ToolsDataCard("НАСТРОЙКИ МОНИТОРИНГА · ТОЛЬКО ЧТЕНИЕ", monitoringFields.take(20).map {
-                                        StarLineSettingsPresentation.present(it).title to StarLineSettingsPresentation.present(it).value
-                                    })
-                                } else if (deviceSettings?.monitoringSettings?.isNotEmpty() == true) {
-                                    ToolsDataCard("НАСТРОЙКИ МОНИТОРИНГА · ТОЛЬКО ЧТЕНИЕ", deviceSettings.monitoringSettings.entries.take(20).map {
-                                        StarLineSettingsPresentation.humanize(it.key) to it.value
-                                    })
-                                }
-                                OutlinedButton(onClick = onOpenSim, modifier = Modifier.fillMaxWidth()) { Text("Открыть SIM-карты и тарифы") }
-                            }
-                            "Настройка экстренного выключения режима охраны" -> Text("Редактирование недоступно: StarLine не передал подтверждённую схему записи.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            "Настройка датчиков" -> {
-                                Text("Редактор ниже позволяет менять только три параметра чувствительности, которые поддерживаются типизированным запросом. Остальные параметры датчиков не изменяются без подтверждённой схемы.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                deviceSettings?.sensorSettings?.let { sensors ->
-                                    ToolsDataCard("ТЕКУЩАЯ ЧУВСТВИТЕЛЬНОСТЬ", listOf(
-                                        "Предупредительный удар" to sensors.shockLight?.toString(),
-                                        "Тревожный удар" to sensors.shockHeavy?.toString(),
-                                        "Наклон" to sensors.tiltSensitivity?.toString()
-                                    ))
-                                }
-                            }
-                            "Настройка герконов" -> ToolsDataCard("ГЕРКОНЫ", listOf("Количество" to state?.reedSensorCount?.takeIf { it > 0 }?.toString()))
-                        }
-                        if (returnedValues.isNotEmpty()) {
-                            Text("ПОЛЯ, ПЕРЕДАННЫЕ STARLINE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            returnedValues.take(60).forEach { setting ->
-                                val presentation = StarLineSettingsPresentation.present(setting)
-                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                        Text(presentation.title, modifier = Modifier.weight(1f), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(presentation.value, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                    }
-                                    Text("${presentation.valueKind} · ${presentation.editorState}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        } else {
-                            Text("StarLine API не вернул параметры этой группы. Значения по умолчанию не подставляются.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+                if (entries.isNotEmpty()) {
+                    SettingsEntriesList(entries.map { entry -> entry to entryStatus(title, entry) })
                 }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth().animateContentSize(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Редакторы подтверждённых настроек", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Автозапуск и чувствительность датчиков", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { typedEditorsExpanded = !typedEditorsExpanded }) {
-                            Text(if (typedEditorsExpanded) "Свернуть" else "Открыть", fontSize = 10.sp)
+                when (title) {
+                    "Основные параметры" -> {
+                        SettingsDataBlock("Состояние автомобиля", listOf(
+                            "Охрана" to state?.isArmed?.let { if (it) "Включена" else "Выключена" },
+                            "Двери" to state?.anyDoorOpen?.let { if (it) "Есть открытые" else "Закрыты" },
+                            "Капот" to state?.hoodOpen?.let { if (it) "Открыт" else "Закрыт" },
+                            "Багажник" to state?.trunkOpen?.let { if (it) "Открыт" else "Закрыт" },
+                            "Свободные руки" to state?.handsFreeMode?.let { if (it) "Включены" else "Выключены" },
+                            "Антиограбление" to state?.hijackMode?.let { if (it) "Включено" else "Выключено" },
+                            "Сервисный режим" to state?.valetMode?.let { if (it) "Включён" else "Выключен" },
+                            "Видеорегистратор" to state?.dvrActive?.let { if (it) "Включён" else "Выключен" },
+                            "Напряжение АКБ" to state?.batteryVoltage?.let { "${String.format(java.util.Locale.US, "%.1f", it)} В" }
+                        ))
+                    }
+                    "Запуск двигателя" -> {
+                        val webastoFields = returnedValues.filter { it.section.contains("webasto", true) || it.section.contains("подогрев", true) }
+                        if (webastoFields.isNotEmpty()) {
+                            SettingsDataBlock("Предпусковой подогреватель", webastoFields.take(20).map {
+                                val p = StarLineSettingsPresentation.present(it)
+                                prettySettingTitle(p.title) to p.value
+                            })
+                        } else {
+                            SettingsNote("Параметры предпускового подогревателя не получены от API.")
                         }
                     }
-                    if (typedEditorsExpanded) {
-                        StarLineDeviceSettingsEditor(
-                            remoteStart = deviceSettings?.remoteStartSettings,
-                            sensors = deviceSettings?.sensorSettings,
-                            saving = saving || readOnly,
-                            readOnly = readOnly,
-                            onSaveRemoteStart = onSaveRemoteStart,
-                            onSaveSensors = onSaveSensors
-                        )
+                    "Телематика" -> {
+                        SettingsDataBlock("Связь", listOf(
+                            "GSM" to state?.gsmSignalLevel?.toString(), "GPS" to state?.gpsSignalLevel?.toString(),
+                            "Спутники" to state?.gpsSatellites?.toString(), "SIM/номер" to deviceSettings?.simPhoneNumber
+                        ))
+                        val monitoringFields = returnedValues.filter { it.section.contains("телемат", true) || it.section.contains("monitor", true) }
+                        if (monitoringFields.isNotEmpty()) {
+                            SettingsDataBlock("Мониторинг · только чтение", monitoringFields.take(20).map {
+                                val p = StarLineSettingsPresentation.present(it)
+                                prettySettingTitle(p.title) to p.value
+                            })
+                        } else if (deviceSettings?.monitoringSettings?.isNotEmpty() == true) {
+                            SettingsDataBlock("Мониторинг · только чтение", deviceSettings.monitoringSettings.entries.take(20).map {
+                                StarLineSettingsPresentation.humanize(it.key) to it.value
+                            })
+                        }
+                        OutlinedButton(onClick = onOpenSim, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                            Text("Открыть SIM-карты и тарифы")
+                        }
                     }
+                    "Настройка экстренного выключения режима охраны" ->
+                        SettingsNote("Редактирование недоступно: StarLine не передал подтверждённую схему записи.")
+                    "Настройка датчиков" -> {
+                        SettingsNote("Через редактор можно менять только три параметра чувствительности. Остальные параметры датчиков не изменяются без подтверждённой схемы.")
+                        deviceSettings?.sensorSettings?.let { sensors ->
+                            SettingsDataBlock("Текущая чувствительность", listOf(
+                                "Предупредительный удар" to sensors.shockLight?.toString(),
+                                "Тревожный удар" to sensors.shockHeavy?.toString(),
+                                "Наклон" to sensors.tiltSensitivity?.toString()
+                            ))
+                        }
+                    }
+                    "Настройка герконов" ->
+                        SettingsDataBlock("Герконы", listOf("Количество" to state?.reedSensorCount?.takeIf { it > 0 }?.toString()))
+                }
+                if (returnedValues.isNotEmpty()) {
+                    SettingsFieldsBlock(groupKey = "group:$title", fields = returnedValues.toFieldUi())
+                } else {
+                    SettingsNote("StarLine API не вернул параметры этой группы. Значения по умолчанию не подставляются.")
                 }
             }
         }
@@ -1279,46 +1188,28 @@ fun DeviceSettingsOverviewScreen(
             if (filtered.isEmpty() && normalizedSearch.isNotEmpty()) null else section to filtered
         }
         if (settingGroups.isNotEmpty()) {
-            item { Text("ПАРАМЕТРЫ, ПЕРЕДАННЫЕ STARLINE API", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
-            items(settingGroups, key = { it.first }) { (section, values) ->
+            item { SettingsSectionTitle("Другие параметры", "Значения, которые StarLine передал вне основных разделов") }
+            items(settingGroups, key = { "api:" + it.first }) { (section, values) ->
                 val expanded = normalizedSearch.isNotBlank() || expandedApiSection == section
-                Card(
-                    modifier = Modifier.fillMaxWidth().animateContentSize(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                SettingsGroupCard(
+                    icon = Icons.Outlined.Storage,
+                    title = section,
+                    status = "Данные получены от StarLine",
+                    tone = SettingTone.OK,
+                    chips = listOf(pluralRu(values.size, "значение", "значения", "значений")),
+                    expanded = expanded,
+                    onToggle = { expandedApiSection = if (expanded) null else section }
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(section, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text("${values.size} значений от StarLine", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            TextButton(onClick = { expandedApiSection = if (expanded) null else section }) {
-                                Text(if (expanded) "Свернуть" else "Показать", fontSize = 10.sp)
-                            }
-                        }
-                        if (expanded) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                            values.take(60).forEach { setting ->
-                                val presentation = StarLineSettingsPresentation.present(setting)
-                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                                        Text(presentation.title, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(presentation.value, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                                    }
-                                    Text("${presentation.valueKind} · ${presentation.editorState}", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
+                    SettingsFieldsBlock(groupKey = "api:$section", fields = values.toFieldUi(), initiallyExpanded = true)
                 }
             }
         }
         if (normalizedSearch.isNotEmpty() && visibleOfficialMenuGroups.isEmpty() && settingGroups.isEmpty()) {
-            item { Text("По запросу ничего не найдено среди групп и значений, полученных от StarLine.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("По запросу ничего не найдено среди групп и значений, полученных от StarLine.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        item { Text("CarSmartLock показывает подтверждённые значения и весь перечень основных разделов StarLine. Серверные изменения настроек будут включаться только по проверенному публичному контракту и при наличии соответствующего alias у StarLine. Неподдерживаемые параметры не отправляются наугад.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        item {
+            SettingsNote("Показаны подтверждённые значения и все основные разделы StarLine. Изменения настроек включаются только по проверенному публичному контракту, неподдерживаемые параметры не отправляются.")
+        }
     }
 }
 
@@ -1352,14 +1243,14 @@ fun SmartComfortOverviewScreen(
         item {
             Text(
                 "Переключатели передают в StarLine настройки доступных функций комфорта. Фактическое включение подогревов зависит от сценария автозапуска.",
-                fontSize = 10.sp,
-                lineHeight = 15.sp,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (!saveMessage.isNullOrBlank()) {
             item {
-                Text(saveMessage, fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.primary)
+                Text(saveMessage, fontSize = 13.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
         item {
@@ -1372,16 +1263,16 @@ fun SmartComfortOverviewScreen(
         }
         if (webastoAvailable) {
             item {
-                Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Предпусковой подогреватель (Webasto)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Это отдельный отопитель для предварительного прогрева автомобиля. Он не является подогревом сидений, руля или стёкол.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Предпусковой подогреватель (Webasto)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Это отдельный отопитель для предварительного прогрева автомобиля. Он не является подогревом сидений, руля или стёкол.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(when (state?.webastoActive) { true -> "Сейчас включён"; false -> "Сейчас выключен"; null -> "Состояние не получено" }, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(when (state?.webastoActive) { true -> "Сейчас включён"; false -> "Сейчас выключен"; null -> "Состояние не получено" }, modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when (state?.webastoActive) {
                                 true -> OutlinedButton(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_DISABLE) }, enabled = !saving && !readOnly, shape = RoundedCornerShape(12.dp)) { Text("Выключить") }
                                 false -> Button(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_ENABLE) }, enabled = !saving && !readOnly && state.isMoving == false && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить") }
-                                null -> Text("Нет данных", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                null -> Text("Нет данных", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -1390,22 +1281,22 @@ fun SmartComfortOverviewScreen(
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Опции устройства (${comfortOptions.size} шт.)", modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Опции устройства (${comfortOptions.size} шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (loading) androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
             }
         }
-        if (!error.isNullOrBlank()) item { Text(error, fontSize = 11.sp, color = MaterialTheme.colorScheme.error) }
+        if (!error.isNullOrBlank()) item { Text(error, fontSize = 13.sp, color = MaterialTheme.colorScheme.error) }
         if (comfortOptions.isEmpty()) {
             item { ToolsEmptyState("Нет списка опций", "StarLine API не вернул supported_comfort_options для выбранного устройства. Управление не отображается, пока нет списка и идентификаторов опций.") }
         } else {
             items(draft, key = { it.id }) { option ->
                 val original = comfortOptions.firstOrNull { it.id == option.id }
-                Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(option.name ?: option.id, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text(option.group ?: "Функция автомобиля", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(option.name ?: option.id, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(option.group ?: "Функция автомобиля", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(
                                 checked = option.enabled,
@@ -1420,7 +1311,7 @@ fun SmartComfortOverviewScreen(
                                 val maxValue = modifier.max
                                 val value = (modifier.value ?: minValue).coerceIn(minValue, maxValue)
                                 val step = (modifier.step ?: 1).coerceAtLeast(1)
-                                Text("Значение: $value · диапазон $minValue–$maxValue · шаг $step", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Значение: $value · диапазон $minValue–$maxValue · шаг $step", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Slider(
                                     value = value.toFloat(),
                                     onValueChange = { next ->
@@ -1434,10 +1325,10 @@ fun SmartComfortOverviewScreen(
                                     enabled = !saving && !readOnly
                                 )
                             } else if (modifier.value != null || modifier.type != null) {
-                                Text("Дополнительный параметр: ${modifier.value ?: "—"} · тип ${modifier.type ?: "не указан"}. Изменение отключено: формат не подтверждён.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Дополнительный параметр: ${modifier.value ?: "—"} · тип ${modifier.type ?: "не указан"}. Изменение отключено: формат не подтверждён.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        if (original == null) Text("Параметр не был в исходном каталоге. Сохранение отключено.", fontSize = 10.sp, color = MaterialTheme.colorScheme.error)
+                        if (original == null) Text("Параметр не был в исходном каталоге. Сохранение отключено.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -1481,16 +1372,16 @@ private fun StarLineDeviceSettingsEditor(
     var validation by remember { mutableStateOf<String?>(null) }
     AutoClearTransientMessage(validation) { validation = null }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
             Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("АВТОЗАПУСК И ПОДОГРЕВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                SettingsCardTitle("АВТОЗАПУСК И ПОДОГРЕВ")
                 if (remoteStart == null) {
-                    Text("Настройки удалённого запуска не получены. Обнови сведения устройства.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Настройки удалённого запуска не получены. Обнови сведения устройства.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Автоматические режимы разрешены", fontSize = 12.sp)
-                            Text("Параметр enabled из settings v4", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Автоматические режимы разрешены", fontSize = 14.sp)
+                            Text("Параметр enabled из settings v4", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(checked = enabled == true, onCheckedChange = { enabled = it }, enabled = !saving && !readOnly && remoteStart.enabled != null)
                     }
@@ -1499,15 +1390,15 @@ private fun StarLineDeviceSettingsEditor(
                     OutlinedTextField(temperature, { temperature = it.filter { ch -> ch.isDigit() || ch == '-' }.take(4); validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Порог температуры двигателя, °C: 0 или −27…−3") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, enabled = !saving && !readOnly && remoteStart.tempStart != null)
                     OutlinedTextField(battery, { battery = it.filter { ch -> ch.isDigit() || ch == '.' || ch == ',' }.take(5); validation = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Порог АКБ, В: 0 или ${remoteStart.batteryStartMin ?: 11.7}–${remoteStart.batteryStartMax ?: 12.3}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, enabled = !saving && !readOnly && remoteStart.batteryStart != null)
                     if (timersSpecified) {
-                        Text("РАСПИСАНИЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        SettingsCardTitle("РАСПИСАНИЕ")
                         timers.forEachIndexed { index, timer ->
                             var active by remember(timer, index) { mutableStateOf(timer.active) }
                             var hour by remember(timer, index) { mutableStateOf(timer.hour?.toString().orEmpty()) }
                             var minute by remember(timer, index) { mutableStateOf(timer.minute?.toString().orEmpty()) }
                             var weekdays by remember(timer, index) { mutableStateOf(timer.weekdays.joinToString(",")) }
-                            Text("Таймер ${index + 1}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Таймер ${index + 1}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Активен", modifier = Modifier.weight(1f), fontSize = 11.sp)
+                                Text("Активен", modifier = Modifier.weight(1f), fontSize = 13.sp)
                                 Switch(checked = active, onCheckedChange = { next ->
                                     active = next
                                     timers = timers.toMutableList().also { it[index] = it[index].copy(active = next) }
@@ -1544,14 +1435,14 @@ private fun StarLineDeviceSettingsEditor(
                             enabled = !saving && !readOnly,
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Добавить таймер") }
-                        if (timers.isEmpty()) Text("Все таймеры удалены. При сохранении будет отправлен пустой список — расписание будет очищено.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (timers.isEmpty()) Text("Все таймеры удалены. При сохранении будет отправлен пустой список — расписание будет очищено.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        Text("Расписание не изменяется: сервер не передал массив timers, поэтому CarSmartLock не может безопасно добавлять или очищать таймеры.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Расписание не изменяется: сервер не передал массив timers, поэтому CarSmartLock не может безопасно добавлять или очищать таймеры.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    remoteStart.exists?.let { Text("Поддержка автозапуска по данным блока: ${if (it) "есть" else "нет"}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    remoteStart.clockStart?.let { Text("clock_start (код StarLine, только чтение): $it", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    remoteStart.nextStart?.let { Text("next_start (значение API, только чтение): $it", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    if (!validation.isNullOrBlank()) Text(validation.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 10.sp)
+                    remoteStart.exists?.let { Text("Поддержка автозапуска по данным блока: ${if (it) "есть" else "нет"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    remoteStart.clockStart?.let { Text("clock_start (код StarLine, только чтение): $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    remoteStart.nextStart?.let { Text("next_start (значение API, только чтение): $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (!validation.isNullOrBlank()) Text(validation.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                     val draftWarmUp = warmUp.toIntOrNull() ?: remoteStart.warmUp
                     val draftPeriod = period.toIntOrNull() ?: remoteStart.periodStart
                     val draftTemperature = temperature.toIntOrNull() ?: remoteStart.tempStart
@@ -1580,21 +1471,21 @@ private fun StarLineDeviceSettingsEditor(
                 }
             }
         }
-        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
             Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("ЧУВСТВИТЕЛЬНОСТЬ ДАТЧИКОВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                SettingsCardTitle("ЧУВСТВИТЕЛЬНОСТЬ ДАТЧИКОВ")
                 if (sensorDraft == null) {
-                    Text("Пороговые значения датчиков не получены из StarLine.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Пороговые значения датчиков не получены из StarLine.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     @Composable
                     fun sensorSlider(title: String, current: Int?, update: (Int) -> Unit) {
                         if (current != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(title, modifier = Modifier.weight(1f), fontSize = 11.sp)
-                                Text(current.toString(), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(title, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                                Text(current.toString(), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
                             Slider(value = current.toFloat(), onValueChange = { update(it.toInt().coerceIn(0, 14)) }, valueRange = 0f..14f, steps = 13, enabled = !saving && !readOnly)
-                        } else Text("$title: не передано устройством", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else Text("$title: не передано устройством", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     sensorSlider("Датчик удара — предупредительный", sensorDraft?.shockLight) { v -> sensorDraft = sensorDraft?.copy(shockLight = v) }
                     sensorSlider("Датчик удара — тревожный", sensorDraft?.shockHeavy) { v -> sensorDraft = sensorDraft?.copy(shockHeavy = v) }
@@ -1623,15 +1514,8 @@ private fun StarLineDeviceSettingsEditor(
 
 @Composable
 private fun ToolsDataCard(title: String, rows: List<Pair<String, String?>>) {
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            rows.forEach { (label, value) ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Text(label, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(value ?: "Нет данных", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-        }
+    SettingsCard(spacing = 4.dp) {
+        SettingsCardTitle(title)
+        rows.forEach { (label, value) -> SettingsInfoRow(label, value) }
     }
 }

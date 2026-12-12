@@ -100,7 +100,7 @@ fun StarLineObdScreen(
                 Text(
                     report?.fetchedAtEpochSeconds?.let { "Обновлено: ${formatAdvancedTime(it)}" } ?: "OBD-данные ещё не загружены",
                     modifier = Modifier.weight(1f),
-                    fontSize = 11.sp,
+                    fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedButton(onClick = onRefresh, enabled = !loading) {
@@ -128,8 +128,8 @@ fun StarLineObdScreen(
             }
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("КОДЫ НЕИСПРАВНОСТЕЙ", modifier = Modifier.weight(1f), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Text("${report.errors.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.weight(1f)) { SettingsCardTitle("КОДЫ НЕИСПРАВНОСТЕЙ") }
+                    Text("${report.errors.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (report.errors.isEmpty()) {
@@ -145,17 +145,17 @@ fun StarLineObdScreen(
                 }
             } else {
                 items(report.errors) { dtc ->
-                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(dtc.code ?: "DTC без кода", modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                dtc.warningLevel?.let { Text("Уровень $it", fontSize = 10.sp, color = MaterialTheme.colorScheme.error) }
+                                Text(dtc.code ?: "DTC без кода", modifier = Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                dtc.warningLevel?.let { Text("Уровень $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
                             }
-                            Text(dtc.descriptionRu ?: dtc.descriptionEn ?: "Описание не предоставлено StarLine", fontSize = 12.sp)
+                            Text(dtc.descriptionRu ?: dtc.descriptionEn ?: "Описание не предоставлено StarLine", fontSize = 14.sp)
                             dtc.descriptionEn?.takeIf { !dtc.descriptionRu.isNullOrBlank() }?.let {
-                                Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            dtc.occurredAtEpochSeconds?.let { Text("Время: ${formatAdvancedTime(it)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            dtc.occurredAtEpochSeconds?.let { Text("Время: ${formatAdvancedTime(it)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
                     }
                 }
@@ -226,9 +226,9 @@ fun StarLineTrackReplayScreen(
     ) {
         item { AdvancedHeader("Маршруты", "Загрузка и покадровый просмотр GPS-трека StarLine", onBack) }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("ВЫБРАТЬ ДЕНЬ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("ВЫБРАТЬ ДЕНЬ")
                     OutlinedTextField(
                         value = dateText,
                         onValueChange = { dateText = it.take(10); validation = null },
@@ -240,7 +240,7 @@ fun StarLineTrackReplayScreen(
                             IconButton(onClick = { showDatePicker = true }) { Icon(Icons.Outlined.Event, contentDescription = "Выбрать дату в календаре") }
                         }
                     )
-                    validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp) }
+                    validation?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
                     Button(
                         onClick = {
                             val date = runCatching { LocalDate.parse(dateText.trim(), routeDateFormatter) }.getOrNull()
@@ -261,7 +261,7 @@ fun StarLineTrackReplayScreen(
                         }
                         Text(if (loading) "Получаем GPS-трек…" else "Загрузить маршрут за день")
                     }
-                    Text("Один запрос загружает GPS-точки за выбранный день.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Один запрос загружает GPS-точки за выбранный день.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -290,9 +290,9 @@ fun StarLineTrackReplayScreen(
             }
             if (stopPoints.isNotEmpty()) {
                 item {
-                    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text("ОСТАНОВКИ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            SettingsCardTitle("ОСТАНОВКИ")
                             stopPoints.take(100).forEachIndexed { index, stop ->
                                 Text(
                                     buildString {
@@ -300,23 +300,23 @@ fun StarLineTrackReplayScreen(
                                         append(stop.timestampEpochSeconds?.let(::formatAdvancedTime) ?: "Время не передано")
                                         stop.waitingTimeRaw?.let { append(" · waiting_time=$it") }
                                     },
-                                    fontSize = 11.sp,
+                                    fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (stopPoints.size > 100) Text("Показаны первые 100 из ${stopPoints.size} остановок.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("waiting_time показан как исходное значение StarLine; единица не выводится без подтверждения.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (stopPoints.size > 100) Text("Показаны первые 100 из ${stopPoints.size} остановок.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("waiting_time показан как исходное значение StarLine; единица не выводится без подтверждения.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             }
             if (points.size >= 2) {
                 item {
-                    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("МАРШРУТ НА КАРТЕ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            SettingsCardTitle("МАРШРУТ НА КАРТЕ")
                             StarLineTrackMapView(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth())
-                            Text("GPS-трек · ${points.size} точек", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("GPS-трек · ${points.size} точек", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Button(
                                     onClick = {
@@ -352,14 +352,14 @@ fun StarLineTrackReplayScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                             ) { Text("Скопировать GPS-трек в CSV") }
-                            exportMessage?.let { Text(it, fontSize = 10.sp, color = MaterialTheme.colorScheme.primary) }
+                            exportMessage?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
                             TrackPolyline(points = points, selectedIndex = safeIndex, modifier = Modifier.fillMaxWidth().height(170.dp))
                             Text(
                                 buildString {
                                     append("Точка ${safeIndex + 1} из ${points.size}")
                                     selected?.timestampEpochSeconds?.let { append(" · ${formatAdvancedTime(it)}") }
                                 },
-                                fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                             )
                             Slider(
                                 value = safeIndex.toFloat(),
@@ -426,9 +426,9 @@ fun SimManagementOverviewScreen(
         item { AdvancedHeader("SIM-карты и связь", deviceName ?: "StarLine", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Информация SIM доступна для чтения; редактирование номеров и запросы командой отключены.") }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("ОСНОВНОЙ НОМЕР УСТРОЙСТВА", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("ОСНОВНОЙ НОМЕР УСТРОЙСТВА")
                     OutlinedTextField(
                         value = editedPhoneNumber,
                         onValueChange = { editedPhoneNumber = it },
@@ -443,9 +443,9 @@ fun SimManagementOverviewScreen(
         }
         if (simSlots.isNotEmpty()) {
             items(simSlots) { slot ->
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Text("SIM${slot.slot}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("SIM${slot.slot}", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         val editedNumber = editedSlots.firstOrNull { it.slot == slot.slot }?.phoneNumber.orEmpty()
                         OutlinedTextField(
                             value = editedNumber,
@@ -457,7 +457,7 @@ fun SimManagementOverviewScreen(
                             enabled = !simSaving && !readOnly
                         )
                         OutlinedButton(onClick = { onRequestBalance(slot.slot) }, enabled = !loading && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                            Text(if (loading) "Запрос…" else "Запросить баланс SIM${slot.slot}", fontSize = 11.sp)
+                            Text(if (loading) "Запрос…" else "Запросить баланс SIM${slot.slot}", fontSize = 13.sp)
                         }
                     }
                 }
@@ -469,7 +469,7 @@ fun SimManagementOverviewScreen(
             Button(onClick = { confirmSaveSlots = true }, enabled = simNumbersChanged && !simSaving && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
                 Text(if (simSaving) "Сохраняем…" else "Сохранить номера и телефон")
             }
-            if (!simSaveMessage.isNullOrBlank()) Text(simSaveMessage, fontSize = 10.sp, color = if (simSaveMessage.contains("проверен", true) || simSaveMessage.contains("сохранены", true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            if (!simSaveMessage.isNullOrBlank()) Text(simSaveMessage, fontSize = 12.sp, color = if (simSaveMessage.contains("проверен", true) || simSaveMessage.contains("сохранены", true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
         }
         item {
             AdvancedDataCard("ПОСЛЕДНИЙ ОТВЕТ ПО БАЛАНСУ", listOf(
@@ -482,17 +482,17 @@ fun SimManagementOverviewScreen(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { onRequestBalance(1) }, enabled = !loading && !readOnly && sim1Available, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Баланс SIM1", fontSize = 11.sp) }
-                OutlinedButton(onClick = { onRequestBalance(2) }, enabled = !loading && !readOnly && sim2Available, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Баланс SIM2", fontSize = 11.sp) }
+                Button(onClick = { onRequestBalance(1) }, enabled = !loading && !readOnly && sim1Available, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Баланс SIM1", fontSize = 13.sp) }
+                OutlinedButton(onClick = { onRequestBalance(2) }, enabled = !loading && !readOnly && sim2Available, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Баланс SIM2", fontSize = 13.sp) }
             }
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("СПРАВОЧНИК ТАРИФОВ", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    SettingsCardTitle("СПРАВОЧНИК ТАРИФОВ")
                     Text(
                         "Каталог тарифов недоступен через метод StarLine API. Чтобы не показывать фиктивные предложения и не отправлять повторные ошибочные запросы, актуальные условия открываются в официальном справочнике StarLine.",
-                        fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(
                         onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://starline.ru/tariffs/"))) },
@@ -579,41 +579,20 @@ private fun TrackPointDetails(point: StarLineTrackPoint, isStart: Boolean, isEnd
 
 @Composable
 private fun AdvancedHeader(title: String, subtitle: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад") }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 14.sp)
-        }
-    }
+    SettingsScreenHeader(title, subtitle, onBack)
 }
 
 @Composable
 private fun AdvancedDataCard(title: String, rows: List<Pair<String, String?>>) {
-    Card(shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-            rows.forEach { (label, value) ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Text(label, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(value ?: "Нет данных", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-        }
+    SettingsCard(spacing = 4.dp) {
+        SettingsCardTitle(title)
+        rows.forEach { (label, value) -> SettingsInfoRow(label, value) }
     }
 }
 
 @Composable
 private fun AdvancedMessage(message: String, isError: Boolean) {
-    Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Text(
-            message,
-            modifier = Modifier.fillMaxWidth().padding(13.dp),
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
-            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+    if (isError) SettingsErrorCard(message) else SettingsNote(message)
 }
 
 @Composable
@@ -623,13 +602,7 @@ fun AdvancedReadOnlyInfo(message: String) {
 
 @Composable
 private fun AdvancedEmpty(title: String, description: String) {
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Outlined.Map, null, modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text(description, fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+    SettingsEmptyState(Icons.Outlined.Map, title, description)
 }
 
 private fun formatMetric(value: Double?, unit: String?): String? = value?.let {

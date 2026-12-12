@@ -140,6 +140,18 @@ import com.carsmartlock.ui.RemindersScreen
 import com.carsmartlock.ui.NotificationSettingsScreen
 import com.carsmartlock.ui.GeofencesScreen
 import com.carsmartlock.ui.DeviceSettingsOverviewScreen
+import com.carsmartlock.ui.SettingsCard
+import com.carsmartlock.ui.SettingsEmptyState
+import com.carsmartlock.ui.SettingsErrorCard
+import com.carsmartlock.ui.SettingsIconBadge
+import com.carsmartlock.ui.SettingsInfoRow
+import com.carsmartlock.ui.SettingsNavGroup
+import com.carsmartlock.ui.SettingsNavItem
+import com.carsmartlock.ui.SettingsNote
+import com.carsmartlock.ui.SettingsScreenHeader
+import com.carsmartlock.ui.SettingsSectionTitle
+import com.carsmartlock.ui.SettingsStatusPill
+import com.carsmartlock.ui.SettingsToggleRow
 import com.carsmartlock.ui.SmartComfortOverviewScreen
 import com.carsmartlock.ui.StarLineObdScreen
 import com.carsmartlock.ui.StarLineTrackReplayScreen
@@ -2372,7 +2384,7 @@ private fun CarSmartLockMainApp(
             StarLineCommand.DISARM -> "Охрана автомобиля будет выключена."
             StarLineCommand.ARM_QUIET -> "Автомобиль будет поставлен на охрану без звукового подтверждения."
             StarLineCommand.DISARM_QUIET -> "Автомобиль будет снят с охраны без звукового подтверждения."
-            StarLineCommand.START_ENGINE -> "CarSmartLock отправит команду удалённого запуска двигателя через StarLine. Запускай двигатель только на открытом воздухе или в хорошо проветриваемом месте — не в закрытом гараже."
+            StarLineCommand.START_ENGINE -> "CarSmartLock отправит команду удалённого запуска двигателя через StarLine StarLine. Запускай двигатель только на открытом воздухе или в хорошо проветриваемом месте — не в закрытом гараже."
             StarLineCommand.STOP_ENGINE -> "CarSmartLock отправит команду остановки только активного дистанционного запуска. Команда блокируется, если автомобиль движется."
             StarLineCommand.HORN_AND_LIGHTS -> "StarLine подаст звуковой сигнал. Фактическое звучание не подтверждается телеметрией."
             StarLineCommand.UPDATE_POSITION -> "Попросить StarLine обновить координаты. Новая точка появится после ответа GPS-модуля."
@@ -2969,7 +2981,7 @@ private fun StarLineControlScreen(
                 Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                        Text("Подключи StarLine", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Подключи StarLine StarLine", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text("После подключения появятся только команды, которые объявлены именно твоим блоком.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text("Подключить StarLine")
@@ -3388,7 +3400,7 @@ private fun SecurityScreen(
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
                         Text("Данные охраны пока недоступны", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("Подключи StarLine. Состояние будет обновляться автоматически, пока CarSmartLock открыта.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
+                        Text("Подключи StarLine StarLine. Состояние будет обновляться автоматически, пока CarSmartLock открыта.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
                         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text("Подключить StarLine")
                         }
@@ -3802,121 +3814,107 @@ private fun ProfileScreen(
     vehicleProfile: LocalVehicleProfile?,
     onOpenTools: (ProfileToolRoute) -> Unit
 ) {
+    var showAllDetails by rememberSaveable { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
+    val statusText = when (starLineState?.isOnline) {
+        true -> "На связи"
+        false -> "Нет связи"
+        null -> if (starLineState != null) "Данные получены" else if (starLineDevice != null) "Ожидаем ответ" else "Нет данных"
+    }
+    val statusColor = when {
+        starLineState?.isOnline == false -> cs.error
+        starLineState != null -> cs.primary
+        else -> cs.tertiary
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { SectionHeader("МОЙ АВТОМОБИЛЬ", "Профиль устройства и доступность функций") }
+        item { SettingsSectionTitle("Мой автомобиль", "Профиль устройства и доступность функций") }
         item {
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(15.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.DirectionsCar, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(starLineDevice?.name ?: "Автомобиль не подключён", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(starLineDevice?.model ?: starLineState?.deviceTypeName ?: "StarLine", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                            if (starLineDevice?.isShared == true) Text("Общий доступ · только просмотр", color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Text(
-                            when (starLineState?.isOnline) {
-                                true -> "На связи"
-                                false -> "Нет связи"
-                                null -> if (starLineState != null) "Данные получены" else if (starLineDevice != null) "Ожидаем ответ" else "Нет данных"
-                            },
-                            fontSize = 10.sp,
-                            color = when {
-                                starLineState?.isOnline == false -> MaterialTheme.colorScheme.error
-                                starLineState != null -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.tertiary
-                            },
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    ProfileInfoRow("Имя устройства", starLineSettings?.deviceName ?: starLineDevice?.name)
-                    ProfileInfoRow("Номер SIM-карты", starLineSettings?.simPhoneNumber)
-                    ProfileInfoRow("Прошивка", starLineSettings?.firmwareVersion ?: starLineDevice?.firmwareVersion ?: starLineState?.firmwareVersion)
-                    ProfileInfoRow("Тип устройства", starLineDevice?.model ?: starLineState?.deviceTypeName)
-                    ProfileInfoRow("Название автомобиля", vehicleProfile?.vehicleName)
-                    ProfileInfoRow("Категория", vehicleProfile?.category ?: starLineState?.category)
-                    ProfileInfoRow("Привод", vehicleProfile?.driveLayout)
-                    ProfileInfoRow("Объём бака", vehicleProfile?.driveLayout?.let { if (it == "4WD") "57 л" else "51 л" })
-                    ProfileInfoRow("Госномер", vehicleProfile?.registrationPlate)
-                    ProfileInfoRow("VIN", vehicleProfile?.vin)
-                    OutlinedButton(onClick = { onOpenTools(ProfileToolRoute.VEHICLE_PROFILE) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Text("Редактировать данные автомобиля")
-                    }
-                    ProfileInfoRow("ID устройства", starLineDevice?.id)
-                    ProfileInfoRow("Последние данные", starLineState?.updatedAtEpochSeconds?.let(::formatUiTimestamp))
-                    Text(
-                        if (starLineSettings == null) "Профиль автомобиля, SIM и прошивку можно загрузить из StarLine. Значения, которые сервер не вернул, CarSmartLock оставляет пустыми." else "Данные профиля и SIM получаются из StarLine. VIN автоматически заполняется, если блок передаёт его в открытом ответе API.",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 15.sp
-                    )
-                    if (starLineDevice == null) {
-                        Button(onClick = onStarLine, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                            Text("Подключить StarLine")
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onRefreshSettings,
-                            enabled = !settingsLoading,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(13.dp)
-                        ) {
-                            if (settingsLoading) {
-                                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(7.dp))
-                                Text("Загружаем сведения…")
-                            } else {
-                                Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(7.dp))
-                                Text(if (starLineSettings == null) "Загрузить сведения устройства" else "Обновить сведения устройства")
-                            }
-                        }
-                        if (!settingsError.isNullOrBlank()) {
-                            Text(settingsError, color = MaterialTheme.colorScheme.error, fontSize = 10.sp, lineHeight = 15.sp)
-                        }
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsIconBadge(Icons.Outlined.DirectionsCar, size = 52.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(starLineDevice?.name ?: "Автомобиль не подключён", fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 23.sp)
+                        Text(starLineDevice?.model ?: starLineState?.deviceTypeName ?: "StarLine", color = cs.onSurfaceVariant, fontSize = 13.sp)
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SettingsStatusPill(statusText, statusColor)
+                    if (starLineDevice?.isShared == true) SettingsStatusPill("Общий доступ · только просмотр", cs.tertiary)
+                }
+                HorizontalDivider(color = cs.outline.copy(alpha = 0.3f))
+                Column {
+                    SettingsInfoRow("Название автомобиля", vehicleProfile?.vehicleName)
+                    SettingsInfoRow("Госномер", vehicleProfile?.registrationPlate)
+                    SettingsInfoRow("VIN", vehicleProfile?.vin)
+                    SettingsInfoRow("Последние данные", starLineState?.updatedAtEpochSeconds?.let(::formatUiTimestamp))
+                    if (showAllDetails) {
+                        SettingsInfoRow("Имя устройства", starLineSettings?.deviceName ?: starLineDevice?.name)
+                        SettingsInfoRow("Номер SIM-карты", starLineSettings?.simPhoneNumber)
+                        SettingsInfoRow("Прошивка", starLineSettings?.firmwareVersion ?: starLineDevice?.firmwareVersion ?: starLineState?.firmwareVersion)
+                        SettingsInfoRow("Тип устройства", starLineDevice?.model ?: starLineState?.deviceTypeName)
+                        SettingsInfoRow("Категория", vehicleProfile?.category ?: starLineState?.category)
+                        SettingsInfoRow("Привод", vehicleProfile?.driveLayout)
+                        SettingsInfoRow("Объём бака", vehicleProfile?.driveLayout?.let { if (it == "4WD") "57 л" else "51 л" })
+                        SettingsInfoRow("ID устройства", starLineDevice?.id)
+                    }
+                }
+                TextButton(onClick = { showAllDetails = !showAllDetails }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(if (showAllDetails) "Скрыть подробности" else "Показать все данные", fontSize = 13.sp)
+                }
+                OutlinedButton(
+                    onClick = { onOpenTools(ProfileToolRoute.VEHICLE_PROFILE) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Редактировать данные автомобиля", fontSize = 14.sp)
+                }
+                if (starLineDevice == null) {
+                    Button(onClick = onStarLine, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                        Text("Подключить StarLine", fontSize = 14.sp)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onRefreshSettings,
+                        enabled = !settingsLoading,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        if (settingsLoading) {
+                            androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Загружаем сведения…", fontSize = 14.sp)
+                        } else {
+                            Icon(Icons.Outlined.Refresh, null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (starLineSettings == null) "Загрузить сведения устройства" else "Обновить сведения устройства", fontSize = 14.sp)
+                        }
+                    }
+                    if (!settingsError.isNullOrBlank()) SettingsErrorCard(settingsError)
+                }
+                SettingsNote(
+                    if (starLineSettings == null) "Профиль автомобиля, SIM и прошивку можно загрузить из StarLine. Значения, которые сервер не вернул, остаются пустыми."
+                    else "Данные профиля и SIM получаются из StarLine. VIN заполняется автоматически, если блок передаёт его в открытом ответе API."
+                )
             }
         }
-        item { SectionHeader("НАСТРОЙКИ И ФУНКЦИИ", "Все параметры собраны в одном месте") }
+        item { SettingsSectionTitle("Настройки и функции", "Приложение, автомобиль и подключение") }
         item {
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(13.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Settings, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(11.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Настройки приложения и автомобиля", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                            Text("Уведомления, автозапуск, SIM, комфорт и маршруты", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Button(onClick = { onOpenTools(ProfileToolRoute.APP_SETTINGS) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                        Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Открыть настройки")
-                    }
-                    OutlinedButton(onClick = onStarLine, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Security, null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (starLineDevice == null) "Подключить StarLine" else "Управление подключением StarLine",
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
-                    }
-                }
-            }
+            SettingsNavGroup(
+                listOf(
+                    SettingsNavItem(Icons.Outlined.Settings, "Настройки", "Безопасность, уведомления, автозапуск, SIM и маршруты") { onOpenTools(ProfileToolRoute.APP_SETTINGS) },
+                    SettingsNavItem(
+                        Icons.Outlined.Security,
+                        if (starLineDevice == null) "Подключить StarLine" else "Подключение StarLine",
+                        if (starLineDevice == null) "Войдите в аккаунт, чтобы управлять автомобилем" else "Аккаунт и выбор устройства",
+                        onStarLine
+                    )
+                )
+            )
         }
     }
 }
@@ -3931,103 +3929,103 @@ private fun AppSettingsScreen(
     onBack: () -> Unit,
     onOpen: (ProfileToolRoute) -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item { SettingsScreenHeader("Настройки", "Параметры CarSmartLock и автомобиля", onBack) }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад", modifier = Modifier.size(20.dp)) }
-                Column(Modifier.weight(1f)) {
-                    Text("Настройки", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("Параметры CarSmartLock и подключённого автомобиля", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-                    Spacer(Modifier.width(11.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(if (connected) deviceName ?: "StarLine подключён" else "StarLine не подключён", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Доступность команд зависит от связи с блоком и списка функций, который вернул StarLine.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsCard(spacing = 10.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsIconBadge(Icons.Outlined.Security, tint = if (connected) cs.primary else cs.tertiary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (connected) deviceName ?: "StarLine подключён" else "StarLine не подключён", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        SettingsStatusPill(if (connected) "Подключено" else "Нет подключения", if (connected) cs.primary else cs.tertiary)
                     }
                 }
+                Text(
+                    "Доступность команд зависит от связи с блоком и списка функций, который вернул StarLine.",
+                    fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurfaceVariant
+                )
             }
         }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("TENET IOV", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("ПОДКЛЮЧЕНИЕ ОТЛОЖЕНО", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
-                    Text("Удалённые команды TENET T7 пока не включены: для них нужны разрешённый SDK/API и отдельная действующая IOV-сессия. Обычный вход в аккаунт TENET сам по себе не подтверждает доступ к командам.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsCard(spacing = 10.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsIconBadge(Icons.Outlined.Info, tint = cs.tertiary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("TENET IOV", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        SettingsStatusPill("Подключение отложено", cs.tertiary)
+                    }
+                }
+                Text(
+                    "Удалённые команды TENET T7 пока не включены: для них нужны разрешённый SDK/API и отдельная действующая IOV-сессия. Обычный вход в аккаунт TENET сам по себе не подтверждает доступ к командам.",
+                    fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurfaceVariant
+                )
+            }
+        }
+        item { SettingsSectionTitle("Безопасность приложения") }
+        item {
+            SettingsCard(spacing = 8.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsIconBadge(Icons.Outlined.Lock, size = 42.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("PIN-код входа", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Запрашивается только при открытии CarSmartLock", fontSize = 12.sp, lineHeight = 16.sp, color = cs.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    SettingsStatusPill("Включён", cs.primary)
+                }
+                HorizontalDivider(color = cs.outline.copy(alpha = 0.25f))
+                SettingsToggleRow(
+                    title = "Вход по отпечатку",
+                    subtitle = if (biometricEnabled) "Разрешён на этом устройстве" else "Не используется",
+                    checked = biometricEnabled,
+                    onChange = onBiometricSettingChanged
+                )
+                OutlinedButton(onClick = onManageAppLock, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Text("Сменить PIN-код", fontSize = 14.sp)
                 }
             }
         }
-        item { SettingsGroupTitle("БЕЗОПАСНОСТЬ ПРИЛОЖЕНИЯ") }
+        item { SettingsSectionTitle("Автомобиль и устройство") }
         item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("PIN-код входа", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Запрашивается только при открытии CarSmartLock", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text("Включён", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Вход по отпечатку", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(if (biometricEnabled) "Разрешён на этом устройстве" else "Не используется", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        androidx.compose.material3.Switch(checked = biometricEnabled, onCheckedChange = onBiometricSettingChanged)
-                    }
-                    OutlinedButton(onClick = onManageAppLock, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Сменить PIN-код") }
-                }
-            }
+            SettingsNavGroup(
+                listOf(
+                    SettingsNavItem(Icons.Outlined.DirectionsCar, "Данные автомобиля", "Название, госномер, VIN и категория") { onOpen(ProfileToolRoute.VEHICLE_PROFILE) },
+                    SettingsNavItem(Icons.Outlined.Tune, "Настройки StarLine", "Автозапуск, датчики и параметры, подтверждённые API") { onOpen(ProfileToolRoute.DEVICE_SETTINGS) },
+                    SettingsNavItem(Icons.Outlined.SimCard, "SIM-карта и баланс", "Номера, слоты SIM, баланс и каталог тарифов") { onOpen(ProfileToolRoute.SIM) }
+                )
+            )
         }
-        item { SettingsGroupTitle("АВТОМОБИЛЬ И УСТРОЙСТВО") }
-        item { SettingsAction("Данные автомобиля", "Название, госномер, VIN и категория", Icons.Outlined.DirectionsCar) { onOpen(ProfileToolRoute.VEHICLE_PROFILE) } }
-        item { SettingsAction("Настройки StarLine", "Автозапуск, датчики и параметры, подтверждённые API", Icons.Outlined.Tune) { onOpen(ProfileToolRoute.DEVICE_SETTINGS) } }
-        item { SettingsAction("SIM-карта и баланс", "Номера, слоты SIM, баланс и каталог тарифов", Icons.Outlined.SimCard) { onOpen(ProfileToolRoute.SIM) } }
-        item { SettingsGroupTitle("УВЕДОМЛЕНИЯ И ПЛАНИРОВАНИЕ") }
-        item { SettingsAction("Уведомления", "Локальные события CarSmartLock и push-подписки StarLine", Icons.Outlined.NotificationsNone) { onOpen(ProfileToolRoute.NOTIFICATIONS) } }
-        item { SettingsAction("Разрешения", "Доступ к уведомлениям и системным настройкам приложения", Icons.Outlined.Security) { onOpen(ProfileToolRoute.PERMISSIONS) } }
-        item { SettingsAction("Напоминания", "По дате, пробегу и моточасам", Icons.Outlined.Timer) { onOpen(ProfileToolRoute.REMINDERS) } }
-        item { SettingsAction("Геозоны", "Оповещения при входе и выходе из зоны", Icons.Outlined.Route) { onOpen(ProfileToolRoute.GEOFENCES) } }
-        item { SettingsGroupTitle("ДАННЫЕ И МАРШРУТЫ") }
-        item { SettingsAction("OBD и ошибки DTC", "Данные OBD, если они передаются блоком", Icons.Outlined.Info) { onOpen(ProfileToolRoute.OBD) } }
-        item { SettingsAction("Маршруты", "Загрузка GPS-трека и воспроизведение поездки", Icons.Outlined.Route) { onOpen(ProfileToolRoute.TRACKS) } }
+        item { SettingsSectionTitle("Уведомления и планирование") }
         item {
-            Text("Недоступные функции не включаются искусственно: CarSmartLock показывает только те команды и поля, которые подтвердил подключённый блок. Сохранение параметров проверяется повторным чтением, когда API это поддерживает.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SettingsNavGroup(
+                listOf(
+                    SettingsNavItem(Icons.Outlined.NotificationsNone, "Уведомления", "События CarSmartLock и push-подписки StarLine") { onOpen(ProfileToolRoute.NOTIFICATIONS) },
+                    SettingsNavItem(Icons.Outlined.Security, "Разрешения", "Доступ к уведомлениям и системным настройкам") { onOpen(ProfileToolRoute.PERMISSIONS) },
+                    SettingsNavItem(Icons.Outlined.Timer, "Напоминания", "По дате, пробегу и моточасам") { onOpen(ProfileToolRoute.REMINDERS) },
+                    SettingsNavItem(Icons.Outlined.Route, "Геозоны", "Оповещения при входе и выходе из зоны") { onOpen(ProfileToolRoute.GEOFENCES) }
+                )
+            )
         }
-    }
-}
-
-@Composable
-private fun SettingsGroupTitle(title: String) {
-    Text(title, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 3.dp))
-}
-
-@Composable
-private fun SettingsAction(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(15.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp)
-    ) {
-        Icon(icon, null, modifier = Modifier.size(19.dp))
-        Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        item { SettingsSectionTitle("Данные и маршруты") }
+        item {
+            SettingsNavGroup(
+                listOf(
+                    SettingsNavItem(Icons.Outlined.Info, "OBD и ошибки DTC", "Данные OBD, если они передаются блоком") { onOpen(ProfileToolRoute.OBD) },
+                    SettingsNavItem(Icons.Outlined.Route, "Маршруты", "GPS-трек и воспроизведение поездки") { onOpen(ProfileToolRoute.TRACKS) }
+                )
+            )
         }
-        Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(17.dp))
+        item {
+            SettingsNote("Недоступные функции не включаются искусственно: CarSmartLock показывает только те команды и поля, которые подтвердил подключённый блок. Сохранение параметров проверяется повторным чтением, когда API это поддерживает.")
+        }
     }
 }
 
@@ -4038,60 +4036,52 @@ private fun NotificationCenterScreen(
     onOpenNotificationSettings: () -> Unit,
     onOpenHistory: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     val orderedEvents = events.sortedByDescending { it.occurredAtEpochSeconds }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(11.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SettingsScreenHeader("Уведомления", "Последние события автомобиля", onBack) }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Outlined.ArrowBack, contentDescription = "Назад", modifier = Modifier.size(20.dp)) }
-                Column(Modifier.weight(1f)) {
-                    Text("Уведомления", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("Последние события автомобиля", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(if (orderedEvents.isEmpty()) "Пока нет событий" else "Событий: ${orderedEvents.size}", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("Здесь собраны события, сохранённые CarSmartLock: изменения состояния при обновлении данных и записи StarLine, загруженные через раздел «История». Это не оперативная push-лента и не гарантированно полный архив сервера.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp)); Text("Настроить уведомления")
-                    }
+            SettingsCard(spacing = 10.dp) {
+                Text(if (orderedEvents.isEmpty()) "Пока нет событий" else "Событий: ${orderedEvents.size}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Здесь собраны события, сохранённые CarSmartLock: изменения состояния при обновлении данных и записи StarLine, загруженные через раздел «История». Это не оперативная push-лента и не гарантированно полный архив сервера.",
+                    fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Настроить уведомления", fontSize = 14.sp)
                 }
             }
         }
         if (orderedEvents.isEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-                        Text("Новых событий пока нет", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("После обновления состояния или загрузки истории StarLine новые записи появятся здесь.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                SettingsEmptyState(
+                    Icons.Outlined.NotificationsNone,
+                    "Новых событий пока нет",
+                    "После обновления состояния или загрузки истории StarLine новые записи появятся здесь."
+                )
             }
         } else {
             items(orderedEvents.take(100), key = { it.id }) { event ->
-                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Outlined.NotificationsNone, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 1.dp).size(19.dp))
-                        Spacer(Modifier.width(10.dp))
+                SettingsCard(padding = 14.dp, spacing = 0.dp) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        SettingsIconBadge(Icons.Outlined.NotificationsNone, size = 38.dp)
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(event.title, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                            Text(event.detail, fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text("${formatUiTimestamp(event.occurredAtEpochSeconds)} · ${event.source}", fontSize = 9.sp, color = MaterialTheme.colorScheme.tertiary)
+                            Text(event.title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp)
+                            Text(event.detail, fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurfaceVariant)
+                            Text("${formatUiTimestamp(event.occurredAtEpochSeconds)} · ${event.source}", fontSize = 12.sp, color = cs.tertiary)
                         }
                     }
                 }
             }
         }
         item {
-            OutlinedButton(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                Icon(Icons.Outlined.History, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp)); Text("Открыть полную историю")
+            OutlinedButton(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Outlined.History, null, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Открыть полную историю", fontSize = 14.sp)
             }
         }
     }
@@ -4100,8 +4090,8 @@ private fun NotificationCenterScreen(
 @Composable
 private fun ProfileInfoRow(label: String, value: String?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value?.takeIf { it.isNotBlank() } ?: "Нет данных", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Text(label, modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value?.takeIf { it.isNotBlank() } ?: "Нет данных", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
