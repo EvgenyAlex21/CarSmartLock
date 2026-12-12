@@ -55,6 +55,7 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
     var busy by remember { mutableStateOf(false) }
     var loadingExisting by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(error) { error = null }
     var info by remember { mutableStateOf("Введи реквизиты разработчика и данные StarLine ID.") }
     var selectedDeviceId by remember { mutableStateOf<String?>(null) }
     var selectedState by remember { mutableStateOf<StarLineState?>(null) }

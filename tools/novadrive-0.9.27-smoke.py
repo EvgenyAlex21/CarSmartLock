@@ -7,7 +7,7 @@ manager = (root / "app/src/main/java/com/novadrive/security/AppLockManager.kt").
 gradle = (root / "app/build.gradle.kts").read_text()
 
 checks = {
-    "version 0.9.27 / code 58": 'versionName = "0.9.27"' in gradle and "versionCode = 58" in gradle,
+    "version 0.9.29 / code 60": 'versionName = "0.9.29"' in gradle and "versionCode = 60" in gradle,
     "PIN helper captions removed": 'PIN-код: введи 6 цифр' not in main and 'осталось ' not in main and 'Повтори PIN-код из 6 цифр' not in main,
     "setup fields use inline green check / red cross": 'Icons.Outlined.CheckCircle' in main and 'Icons.Outlined.Cancel' in main and 'trailingIcon' in main,
     "PIN validity is validated while typing": 'val firstPinValid = firstPin.length == 6 && AppPinPolicy.isValid(firstPin)' in main and 'val secondPinValid = secondPin.length == 6 && firstPinValid && firstPin == secondPin' in main,

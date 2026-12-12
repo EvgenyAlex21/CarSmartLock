@@ -183,10 +183,12 @@ fun StarLineTrackReplayScreen(
         rememberDatePickerState(initialSelectedDateMillis = pickerDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
     }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(validation) { validation = null }
     var selectedPointIndex by rememberSaveable { mutableIntStateOf(0) }
     var isPlaying by rememberSaveable { mutableStateOf(false) }
     var playbackSpeed by rememberSaveable { mutableIntStateOf(1) }
     var exportMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(exportMessage) { exportMessage = null }
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(track?.fetchedAtEpochSeconds, track?.points?.size) {
         selectedPointIndex = 0

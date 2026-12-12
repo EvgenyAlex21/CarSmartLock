@@ -109,6 +109,7 @@ fun RemindersScreen(
     }
     var earlyThreshold by rememberSaveable { mutableStateOf("") }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(validation) { validation = null }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     val editingReminder = reminders.firstOrNull { it.id == editingId }
 
@@ -359,6 +360,7 @@ fun VehicleProfileEditorScreen(
     var category by rememberSaveable(profile?.category) { mutableStateOf(profile?.category ?: "Легковой") }
     var driveLayout by rememberSaveable(profile?.driveLayout) { mutableStateOf(profile?.driveLayout ?: "2WD") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(error) { error = null }
     val categories = listOf("Легковой", "Грузовой", "Автобус", "Неизвестно")
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Данные автомобиля", "Профиль, идентификаторы и параметры бака", onBack) }
@@ -478,6 +480,7 @@ fun GeofencesScreen(
     var notifyEntry by rememberSaveable { mutableStateOf(true) }
     var notifyExit by rememberSaveable { mutableStateOf(true) }
     var validation by rememberSaveable { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(validation) { validation = null }
     val hasLocation = currentLatitude != null && currentLongitude != null
     val editingZone = geofences.firstOrNull { it.id == editingId }
 
@@ -1463,6 +1466,7 @@ private fun StarLineDeviceSettingsEditor(
     var confirmRemoteStart by remember { mutableStateOf(false) }
     var confirmSensors by remember { mutableStateOf(false) }
     var validation by remember { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(validation) { validation = null }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {

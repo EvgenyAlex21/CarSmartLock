@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 @Composable
 fun TenetAccountSetupDialog(
@@ -44,7 +46,14 @@ fun TenetAccountSetupDialog(
     var login by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var vin by remember { mutableStateOf("") }
-    val statusIsWarning = statusMessage?.let { message ->
+    var visibleStatusMessage by remember(statusMessage) { mutableStateOf(statusMessage) }
+    LaunchedEffect(statusMessage) {
+        if (!statusMessage.isNullOrBlank()) {
+            delay(5_000L)
+            visibleStatusMessage = null
+        }
+    }
+    val statusIsWarning = visibleStatusMessage?.let { message ->
         listOf("недоступ", "ошиб", "не найден", "не удалось", "не прошла", "503", "сбой").any { marker ->
             message.contains(marker, ignoreCase = true)
         }
@@ -97,7 +106,7 @@ fun TenetAccountSetupDialog(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
-                statusMessage?.let {
+                visibleStatusMessage?.let {
                     Text(
                         it,
                         color = when {

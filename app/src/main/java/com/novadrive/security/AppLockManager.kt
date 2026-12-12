@@ -15,6 +15,38 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
     val lockoutUntilMillis: Long get() = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
     val failedAttempts: Int get() = prefs.getInt(KEY_FAILED_ATTEMPTS, 0)
 
+    data class BackgroundSession(val atMillis: Long, val wasUnlocked: Boolean)
+
+    /** Store the moment the app leaves foreground and whether it was already locked. */
+    fun recordBackgrounded(wasUnlocked: Boolean, nowMillis: Long = System.currentTimeMillis()) {
+        prefs.edit()
+            .putLong(KEY_BACKGROUNDED_AT, nowMillis)
+            .putBoolean(KEY_WAS_UNLOCKED_AT_BACKGROUND, wasUnlocked)
+            .commit()
+    }
+
+    /**
+     * Restores a running session only if it was unlocked before backgrounding and returned
+     * within the one-minute grace period. A missing timestamp stays locked (cold start).
+     */
+    fun restoreSessionWithinGrace(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val backgroundSession = consumeBackgroundedSession() ?: return false
+        val elapsed = nowMillis - backgroundSession.atMillis
+        return backgroundSession.wasUnlocked && elapsed in 0 until BACKGROUND_GRACE_MILLIS
+    }
+
+    /** Consumes the timestamp on foreground; null means there was no recorded backgrounding. */
+    fun consumeBackgroundedSession(): BackgroundSession? {
+        val timestamp = prefs.getLong(KEY_BACKGROUNDED_AT, 0L)
+        val wasUnlocked = prefs.getBoolean(KEY_WAS_UNLOCKED_AT_BACKGROUND, false)
+        prefs.edit().remove(KEY_BACKGROUNDED_AT).remove(KEY_WAS_UNLOCKED_AT_BACKGROUND).commit()
+        return if (timestamp > 0L) BackgroundSession(timestamp, wasUnlocked) else null
+    }
+
+    fun clearBackgroundedAt() {
+        prefs.edit().remove(KEY_BACKGROUNDED_AT).remove(KEY_WAS_UNLOCKED_AT_BACKGROUND).apply()
+    }
+
     fun configurePin(pin: String) {
         require(AppPinPolicy.isValid(pin)) { AppPinPolicy.validationError(pin) ?: "Invalid PIN" }
         val salt = ByteArray(16).also(SecureRandom()::nextBytes)
@@ -23,12 +55,16 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
         prefs.edit()
             .putBoolean(KEY_CONFIGURED, true)
             .putInt(KEY_FAILED_ATTEMPTS, 0)
+            .putInt(KEY_LOCKOUT_LEVEL, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)
+            .remove(KEY_BACKGROUNDED_AT)
+            .remove(KEY_WAS_UNLOCKED_AT_BACKGROUND)
             .apply()
     }
 
-    fun verifyPin(pin: String): Boolean {
+    fun verifyPin(pin: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
         if (!isConfigured || !pin.matches(Regex("\\d{6}"))) return false
+        if (nowMillis < lockoutUntilMillis) return false
         val saltText = vault.get(KEY_SALT) ?: return false
         val hashText = vault.get(KEY_HASH) ?: return false
         val salt = android.util.Base64.decode(saltText, android.util.Base64.NO_WRAP)
@@ -36,14 +72,26 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
         val actual = derive(pin, salt)
         val valid = MessageDigest.isEqual(expected, actual)
         if (valid) {
-            prefs.edit().putInt(KEY_FAILED_ATTEMPTS, 0).putLong(KEY_LOCKOUT_UNTIL, 0L).apply()
+            prefs.edit()
+                .putInt(KEY_FAILED_ATTEMPTS, 0)
+                .putInt(KEY_LOCKOUT_LEVEL, 0)
+                .putLong(KEY_LOCKOUT_UNTIL, 0L)
+                .remove(KEY_BACKGROUNDED_AT)
+                .remove(KEY_WAS_UNLOCKED_AT_BACKGROUND)
+                .apply()
         } else {
             val attempts = failedAttempts + 1
-            val delay = if (attempts >= 5) 30_000L else 0L
-            prefs.edit()
-                .putInt(KEY_FAILED_ATTEMPTS, if (attempts >= 5) 0 else attempts)
-                .putLong(KEY_LOCKOUT_UNTIL, if (delay > 0) System.currentTimeMillis() + delay else 0L)
-                .apply()
+            if (attempts >= FAILED_ATTEMPTS_BEFORE_LOCKOUT) {
+                val level = prefs.getInt(KEY_LOCKOUT_LEVEL, 0).coerceIn(0, LOCKOUT_DURATIONS.size - 1)
+                val delayMillis = LOCKOUT_DURATIONS[level]
+                prefs.edit()
+                    .putInt(KEY_FAILED_ATTEMPTS, 0)
+                    .putInt(KEY_LOCKOUT_LEVEL, (level + 1).coerceAtMost(LOCKOUT_DURATIONS.size - 1))
+                    .putLong(KEY_LOCKOUT_UNTIL, nowMillis + delayMillis)
+                    .apply()
+            } else {
+                prefs.edit().putInt(KEY_FAILED_ATTEMPTS, attempts).apply()
+            }
         }
         return valid
     }
@@ -59,7 +107,10 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
             .putBoolean(KEY_CONFIGURED, false)
             .putBoolean(KEY_BIOMETRIC, false)
             .putInt(KEY_FAILED_ATTEMPTS, 0)
+            .putInt(KEY_LOCKOUT_LEVEL, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)
+            .remove(KEY_BACKGROUNDED_AT)
+            .remove(KEY_WAS_UNLOCKED_AT_BACKGROUND)
             .apply()
     }
 
@@ -72,14 +123,21 @@ class AppLockManager(context: Context, private val vault: AndroidSecretVault) {
         }
     }
 
-    private companion object {
-        const val KEY_CONFIGURED = "pin_configured"
-        const val KEY_BIOMETRIC = "biometric_enabled"
-        const val KEY_FAILED_ATTEMPTS = "failed_attempts"
-        const val KEY_LOCKOUT_UNTIL = "lockout_until"
-        const val KEY_SALT = "app_lock.pin_salt"
-        const val KEY_HASH = "app_lock.pin_hash"
-        const val PBKDF2_ITERATIONS = 180_000
-        const val HASH_BITS = 256
+    companion object {
+        const val BACKGROUND_GRACE_MILLIS = 60_000L
+        const val FAILED_ATTEMPTS_BEFORE_LOCKOUT = 3
+        val LOCKOUT_DURATIONS = longArrayOf(30_000L, 60_000L, 300_000L)
+
+        private const val KEY_CONFIGURED = "pin_configured"
+        private const val KEY_BIOMETRIC = "biometric_enabled"
+        private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
+        private const val KEY_LOCKOUT_LEVEL = "lockout_level"
+        private const val KEY_LOCKOUT_UNTIL = "lockout_until"
+        private const val KEY_BACKGROUNDED_AT = "backgrounded_at"
+        private const val KEY_WAS_UNLOCKED_AT_BACKGROUND = "was_unlocked_at_background"
+        private const val KEY_SALT = "app_lock.pin_salt"
+        private const val KEY_HASH = "app_lock.pin_hash"
+        private const val PBKDF2_ITERATIONS = 180_000
+        private const val HASH_BITS = 256
     }
 }

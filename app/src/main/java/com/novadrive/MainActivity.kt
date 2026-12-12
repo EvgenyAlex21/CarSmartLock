@@ -135,6 +135,7 @@ import com.novadrive.data.source.starline.StarLineCommandSafety
 import com.novadrive.data.source.starline.StarLineCommandProtocol
 import com.novadrive.data.source.starline.StarLinePositionFreshness
 import com.novadrive.data.source.starline.StarLineControl
+import com.novadrive.ui.AutoClearTransientMessage
 import com.novadrive.ui.RemindersScreen
 import com.novadrive.ui.NotificationSettingsScreen
 import com.novadrive.ui.GeofencesScreen
@@ -239,12 +240,20 @@ private fun NovaDriveApp() {
     val vault = remember(context) { AndroidSecretVault(context) }
     val lockManager = remember(context, vault) { AppLockManager(context, vault) }
     var configured by remember(lockManager) { mutableStateOf(lockManager.isConfigured) }
-    var unlocked by remember(lockManager) { mutableStateOf(!lockManager.isConfigured) }
+    val restoredSession = remember(lockManager) {
+        !lockManager.isConfigured || lockManager.restoreSessionWithinGrace()
+    }
+    var unlocked by remember(lockManager) { mutableStateOf(restoredSession) }
     var setupPinCreated by remember(lockManager) { mutableStateOf(false) }
     var biometricEnabled by remember(lockManager) { mutableStateOf(lockManager.biometricEnabled) }
+    var biometricPromptToken by remember(lockManager) {
+        mutableStateOf(if (lockManager.isConfigured && !restoredSession && lockManager.biometricEnabled) 1 else 0)
+    }
+    var lockoutUntil by remember(lockManager) { mutableStateOf(lockManager.lockoutUntilMillis) }
     var manageLock by remember { mutableStateOf(false) }
     var managePinVerified by remember { mutableStateOf(false) }
     var recoveryMessage by remember { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(recoveryMessage) { recoveryMessage = null }
     val biometricAvailable = remember(activity) {
         activity?.let { host ->
             host.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) &&
@@ -256,9 +265,28 @@ private fun NovaDriveApp() {
 
     DisposableEffect(lifecycleOwner, configured) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && configured) {
-                unlocked = false
-                manageLock = false
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    // Keep the app unlocked for a short app-switch grace period.
+                    if (configured) lockManager.recordBackgrounded(wasUnlocked = unlocked)
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (configured) {
+                        val backgroundSession = lockManager.consumeBackgroundedSession()
+                        if (backgroundSession != null) {
+                            val elapsed = System.currentTimeMillis() - backgroundSession.atMillis
+                            if (!backgroundSession.wasUnlocked || elapsed < 0L || elapsed >= AppLockManager.BACKGROUND_GRACE_MILLIS) {
+                                unlocked = false
+                                manageLock = false
+                                managePinVerified = false
+                                recoveryMessage = null
+                                lockoutUntil = lockManager.lockoutUntilMillis
+                                if (biometricEnabled && biometricAvailable) biometricPromptToken += 1
+                            }
+                        }
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -338,6 +366,7 @@ private fun NovaDriveApp() {
             message = recoveryMessage,
             onPinAccepted = { pin ->
                 lockManager.configurePin(pin)
+                lockoutUntil = lockManager.lockoutUntilMillis
                 setupPinCreated = true
                 recoveryMessage = null
             },
@@ -356,6 +385,7 @@ private fun NovaDriveApp() {
             onBiometric = {
                 launchBiometric(onSuccess = {
                     lockManager.setBiometricEnabled(true)
+                    lockManager.clearBackgroundedAt()
                     biometricEnabled = true
                     configured = true
                     unlocked = true
@@ -366,6 +396,7 @@ private fun NovaDriveApp() {
             onDisableBiometric = {},
             onRecover = null,
             onCancel = {
+                lockManager.clearBackgroundedAt()
                 configured = true
                 unlocked = true
                 setupPinCreated = false
@@ -378,17 +409,25 @@ private fun NovaDriveApp() {
             biometricEnabled = biometricEnabled,
             biometricAvailable = biometricAvailable,
             message = recoveryMessage,
+            lockoutUntilMillis = lockoutUntil,
+            biometricPromptToken = biometricPromptToken,
             onPinAccepted = { pin ->
-                if (System.currentTimeMillis() < lockManager.lockoutUntilMillis) {
-                    recoveryMessage = "Слишком много попыток. Подожди 30 секунд."
-                } else if (lockManager.verifyPin(pin)) {
+                val accepted = lockManager.verifyPin(pin)
+                lockoutUntil = lockManager.lockoutUntilMillis
+                if (accepted) {
+                    lockManager.clearBackgroundedAt()
                     unlocked = true
                     recoveryMessage = null
                 } else {
-                    recoveryMessage = if (lockManager.lockoutUntilMillis > System.currentTimeMillis()) "Пять неверных попыток. Вход временно заблокирован на 30 секунд." else "Неверный PIN-код."
+                    recoveryMessage = if (lockoutUntil > System.currentTimeMillis()) null else "Неверный PIN-код."
                 }
             },
-            onBiometric = { launchBiometric(onSuccess = { unlocked = true; manageLock = false; recoveryMessage = null }) },
+            onBiometric = { launchBiometric(onSuccess = {
+                lockManager.clearBackgroundedAt()
+                unlocked = true
+                manageLock = false
+                recoveryMessage = null
+            }) },
             onDisableBiometric = {
                 lockManager.setBiometricEnabled(false)
                 biometricEnabled = false
@@ -429,25 +468,24 @@ private fun NovaDriveApp() {
                     biometricEnabled = biometricEnabled,
                     biometricAvailable = biometricAvailable,
                     message = recoveryMessage,
+                    lockoutUntilMillis = lockoutUntil,
+                    biometricPromptToken = biometricPromptToken,
                     onPinAccepted = { pin ->
                         if (!managePinVerified) {
-                            if (System.currentTimeMillis() < lockManager.lockoutUntilMillis) {
-                                recoveryMessage = "Слишком много попыток. Подожди 30 секунд."
-                            } else if (lockManager.verifyPin(pin)) {
+                            val accepted = lockManager.verifyPin(pin)
+                            lockoutUntil = lockManager.lockoutUntilMillis
+                            if (accepted) {
                                 managePinVerified = true
                                 recoveryMessage = "Текущий PIN подтверждён. Теперь задай новый PIN ниже."
                             } else {
-                                recoveryMessage = if (lockManager.lockoutUntilMillis > System.currentTimeMillis())
-                                    "Пять неверных попыток. Подожди 30 секунд."
-                                else "Неверный PIN-код."
+                                recoveryMessage = if (lockoutUntil > System.currentTimeMillis()) null else "Неверный PIN-код."
                             }
-                        } else {
-                            if (pin.matches(Regex("\\d{6}"))) {
-                                lockManager.configurePin(pin)
-                                managePinVerified = false
-                                manageLock = false
-                                recoveryMessage = null
-                            }
+                        } else if (pin.matches(Regex("\\d{6}")) && AppPinPolicy.isValid(pin)) {
+                            lockManager.configurePin(pin)
+                            lockoutUntil = lockManager.lockoutUntilMillis
+                            managePinVerified = false
+                            manageLock = false
+                            recoveryMessage = null
                         }
                     },
                     onBiometric = {},
@@ -472,6 +510,8 @@ private fun AppLockScreen(
     biometricEnabled: Boolean,
     biometricAvailable: Boolean,
     message: String?,
+    lockoutUntilMillis: Long = 0L,
+    biometricPromptToken: Int = 0,
     onPinAccepted: (String) -> Unit,
     onBiometric: () -> Unit,
     onDisableBiometric: () -> Unit,
@@ -483,7 +523,7 @@ private fun AppLockScreen(
     var pin by remember(mode) { mutableStateOf("") }
     var step by rememberSaveable(mode) { mutableStateOf(0) }
     var localError by remember(mode) { mutableStateOf<String?>(null) }
-    var biometricPromptStarted by remember(mode) { mutableStateOf(false) }
+    AutoClearTransientMessage(localError) { localError = null }
     var lastSubmittedPin by remember(mode) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(message, mode) {
@@ -492,19 +532,33 @@ private fun AppLockScreen(
 
     // When fingerprint login is enabled, offer it immediately on entering the lock screen.
     // PIN remains visible and available as the fallback after cancellation or failed recognition.
-    LaunchedEffect(mode, biometricEnabled, biometricAvailable) {
-        if (mode == AppLockMode.UNLOCK && biometricEnabled && biometricAvailable && !biometricPromptStarted) {
-            biometricPromptStarted = true
+    LaunchedEffect(mode, biometricEnabled, biometricAvailable, biometricPromptToken) {
+        if (mode == AppLockMode.UNLOCK && biometricEnabled && biometricAvailable) {
             onBiometric()
         }
     }
 
-    // Verify the six-digit code as soon as the user finishes entering it.
-    // The effect key prevents repeated verification during unrelated recompositions.
-    LaunchedEffect(pin, mode, step) {
-        if (pin.length == 6 && (mode == AppLockMode.UNLOCK || (mode == AppLockMode.MANAGE && step == 0))) {
-            lastSubmittedPin = pin
-            onPinAccepted(pin)
+    var clockNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lockoutUntilMillis) {
+        while (lockoutUntilMillis > System.currentTimeMillis()) {
+            clockNow = System.currentTimeMillis()
+            delay(250L)
+        }
+        clockNow = System.currentTimeMillis()
+    }
+    val lockoutRemainingMillis = (lockoutUntilMillis - clockNow).coerceAtLeast(0L)
+    val lockoutActive = (mode == AppLockMode.UNLOCK || (mode == AppLockMode.MANAGE && step == 0)) && lockoutRemainingMillis > 0L
+    val lockoutSeconds = ((lockoutRemainingMillis + 999L) / 1000L).toInt()
+    val lockoutClock = "%02d:%02d".format(lockoutSeconds / 60, lockoutSeconds % 60)
+
+    // Verify immediately after six digits. Clear the field after each attempt so the same
+    // wrong code is never resubmitted when a temporary lockout expires.
+    LaunchedEffect(pin, mode, step, lockoutActive) {
+        if (!lockoutActive && pin.length == 6 && (mode == AppLockMode.UNLOCK || (mode == AppLockMode.MANAGE && step == 0))) {
+            val submitted = pin
+            lastSubmittedPin = submitted
+            onPinAccepted(submitted)
+            pin = ""
         }
     }
 
@@ -556,6 +610,40 @@ private fun AppLockScreen(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (lockoutActive) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                "Вход временно заблокирован",
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Text(
+                                "Повторить через $lockoutClock",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                            Text(
+                                "Три неверные попытки PIN-кода",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                }
 
                 if (mode == AppLockMode.SETUP) {
                     OutlinedTextField(
@@ -631,6 +719,7 @@ private fun AppLockScreen(
                         value = pin,
                         onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null },
                         label = { Text("PIN-код") }, singleLine = true,
+                        enabled = !lockoutActive,
                         isError = pinRejected,
                         trailingIcon = {
                             if (pinRejected) Icon(Icons.Outlined.Cancel, contentDescription = "PIN неверный", tint = MaterialTheme.colorScheme.error)
@@ -648,6 +737,7 @@ private fun AppLockScreen(
                             value = pin,
                             onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null },
                             label = { Text("Текущий PIN-код") }, singleLine = true,
+                            enabled = !lockoutActive,
                             isError = pinRejected,
                             trailingIcon = {
                                 if (pinRejected) Icon(Icons.Outlined.Cancel, contentDescription = "PIN неверный", tint = MaterialTheme.colorScheme.error)
@@ -707,7 +797,7 @@ private fun AppLockScreen(
                 }
 
                 val visibleMessage = localError ?: message
-                visibleMessage?.let { text ->
+                visibleMessage?.takeUnless { lockoutActive }?.let { text ->
                     val isInfo = text.startsWith("Текущий PIN подтверждён") ||
                         text.startsWith("PIN сброшен") ||
                         text.startsWith("Отпечаток включён")
@@ -781,9 +871,34 @@ private fun NovaDriveMainApp(
     var securityCommandBusy by remember { mutableStateOf(false) }
     var quickTelemetryCommandBusy by remember { mutableStateOf(false) }
     var securityCommandMessage by remember { mutableStateOf<String?>(null) }
+    AutoClearTransientMessage(starLineError) { starLineError = null }
+    AutoClearTransientMessage(starLineRefreshMessage) { starLineRefreshMessage = null }
+    AutoClearTransientMessage(starLineControlsError) { starLineControlsError = null }
+    AutoClearTransientMessage(starLineComfortError) { starLineComfortError = null }
+    AutoClearTransientMessage(starLineSettingsError) { starLineSettingsError = null }
+    AutoClearTransientMessage(starLinePushError) { starLinePushError = null }
+    AutoClearTransientMessage(vehicleProfileSaveMessage) { vehicleProfileSaveMessage = null }
+    AutoClearTransientMessage(starLineObdError) { starLineObdError = null }
+    AutoClearTransientMessage(starLineTrackError) { starLineTrackError = null }
+    AutoClearTransientMessage(historyCloudError) { historyCloudError = null }
+    AutoClearTransientMessage(securityCommandMessage) { securityCommandMessage = null }
     var engineRuntimeEndsAtEpochSeconds by rememberSaveable { mutableStateOf<Long?>(null) }
     var fuelDisplayInLitres by rememberSaveable { mutableStateOf(false) }
     var fuelTankCapacityLitres by rememberSaveable { mutableStateOf(51) }
+    LaunchedEffect(selectedTab, profileToolRoute) {
+        starLineError = null
+        starLineRefreshMessage = null
+        starLineControlsError = null
+        starLineComfortError = null
+        starLineSettingsError = null
+        starLinePushError = null
+        vehicleProfileSaveMessage = null
+        starLineObdError = null
+        starLineTrackError = null
+        historyCloudError = null
+        securityCommandMessage = null
+    }
+
     // UI acknowledgement is separate from raw telemetry: set only after A97 explicitly
     // confirms the start command, and clear after a later fresh read confirms it is stopped.
     var engineStartUiConfirmed by rememberSaveable { mutableStateOf(false) }
