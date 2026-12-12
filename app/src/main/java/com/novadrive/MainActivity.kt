@@ -5,10 +5,16 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.content.Intent
+import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -154,6 +160,7 @@ import com.novadrive.data.history.StarLineHistoryDiff
 import com.novadrive.data.history.VehicleHistoryEvent
 import com.novadrive.data.history.VehicleHistoryStore
 import com.novadrive.security.AndroidSecretVault
+import com.novadrive.security.AppLockManager
 import com.novadrive.ui.StarLineSetupDialog
 import com.novadrive.ui.VehicleMapView
 import com.novadrive.ui.TenetT7Visualization
@@ -171,7 +178,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.security.MessageDigest
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { NovaDriveTheme { NovaDriveApp() } }
@@ -214,13 +221,295 @@ private fun buildAutoHistorySyncVaultKey(deviceId: String, prefix: String): Stri
     return prefix + digest
 }
 
+private enum class AppLockMode { SETUP, UNLOCK, MANAGE }
+
+private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is ContextWrapper -> baseContext.findFragmentActivity()
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NovaDriveApp() {
+    val context = LocalContext.current.applicationContext
+    val activity = LocalContext.current.findFragmentActivity()
+    val vault = remember(context) { AndroidSecretVault(context) }
+    val lockManager = remember(context, vault) { AppLockManager(context, vault) }
+    var configured by remember(lockManager) { mutableStateOf(lockManager.isConfigured) }
+    var unlocked by remember(lockManager) { mutableStateOf(!lockManager.isConfigured) }
+    var biometricEnabled by remember(lockManager) { mutableStateOf(lockManager.biometricEnabled) }
+    var manageLock by remember { mutableStateOf(false) }
+    var managePinVerified by remember { mutableStateOf(false) }
+    var recoveryMessage by remember { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, configured) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && configured) {
+                unlocked = false
+                manageLock = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun launchBiometric(onSuccess: () -> Unit, deviceCredentialOnly: Boolean = false) {
+        val host = activity ?: run {
+            recoveryMessage = "Не удалось открыть системную проверку на этом устройстве."
+            Toast.makeText(context, recoveryMessage, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!deviceCredentialOnly) {
+            val availability = BiometricManager.from(host).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            if (availability != BiometricManager.BIOMETRIC_SUCCESS) {
+                recoveryMessage = "На телефоне нет доступного отпечатка или биометрия не настроена. Можно войти по PIN-коду."
+                Toast.makeText(host, recoveryMessage, Toast.LENGTH_LONG).show()
+                return
+            }
+        }
+        val prompt = BiometricPrompt(
+            host,
+            ContextCompat.getMainExecutor(host),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    recoveryMessage = null
+                    onSuccess()
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    recoveryMessage = if (deviceCredentialOnly) {
+                        "Сброс PIN не выполнен. Подтверди блокировку телефона или используй PIN приложения."
+                    } else null
+                    if (recoveryMessage != null) Toast.makeText(host, recoveryMessage, Toast.LENGTH_LONG).show()
+                }
+            }
+        )
+        val builder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle(if (deviceCredentialOnly) "Подтверждение владельца телефона" else "Вход в NovaDrive")
+            .setSubtitle(if (deviceCredentialOnly) "Подтверди отпечаток или системный PIN телефона для сброса PIN NovaDrive" else "Подтверди личность отпечатком пальца")
+        if (deviceCredentialOnly) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                builder.setDeviceCredentialAllowed(true)
+            }
+        } else {
+            builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            builder.setNegativeButtonText("Использовать PIN NovaDrive")
+        }
+        runCatching { prompt.authenticate(builder.build()) }
+            .onFailure {
+                recoveryMessage = "Системная проверка недоступна. Используй PIN-код приложения."
+                Toast.makeText(host, recoveryMessage, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    if (!configured) {
+        AppLockScreen(
+            mode = AppLockMode.SETUP,
+            biometricEnabled = false,
+            message = recoveryMessage,
+            onPinAccepted = { pin ->
+                lockManager.configurePin(pin)
+                configured = true
+                unlocked = true
+                recoveryMessage = null
+            },
+            onBiometric = {
+                launchBiometric(onSuccess = {
+                    lockManager.setBiometricEnabled(true)
+                    biometricEnabled = true
+                    recoveryMessage = "Отпечаток включён. Теперь сохрани PIN-код."
+                })
+            },
+            onDisableBiometric = {},
+            onRecover = null,
+            onCancel = null
+        )
+    } else if (!unlocked) {
+        AppLockScreen(
+            mode = AppLockMode.UNLOCK,
+            biometricEnabled = biometricEnabled,
+            message = recoveryMessage,
+            onPinAccepted = { pin ->
+                if (System.currentTimeMillis() < lockManager.lockoutUntilMillis) {
+                    recoveryMessage = "Слишком много попыток. Подожди 30 секунд."
+                } else if (lockManager.verifyPin(pin)) {
+                    unlocked = true
+                    recoveryMessage = null
+                } else {
+                    recoveryMessage = if (lockManager.lockoutUntilMillis > System.currentTimeMillis()) "Пять неверных попыток. Вход временно заблокирован на 30 секунд." else "Неверный PIN-код."
+                }
+            },
+            onBiometric = { launchBiometric(onSuccess = { unlocked = true; manageLock = false; recoveryMessage = null }) },
+            onDisableBiometric = {
+                lockManager.setBiometricEnabled(false)
+                biometricEnabled = false
+                recoveryMessage = "Вход по отпечатку отключён. PIN-код остаётся активным."
+            },
+            onRecover = {
+                launchBiometric(onSuccess = {
+                    lockManager.resetAfterDeviceCredential()
+                    configured = false
+                    unlocked = true
+                    manageLock = false
+                    biometricEnabled = false
+                    recoveryMessage = "PIN сброшен. Создай новый PIN-код. Данные StarLine не затронуты."
+                }, deviceCredentialOnly = true)
+            },
+            onCancel = null
+        )
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            NovaDriveMainApp(
+                biometricEnabled = biometricEnabled,
+                onManageAppLock = { manageLock = true; managePinVerified = false; recoveryMessage = null },
+                onBiometricSettingChanged = { enabled ->
+                    if (enabled) launchBiometric(onSuccess = {
+                        lockManager.setBiometricEnabled(true)
+                        biometricEnabled = true
+                        recoveryMessage = "Вход по отпечатку включён."
+                    }) else {
+                        manageLock = true
+                        managePinVerified = false
+                        recoveryMessage = "Подтверди текущий PIN, затем отключи вход по отпечатку."
+                    }
+                }
+            )
+            if (manageLock) {
+                AppLockScreen(
+                    mode = AppLockMode.MANAGE,
+                    biometricEnabled = biometricEnabled,
+                    message = recoveryMessage,
+                    onPinAccepted = { pin ->
+                        if (!managePinVerified) {
+                            if (System.currentTimeMillis() < lockManager.lockoutUntilMillis) {
+                                recoveryMessage = "Слишком много попыток. Подожди 30 секунд."
+                            } else if (lockManager.verifyPin(pin)) {
+                                managePinVerified = true
+                                recoveryMessage = "Текущий PIN подтверждён. Теперь задай новый PIN ниже."
+                            } else {
+                                recoveryMessage = if (lockManager.lockoutUntilMillis > System.currentTimeMillis())
+                                    "Пять неверных попыток. Подожди 30 секунд."
+                                else "Неверный PIN-код."
+                            }
+                        } else {
+                            if (pin.matches(Regex("\\d{6}"))) {
+                                lockManager.configurePin(pin)
+                                managePinVerified = false
+                                manageLock = false
+                                recoveryMessage = null
+                            }
+                        }
+                    },
+                    onBiometric = {},
+                    onDisableBiometric = {
+                        lockManager.setBiometricEnabled(false)
+                        biometricEnabled = false
+                        manageLock = false
+                        managePinVerified = false
+                        recoveryMessage = null
+                    },
+                    onRecover = null,
+                    onCancel = { manageLock = false; managePinVerified = false; recoveryMessage = null }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLockScreen(
+    mode: AppLockMode,
+    biometricEnabled: Boolean,
+    message: String?,
+    onPinAccepted: (String) -> Unit,
+    onBiometric: () -> Unit,
+    onDisableBiometric: () -> Unit,
+    onRecover: (() -> Unit)?,
+    onCancel: (() -> Unit)?
+) {
+    var firstPin by remember(mode) { mutableStateOf("") }
+    var secondPin by remember(mode) { mutableStateOf("") }
+    var pin by remember(mode) { mutableStateOf("") }
+    var step by rememberSaveable(mode) { mutableStateOf(0) }
+    var localError by remember(mode) { mutableStateOf<String?>(null) }
+    LaunchedEffect(message, mode) {
+        if (mode == AppLockMode.MANAGE && message?.startsWith("Текущий PIN подтверждён") == true) step = 1
+    }
+    val title = when (mode) {
+        AppLockMode.SETUP -> "Защита NovaDrive"
+        AppLockMode.UNLOCK -> "Добро пожаловать"
+        AppLockMode.MANAGE -> "Защита приложения"
+    }
+    androidx.activity.compose.BackHandler(enabled = mode != AppLockMode.UNLOCK) { onCancel?.invoke() }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp), contentAlignment = Alignment.Center) {
+        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    when (mode) {
+                        AppLockMode.SETUP -> "Создай PIN-код из 6 цифр. Он будет нужен только при входе в NovaDrive."
+                        AppLockMode.UNLOCK -> "Введи PIN-код для входа в приложение."
+                        AppLockMode.MANAGE -> "Для изменения защиты сначала подтверди текущий PIN. Затем можно задать новый."
+                    },
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (mode == AppLockMode.SETUP) {
+                    OutlinedTextField(value = firstPin, onValueChange = { firstPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Новый PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = secondPin, onValueChange = { secondPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Повтори PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                    Button(onClick = {
+                        when {
+                            firstPin.length != 6 -> localError = "PIN должен содержать 6 цифр."
+                            firstPin != secondPin -> localError = "PIN-коды не совпадают."
+                            else -> onPinAccepted(firstPin)
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = firstPin.length == 6 && secondPin.length == 6) { Text("Сохранить PIN") }
+                    Text("Отпечаток пальца — по желанию", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = onBiometric, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Включить отпечаток") }
+                } else if (mode == AppLockMode.UNLOCK) {
+                    OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                    Button(onClick = { if (pin.length == 6) onPinAccepted(pin) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = pin.length == 6) { Text("Войти") }
+                    if (biometricEnabled) OutlinedButton(onClick = onBiometric, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Войти по отпечатку") }
+                    if (onRecover != null) TextButton(onClick = onRecover) { Text("Забыл PIN-код") }
+                } else {
+                    if (step == 0) {
+                        OutlinedTextField(value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Текущий PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                        Button(onClick = { if (pin.length == 6) onPinAccepted(pin) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = pin.length == 6) { Text("Подтвердить PIN") }
+                    } else {
+                        OutlinedTextField(value = firstPin, onValueChange = { firstPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Новый PIN-код") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = secondPin, onValueChange = { secondPin = it.filter(Char::isDigit).take(6); localError = null }, label = { Text("Повтори новый PIN") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                        Button(onClick = { if (firstPin.length == 6 && firstPin == secondPin) onPinAccepted(firstPin) else localError = "Проверь PIN и повтор ввода." }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Сохранить новый PIN") }
+                    }
+                    if (biometricEnabled && step > 0) TextButton(onClick = onDisableBiometric) { Text("Отключить отпечаток") }
+                }
+                (localError ?: message)?.let {
+                    val isInfo = it.startsWith("Текущий PIN подтверждён")
+                    Text(it, color = if (isInfo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                }
+                if (onCancel != null) TextButton(onClick = onCancel) { Text("Отмена") }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NovaDriveMainApp(
+    biometricEnabled: Boolean,
+    onManageAppLock: () -> Unit,
+    onBiometricSettingChanged: (Boolean) -> Unit
+) {
     var selectedTab by rememberSaveable { mutableStateOf(RootTab.CAR) }
     var profileToolRoute by rememberSaveable { mutableStateOf<ProfileToolRoute?>(null) }
     var profileToolParentRoute by rememberSaveable { mutableStateOf<ProfileToolRoute?>(null) }
     var starLineSetupVisible by rememberSaveable { mutableStateOf(false) }
+    var showStarLineOnboarding by rememberSaveable { mutableStateOf(false) }
     var starLineDevice by remember { mutableStateOf<StarLineDevice?>(null) }
     var starLineState by remember { mutableStateOf<StarLineState?>(null) }
     var starLineRefreshing by remember { mutableStateOf(false) }
@@ -590,8 +879,10 @@ private fun NovaDriveApp() {
     }
 
     LaunchedEffect(starLineApi) {
+        val onboardingPrefs = appContext.getSharedPreferences("novadrive.onboarding", android.content.Context.MODE_PRIVATE)
         try {
-            if (starLineApi.restoreSession()) {
+            val restored = starLineApi.restoreSession()
+            if (restored) {
                 val devices = starLineApi.loadDevices()
                 val savedId = starLineApi.savedDeviceId()
                 val selected = devices.firstOrNull { it.id == savedId } ?: devices.firstOrNull()
@@ -611,6 +902,10 @@ private fun NovaDriveApp() {
                     starLineRefreshMessage = "Состояние получено от StarLine."
                     refreshStarLineControlLibrary(selected.id)
                 }
+            } else if (starLineApi.savedLogin().isNullOrBlank() &&
+                !onboardingPrefs.getBoolean("starline_choice_done", false)
+            ) {
+                showStarLineOnboarding = true
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1444,6 +1739,9 @@ private fun NovaDriveApp() {
                     ProfileToolRoute.APP_SETTINGS -> AppSettingsScreen(
                         deviceName = starLineDevice?.name,
                         connected = starLineDevice != null,
+                        biometricEnabled = biometricEnabled,
+                        onManageAppLock = onManageAppLock,
+                        onBiometricSettingChanged = onBiometricSettingChanged,
                         onBack = { profileToolRoute = null; profileToolParentRoute = null },
                         onOpen = { route ->
                             profileToolParentRoute = ProfileToolRoute.APP_SETTINGS
@@ -1634,6 +1932,33 @@ private fun NovaDriveApp() {
                 }
             }
         }
+    }
+
+    if (showStarLineOnboarding) {
+        AlertDialog(
+            onDismissRequest = {
+                showStarLineOnboarding = false
+                appContext.getSharedPreferences("novadrive.onboarding", android.content.Context.MODE_PRIVATE)
+                    .edit().putBoolean("starline_choice_done", true).apply()
+            },
+            title = { Text("Подключить StarLine?") },
+            text = { Text("Это необязательно. Можно войти в StarLine ID сейчас или пропустить этот шаг и подключить аккаунт позже в разделе «Профиль». Если у тебя уже была сохранённая сессия, NovaDrive попробует восстановить её автоматически.") },
+            confirmButton = {
+                Button(onClick = {
+                    showStarLineOnboarding = false
+                    appContext.getSharedPreferences("novadrive.onboarding", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("starline_choice_done", true).apply()
+                    starLineSetupVisible = true
+                }) { Text("Подключить StarLine") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showStarLineOnboarding = false
+                    appContext.getSharedPreferences("novadrive.onboarding", android.content.Context.MODE_PRIVATE)
+                        .edit().putBoolean("starline_choice_done", true).apply()
+                }) { Text("Позже") }
+            }
+        )
     }
 
     if (starLineSetupVisible) {
@@ -3269,6 +3594,9 @@ private fun ProfileScreen(
 private fun AppSettingsScreen(
     deviceName: String?,
     connected: Boolean,
+    biometricEnabled: Boolean,
+    onManageAppLock: () -> Unit,
+    onBiometricSettingChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
     onOpen: (ProfileToolRoute) -> Unit
 ) {
@@ -3304,6 +3632,30 @@ private fun AppSettingsScreen(
                     Text("TENET IOV", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("ПОДКЛЮЧЕНИЕ ОТЛОЖЕНО", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
                     Text("Удалённые команды TENET T7 пока не включены: для них нужны разрешённый SDK/API и отдельная действующая IOV-сессия. Обычный вход в аккаунт TENET сам по себе не подтверждает доступ к командам.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        item { SettingsGroupTitle("БЕЗОПАСНОСТЬ ПРИЛОЖЕНИЯ") }
+        item {
+            Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Lock, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("PIN-код входа", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Запрашивается только при открытии NovaDrive", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text("Включён", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Вход по отпечатку", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (biometricEnabled) "Разрешён на этом устройстве" else "Не используется", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(checked = biometricEnabled, onCheckedChange = onBiometricSettingChanged)
+                    }
+                    OutlinedButton(onClick = onManageAppLock, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Сменить PIN-код") }
                 }
             }
         }
