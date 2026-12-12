@@ -1788,7 +1788,11 @@ class StarLineHttpApiClient(
     ): StarLineCommandResult {
         ensureSession()
         val before = loadState(deviceId, forceFresh = true)
-        if (before.isOnline == false) {
+        // CALL_DEVICE is a wake/ring action: allow it to be attempted even when the
+        // last device snapshot explicitly reports offline. The API response decides
+        // whether StarLine can route the call. Vehicle-changing commands still stop
+        // on an explicit offline state.
+        if (before.isOnline == false && command != StarLineCommand.CALL_DEVICE) {
             return StarLineCommandResult(
                 accepted = false,
                 message = "Команда не отправлена: StarLine сообщил, что выбранное устройство не в сети.",
@@ -1808,7 +1812,7 @@ class StarLineHttpApiClient(
                 before.isMoving != false -> "Снятие багажника с охраны заблокировано: нет подтверждения, что автомобиль стоит."
                 else -> null
             }
-            StarLineCommand.CALL_DEVICE -> if (before.isOnline == false) "Звонок на устройство заблокирован: A97 сообщил, что блок не в сети." else null
+            StarLineCommand.CALL_DEVICE -> null
             StarLineCommand.WEBASTO_ENABLE -> when {
                 before.isOnline != true -> "Включение Webasto заблокировано: связь с A97 не подтверждена."
                 before.isMoving != false -> "Включение Webasto заблокировано: нет подтверждения, что автомобиль стоит."
@@ -1823,8 +1827,8 @@ class StarLineHttpApiClient(
             }
             StarLineCommand.RESET_MOTOR_HOURS -> when {
                 before.isOnline == false -> "Сброс моточасов заблокирован: A97 сообщил, что блок не в сети."
-                before.isMoving != false -> "Сброс моточасов заблокирован: автомобиль должен быть подтверждённо неподвижен."
-                before.engineRunning != false -> "Сброс моточасов заблокирован: двигатель должен быть подтверждённо выключен."
+                StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) != false -> "Сброс моточасов заблокирован: нужна свежая GPS-точка, подтверждающая стоянку."
+                before.engineRunning != false || before.remoteStartActive == true -> "Сброс моточасов заблокирован: двигатель и дистанционный запуск должны быть выключены."
                 before.motorHours == null -> "Сброс моточасов заблокирован: текущее значение счётчика не получено."
                 else -> null
             }

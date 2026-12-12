@@ -19,7 +19,7 @@ checks = {
     "search and expandable group interaction are wired": 'expandedSettingsGroup = if (expanded) "" else title' in ui and 'Поиск по настройкам' in ui,
     "entry availability is based on actual returned settings/state": 'fun entryStatus(groupTitle: String, entry: String)' in ui and 'Нет подтверждённых данных' in ui,
     "Smart Comfort is no longer duplicated in the settings overview": 'onOpenSmartComfort: () -> Unit' not in ui and 'Открыть управление комфортом по CAN' not in ui and 'Открыть настройки умного климата' not in ui,
-    "Smart Comfort opens from Control and returns to the originating tab": 'profileToolReturnTab = RootTab.CONTROL' in main and 'BackHandler(enabled = selectedTab == RootTab.PROFILE && profileToolRoute == ProfileToolRoute.SMART_COMFORT)' in main and 'if (parent == null) selectedTab = profileToolReturnTab' in main,
+    "Smart Comfort is rendered inside Control and keeps the Control tab selected": 'RootTab.CONTROL -> if (profileToolRoute == ProfileToolRoute.SMART_COMFORT)' in main and 'BackHandler(enabled = selectedTab == RootTab.CONTROL && profileToolRoute == ProfileToolRoute.SMART_COMFORT)' in main and 'onBack = { profileToolRoute = null; profileToolParentRoute = null }' in main and 'profileToolReturnTab' not in main,
     "SIM navigation opens existing SIM screen": 'onOpenSim = { profileToolRoute = ProfileToolRoute.SIM }' in main,
     "remote start and sensor writers remain typed": 'saveRemoteStartSettings' in api and 'saveSensorSettings' in api and 'onSaveSensors' in ui,
     "generic arbitrary JSON write remains absent": 'saveGenericSettings' not in api and 'authenticatedPostJson(settingsWritePath(deviceId, section)' not in api,

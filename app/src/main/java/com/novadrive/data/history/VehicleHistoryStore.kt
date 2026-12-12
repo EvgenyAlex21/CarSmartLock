@@ -62,6 +62,6 @@ class VehicleHistoryStore(context: Context) {
     private companion object {
         const val PREFERENCES_NAME = "novadrive_vehicle_history"
         const val KEY_EVENTS = "events_v1"
-        const val MAX_EVENTS = 100
+        const val MAX_EVENTS = 1_000
     }
 }

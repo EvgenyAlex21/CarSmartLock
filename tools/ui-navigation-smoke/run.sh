@@ -15,7 +15,7 @@ checks = {
     "notification settings can return to event center": "profileToolParentRoute = ProfileToolRoute.NOTIFICATION_CENTER" in main,
     "missing online flag is tolerated after forced fresh state read": "state.isOnline == false" in safety and "loadState(deviceId, forceFresh = true)" in api,
     "writes block explicit offline but tolerate omitted online field": api.count("if (before.isOnline == false)") >= 2,
-    "control UI distinguishes omitted online field": "API ответил; отдельное поле online не предусмотрено" in main and "state.isOnline != false" in main,
+    "control UI uses a response indicator, not raw online-field diagnostic text": 'ReadinessLine("Ответ блока A97", state != null && starLineError.isNullOrBlank()' in main and "API ответил; отдельное поле online не предусмотрено" not in main and "state.isOnline != false" in main,
 }
 for label, ok in checks.items():
     if not ok:

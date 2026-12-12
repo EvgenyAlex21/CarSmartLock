@@ -276,6 +276,7 @@ fun VehicleProfileEditorScreen(
     var plate by rememberSaveable(profile?.registrationPlate) { mutableStateOf(profile?.registrationPlate.orEmpty()) }
     var vin by rememberSaveable(profile?.vin) { mutableStateOf(profile?.vin.orEmpty()) }
     var category by rememberSaveable(profile?.category) { mutableStateOf(profile?.category ?: "Легковой") }
+    var driveLayout by rememberSaveable(profile?.driveLayout) { mutableStateOf(profile?.driveLayout ?: "2WD") }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     // Official StarLine 3.9.2692 CarType enum: UNKNOWN, CAR, TRUCK, BUS.
     val categories = listOf("Легковой", "Грузовой", "Автобус", "Неизвестно")
@@ -296,6 +297,23 @@ fun VehicleProfileEditorScreen(
                             }
                         }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    Text("Привод и объём топливного бака", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("2WD" to "2WD · 51 л", "4WD" to "4WD · 57 л").forEach { (layout, label) ->
+                            val selected = driveLayout == layout
+                            if (selected) {
+                                Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
+                                    Text(label, fontSize = 11.sp)
+                                }
+                            } else {
+                                OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
+                                    Text(label, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    Text("Выбор сохраняется в NovaDrive и используется для пересчёта топлива из процентов в литры. Он не меняет конфигурацию CAN или привод автомобиля.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!error.isNullOrBlank()) Text(error!!, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                     if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 11.sp)
                     Button(
@@ -304,7 +322,7 @@ fun VehicleProfileEditorScreen(
                             when {
                                 !hasSelectedDevice -> error = "Сначала подключи устройство StarLine."
                                 normalizedVin.isNotEmpty() && (normalizedVin.length != 17 || normalizedVin.any { !it.isLetterOrDigit() || it in "IOQ" }) -> error = "VIN должен содержать 17 символов и не включать I, O или Q."
-                                else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category))
+                                else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout))
                             }
                         },
                         enabled = hasSelectedDevice && !saving && !readOnly,
@@ -323,7 +341,7 @@ fun VehicleProfileEditorScreen(
             Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Важно", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Название, VIN, госномер и категория сохраняются через профиль StarLine (/info). Категории сопоставлены с официальным enum StarLine 2: car, truck, bus, unknown. После записи NovaDrive перечитывает профиль.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Название, VIN, госномер и категория сохраняются через профиль StarLine (/info). Привод 2WD/4WD хранится локально в NovaDrive только для оценки объёма топлива: 51 л для 2WD и 57 л для 4WD.", fontSize = 10.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

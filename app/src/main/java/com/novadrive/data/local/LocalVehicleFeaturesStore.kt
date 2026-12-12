@@ -33,7 +33,9 @@ data class LocalVehicleProfile(
     val vehicleName: String = "",
     val registrationPlate: String = "",
     val vin: String = "",
-    val category: String = "Легковой"
+    val category: String = "Легковой",
+    /** Local trim metadata used only for fuel-volume estimation; never sent to StarLine. */
+    val driveLayout: String = "2WD"
 )
 
 data class VehicleGeofence(
@@ -158,7 +160,8 @@ class LocalVehicleFeaturesStore(context: Context) {
                 vehicleName = json.optString("vehicle_name", ""),
                 registrationPlate = json.optString("registration_plate", ""),
                 vin = json.optString("vin", ""),
-                category = json.optString("category", "Легковой")
+                category = json.optString("category", "Легковой"),
+                driveLayout = json.optString("drive_layout", "2WD").let { if (it == "4WD") "4WD" else "2WD" }
             )
         }.getOrNull()
     }
@@ -169,7 +172,8 @@ class LocalVehicleFeaturesStore(context: Context) {
         val normalized = profile.copy(
             vehicleName = profile.vehicleName.trim(),
             registrationPlate = profile.registrationPlate.trim().uppercase(),
-            vin = profile.vin.trim().uppercase()
+            vin = profile.vin.trim().uppercase(),
+            driveLayout = if (profile.driveLayout == "4WD") "4WD" else "2WD"
         )
         if (normalized.vin.isNotEmpty()) require(normalized.vin.length == 17 && normalized.vin.all { it.isLetterOrDigit() && it !in "IOQ" }) {
             "VIN должен содержать 17 символов и не включать I, O или Q."
@@ -179,6 +183,7 @@ class LocalVehicleFeaturesStore(context: Context) {
             .put("registration_plate", normalized.registrationPlate)
             .put("vin", normalized.vin)
             .put("category", normalized.category)
+            .put("drive_layout", normalized.driveLayout)
             .toString()).apply()
         return normalized
     }

@@ -31,8 +31,10 @@ internal object StarLinePayloadMapper {
         val aggregateDoorOpen = firstBoolean(state, "door")
         val individualDoorFlags = listOf(driverDoorOpen, frontPassengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen)
         val anyDoorOpen = when {
-            aggregateDoorOpen == true || individualDoorFlags.any { it == true } -> true
-            aggregateDoorOpen == false || individualDoorFlags.all { it == false } -> false
+            // Any individual open flag wins over a stale/contradictory aggregate bit.
+            individualDoorFlags.any { it == true } || aggregateDoorOpen == true -> true
+            individualDoorFlags.all { it == false } -> false
+            aggregateDoorOpen == false -> false
             else -> null
         }
         val obdTs = firstLong(obd, "ts")
