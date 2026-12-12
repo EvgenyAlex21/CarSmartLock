@@ -99,6 +99,8 @@ import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineCommand
 import com.novadrive.data.source.starline.StarLineControl
 import com.novadrive.data.source.starline.StarLineObservedActionCatalog
+import com.novadrive.data.source.tenet.TenetIovFeatureCatalog
+import com.novadrive.data.source.tenet.TenetIovEvidence
 import com.novadrive.data.history.StarLineHistoryDiff
 import com.novadrive.data.history.VehicleHistoryEvent
 import com.novadrive.data.history.VehicleHistoryStore
@@ -131,12 +133,12 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
 
 private enum class IntegrationDialog(val title: String, val body: String) {
     TENET(
-        "Подключение TENET IOV",
-        "Для реального подключения нужен официальный IOV SDK/API и разрешение на его использование сторонним приложением. Декомпиляция официального APK сама по себе не является разрешённым SDK. Пока команды автомобиля заблокированы."
+        "TENET IOV · статус интеграции",
+        "По твоему подтверждению, IOV уже активирован в официальном приложении TENET: доступны дистанционный запуск, двери и климат. Это не означает, что NovaDrive получил собственную IOV-сессию.\n\nВ декомпиляции TENET 2.0.1 найден отдельный мост IovTelematics. Для его initialize нужны VIN, IOV token, accountId, environmentKey, channelId и необязательный taskId.\n\nВ NovaDrive подготовлены модель состояния, каталог SDK-возможностей и адаптерный интерфейс. Реальная связь будет включена после получения разрешённого SDK и параметров интеграции от TENET/поставщика. Пароль от официального приложения здесь не нужен; команды пока не отправляются."
     ),
     COMMAND(
         "Управление пока недоступно",
-        "Это предварительная версия интерфейса. Ни одна команда не отправлена. Сначала нужно настроить и проверить официальные подключения TENET и StarLine."
+        "Команда не отправлена. Для TENET требуется отдельная IOV-сессия NovaDrive; для StarLine используется самостоятельное Open API-подключение."
     )
 }
 
@@ -326,7 +328,7 @@ private fun NovaDriveApp() {
                     starLineState = starLineState,
                     starLineError = starLineError
                 )
-                RootTab.CONTROL -> ControlScreen(onCommand = { notifyCommand() })
+                RootTab.CONTROL -> ControlScreen()
                 RootTab.SECURITY -> SecurityScreen(
                     onConnect = { starLineSetupVisible = true },
                     device = starLineDevice,
@@ -511,7 +513,7 @@ private fun HomeScreen(
         item { VehicleHeroCard(onConnections = onConnections, starLineConnected = starLineConnected, starLineOnline = starLineOnline, state = starLineState) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConnectionPill(label = "TENET IOV", value = "НЕ ПОДКЛЮЧЕНО", accent = Color(0xFFFFC56B), modifier = Modifier.weight(1f))
+                ConnectionPill(label = "TENET IOV", value = "АКТИВЕН В ОФИЦИАЛЬНОМ TENET", accent = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                 ConnectionPill(
                     label = "STARLINE",
                     value = when {
@@ -726,7 +728,7 @@ private fun VehicleHeroCard(onConnections: () -> Unit, starLineConnected: Boolea
                             starLineConnected && starLineOnline == true -> "StarLine на связи"
                             starLineConnected && starLineOnline == false -> "StarLine не на связи"
                             starLineConnected -> "Данные StarLine получены"
-                            else -> "Телематика не подключена"
+                            else -> "IOV активирован в TENET · NovaDrive ожидает SDK"
                         },
                         color = Color(0xFFE0EAF0), fontSize = 10.sp
                     )
@@ -934,8 +936,8 @@ private fun IntegrationBanner(onClick: () -> Unit) {
             Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Подключи автомобиль", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("Настрой TENET и при необходимости StarLine", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("TENET IOV активирован", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Для NovaDrive требуется отдельная IOV-сессия через разрешённый SDK", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
         }
@@ -943,85 +945,107 @@ private fun IntegrationBanner(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ControlScreen(onCommand: () -> Unit) {
+private fun ControlScreen() {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            SectionHeader("УПРАВЛЕНИЕ АВТОМОБИЛЕМ", "Команды отправляются только после проверки подключения")
+            SectionHeader(
+                "TENET IOV · УПРАВЛЕНИЕ",
+                "IOV активирован в официальном TENET. Сессия NovaDrive пока не создана."
+            )
         }
         item {
-            Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Card(
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.PowerSettingsNew, null, tint = MaterialTheme.colorScheme.primary)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Двигатель", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text("Удалённый запуск и остановка", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text("—", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(9.dp))
+                        Text("Статус доступа", fontWeight = FontWeight.Bold)
                     }
-                    Button(onClick = onCommand, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = false) {
-                        Icon(Icons.Outlined.PowerSettingsNew, null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Запустить двигатель")
-                    }
-                    OutlinedButton(onClick = onCommand, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), enabled = false) {
-                        Text("Остановить двигатель")
-                    }
+                    Text(
+                        "Официальное приложение TENET уже управляет автомобилем. NovaDrive пока не получил собственный разрешённый IOV SDK/токен-сессию, поэтому здесь ничего не отправляется.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                    Text(
+                        "Это не ошибка активации автомобиля. Это отдельный этап подключения стороннего клиента.",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp
+                    )
                 }
             }
         }
         item {
-            SectionHeader("ДОСТУП И КУЗОВ", "Управление через штатную телематику TENET")
+            SectionHeader("ПОДТВЕРЖДЕНО В ТВОЁМ TENET", "Эти функции ты уже видишь и используешь в официальном приложении")
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ControlTile("Закрыть двери", Icons.Outlined.Lock, onCommand, Modifier.weight(1f))
-                ControlTile("Открыть двери", Icons.Outlined.LockOpen, onCommand, Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                TenetConfirmedTile("Запуск", "startEngine", Icons.Outlined.PowerSettingsNew, Modifier.weight(1f))
+                TenetConfirmedTile("Двери", "lockDoors · unlockDoors", Icons.Outlined.Lock, Modifier.weight(1f))
+                TenetConfirmedTile("Климат", "controlClimate", Icons.Outlined.Thermostat, Modifier.weight(1f))
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ControlTile("Багажник", Icons.Outlined.DirectionsCar, onCommand, Modifier.weight(1f))
-                ControlTile("Сигнал", Icons.Outlined.NotificationsNone, onCommand, Modifier.weight(1f))
-            }
+            SectionHeader("КАТАЛОГ IOV SDK", "Методы обнаружены в TENET 2.0.1; поддержка каждой функции на конкретной комплектации ещё проверяется")
         }
-        item {
-            SectionHeader("КЛИМАТ", "Параметры будут загружаться из TENET IOV")
-            Spacer(Modifier.height(8.dp))
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Thermostat, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Климат-контроль", fontWeight = FontWeight.SemiBold)
-                        Text("Температура и обогрев сидений", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text("— °C", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        items(TenetIovFeatureCatalog.features) { feature ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(17.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(feature.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(feature.sdkMethods.joinToString(" · "), color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp)
+                    Text(
+                        when (feature.evidence) {
+                            TenetIovEvidence.CONFIRMED_BY_OWNER_IN_OFFICIAL_APP -> "Подтверждено владельцем в официальном TENET · команда NovaDrive пока выключена"
+                            TenetIovEvidence.METHOD_FOUND_IN_DECOMPILED_BRIDGE -> "Метод найден в IOV SDK · доступность на автомобиле не проверена"
+                            TenetIovEvidence.VEHICLE_SUPPORT_UNVERIFIED -> "Метод найден · требуется проверка комплектации и разрешений"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
                 }
             }
+        }
+        item {
+            Text(
+                "Важно: наличие метода в декомпиляции не доказывает, что конкретный автомобиль поддерживает команду. NovaDrive не использует встроенные сертификаты/ключи официального APK и не обращается к закрытым endpoint напрямую.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(horizontal = 3.dp, vertical = 5.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun ControlTile(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun TenetConfirmedTile(label: String, method: String, icon: ImageVector, modifier: Modifier = Modifier) {
     Card(
         modifier = modifier,
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(23.dp))
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("Недоступно", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(
+            Modifier.fillMaxWidth().padding(11.dp),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(method, color = MaterialTheme.colorScheme.tertiary, fontSize = 9.sp, maxLines = 2)
+            Text("SDK не подключён", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 9.sp)
         }
     }
 }
@@ -1468,7 +1492,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
             ConnectionCard(
                 title = "TENET IOV",
                 subtitle = "Штатная телематика автомобиля",
-                status = "Не подключено",
+                status = "IOV активирован в TENET · NovaDrive ожидает SDK",
                 icon = Icons.Outlined.DirectionsCar,
                 onClick = onTenet
             )
@@ -1488,7 +1512,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.6.5 · 24 действия StarLine 2 и исправление ARM/DISARM")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.7.1 · IOV SDK-контур и каталог TENET")
                 }
             }
         }

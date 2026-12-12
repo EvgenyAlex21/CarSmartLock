@@ -15,7 +15,10 @@ class UnifiedVehicleRepository(
     private val aggregator: VehicleAggregator = VehicleAggregator()
 ) {
     suspend fun refresh(): UnifiedVehicleState {
-        val tenetResult = refreshSafely(tenet)
+        val tenetResult = if (tenet.isReady) refreshSafely(tenet) else ProviderResult(
+            snapshot = VehicleSnapshot(),
+            connection = tenet.connectionInfo
+        )
         val starLineResult = if (starLine.isReady) refreshSafely(starLine) else ProviderResult(
             snapshot = VehicleSnapshot(),
             connection = starLine.connectionInfo
@@ -44,6 +47,7 @@ class UnifiedVehicleRepository(
             latitude = aggregator.newest(tenetSnapshot.latitude, starLineSnapshot.latitude),
             longitude = aggregator.newest(tenetSnapshot.longitude, starLineSnapshot.longitude),
             doors = aggregator.newest(tenetSnapshot.doors, starLineSnapshot.doors),
+            doorsLocked = aggregator.newest(tenetSnapshot.doorsLocked, starLineSnapshot.doorsLocked),
             tires = combinedTires,
             securityArmed = aggregator.newest(tenetSnapshot.securityArmed, starLineSnapshot.securityArmed),
             alarmTriggered = aggregator.newest(tenetSnapshot.alarmTriggered, starLineSnapshot.alarmTriggered),

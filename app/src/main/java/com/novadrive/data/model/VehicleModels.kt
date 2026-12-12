@@ -11,6 +11,7 @@ enum class ConnectionStatus {
     NOT_CONFIGURED,
     NEEDS_APPROVAL,
     NEEDS_AUTHENTICATION,
+    SDK_REQUIRED,
     CONNECTING,
     CONFIGURED,
     CONNECTED,
@@ -67,6 +68,8 @@ data class VehicleSnapshot(
     val latitude: SourcedValue<Double>? = null,
     val longitude: SourcedValue<Double>? = null,
     val doors: SourcedValue<DoorState>? = null,
+    /** Lock state is distinct from whether the doors are physically closed. */
+    val doorsLocked: SourcedValue<Boolean>? = null,
     val tires: Map<String, SourcedValue<TireState>> = emptyMap(),
     val securityArmed: SourcedValue<Boolean>? = null,
     val alarmTriggered: SourcedValue<Boolean>? = null,
