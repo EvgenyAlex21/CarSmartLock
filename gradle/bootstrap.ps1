@@ -4,7 +4,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$GradleVersion = '9.6.0'
+$GradleVersion = '9.4.1'
 $CacheRoot = Join-Path $env:LOCALAPPDATA 'NovaDrive\gradle-bootstrap'
 $DistributionDir = Join-Path $CacheRoot "gradle-$GradleVersion"
 $GradleExe = Join-Path $DistributionDir 'bin\gradle.bat'

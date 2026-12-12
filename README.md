@@ -1,6 +1,6 @@
 # NovaDrive — единое приложение TENET + StarLine
 
-Исходный Android-проект версии **0.3.1** на Kotlin и Jetpack Compose.
+Исходный Android-проект версии **0.3.2** на Kotlin и Jetpack Compose.
 
 ## Что уже есть в этой версии
 
@@ -22,7 +22,7 @@
 
 В декомпиляции TENET 2.0.1 обнаружен `com.margelo.nitro.iov.telematics.IovTelematics` и соответствующий нативный мост. В проект пока не включены извлечённые `.so`, ключи, сертификаты или код авторизации из APK. Для рабочей интеграции необходим официальный IOV SDK/AAR, документация и разрешение производителя на использование.
 
-### StarLine Open API — 0.3.1
+### StarLine Open API — 0.3.2
 
 Добавлен личный read-only клиент на OkHttp:
 
@@ -38,9 +38,9 @@
 
 App ID, App Secret, SLID token и `slnet` cookie сохраняются локально зашифрованными AES-GCM с ключом Android Keystore. Пароль StarLine ID используется только при первичной авторизации и не сохраняется. Не вводи эти реквизиты в исходники, Git или чат. Для личной сборки это локальная защита устройства, а не защита от владельца root-доступа/отладки.
 
-**Ограничение 0.3.1:** клиент пока только читает устройства и телеметрию. Команды управления не отправляются до проверки точных схем, разрешённых команд для A97 и подтверждения исполнения. JSON-поля (`state.arm`, `state.run`, `state.r_start`, `common.etemp`, `common.ctemp`, `common.battery`, `position.x/y`) являются предварительной нормализацией по опубликованным примерам и должны быть сверены с реальным ответом твоего аккаунта.
+**Ограничение текущей версии:** клиент пока только читает устройства и телеметрию. Команды управления не отправляются до проверки точных схем, разрешённых команд для A97 и подтверждения исполнения. JSON-поля (`state.arm`, `state.run`, `state.r_start`, `common.etemp`, `common.ctemp`, `common.battery`, `position.x/y`) являются предварительной нормализацией по опубликованным примерам и должны быть сверены с реальным ответом твоего аккаунта.
 
-## Новое в 0.3.1
+## Новое в 0.3.2
 
 - Добавлена read-only проверка доступных для конкретного устройства кнопок управления (`ctrls_library`). Endpoint указан в сторонней копии OpenAPI-спецификации; требуется сверка с интерактивной документацией разработчика. Команды не отправляются.
 - Повторное использование сохранённого SLID token теперь допускается только при совпадении App ID, App Secret и логина.
@@ -48,20 +48,27 @@ App ID, App Secret, SLID token и `slnet` cookie сохраняются лока
 - В диалоге StarLine можно просмотреть список заявленных API-возможностей и скопировать безопасную структуру JSON без координат, VIN, ID и токенов.
 - Пароль StarLine ID очищается из поля после завершения попытки авторизации.
 
+## Новое в 0.3.2
+
+- Понижен Android Gradle Plugin с 9.5.0 до 9.2.1 под совместимость Android Studio, указанную в диагностике пользователя.
+- Gradle Wrapper и bootstrap-скрипты синхронизированы с Gradle 9.4.1 — минимальной версией для AGP 9.2.
+- Версия приложения обновлена до `versionCode=5`, `versionName=0.3.2`.
+- Сохранена миграция на встроенную поддержку Kotlin в AGP 9.x: `org.jetbrains.kotlin.android` не применяется, Compose Compiler plugin оставлен.
+
 ## Сборка
 
-**Важно для AGP 9.x:** Kotlin для Android уже встроен в Android Gradle Plugin. Не добавляй `org.jetbrains.kotlin.android` в root или `app/build.gradle.kts`; плагин `org.jetbrains.kotlin.plugin.compose` остаётся необходим для Compose Compiler. Эта конфигурация уже исправлена в версии 0.3.1.
+**Важно для AGP 9.x:** Kotlin для Android уже встроен в Android Gradle Plugin. Не добавляй `org.jetbrains.kotlin.android` в root или `app/build.gradle.kts`; плагин `org.jetbrains.kotlin.plugin.compose` остаётся необходим для Compose Compiler. Эта конфигурация уже исправлена в версии 0.3.1 и сохранена в 0.3.2.
 
 
-Требуется Android Studio с поддержкой Android Gradle Plugin 9.5.x, JDK 17 и Android SDK Platform 36/37. В этом окружении Gradle distribution не удалось загрузить из-за отсутствия DNS-доступа к `services.gradle.org`, поэтому полная Android-сборка не подтверждена.
+Требуется Android Studio, совместимая с Android Gradle Plugin 9.2.1, JDK 17 и Android SDK Platform 36. AGP 9.2 требует Gradle не ниже 9.4.1; проект закреплён на Gradle 9.4.1. Это устраняет несовместимость, которую Android Studio сообщила для AGP 9.5.0.
 
 В проекте зафиксированы:
-- Android Gradle Plugin 9.5.0;
-- Gradle 9.6.0 (в `gradle/wrapper/gradle-wrapper.properties`);
-- Kotlin 2.4.21;
+- Android Gradle Plugin 9.2.1;
+- Gradle 9.4.1 (в `gradle/wrapper/gradle-wrapper.properties`);
+- Compose Compiler plugin 2.4.21 (он задаёт согласованную версию Kotlin Gradle Plugin; `org.jetbrains.kotlin.android` не применяется, так как AGP 9 имеет встроенный Kotlin);
 - Jetpack Compose BOM 2026.12.00.
 
-В архив включён небольшой bootstrap-скрипт `gradlew` / `gradlew.bat`: при первом запуске он скачивает Gradle 9.6.0 с официального сервера Gradle, проверяет SHA-256 по официальному checksum-файлу и запускает сборку. Это bootstrap-скрипт проекта, а не стандартный `gradle-wrapper.jar`.
+В архив включён bootstrap-скрипт `gradlew` / `gradlew.bat`: при первом запуске он скачивает Gradle 9.4.1 с официального сервера Gradle, проверяет SHA-256 по официальному checksum-файлу и запускает сборку. Это bootstrap-скрипт проекта, а не стандартный `gradle-wrapper.jar`.
 
 В Android Studio откройте каталог `NovaDrive` и выполните Gradle Sync. Из терминала можно выполнить:
 

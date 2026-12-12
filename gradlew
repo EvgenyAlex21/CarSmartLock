@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="9.6.0"
+VERSION="9.4.1"
 CACHE_ROOT="${GRADLE_USER_HOME:-$HOME/.gradle}/novadrive-gradle-bootstrap"
 DIST_DIR="$CACHE_ROOT/gradle-$VERSION"
 GRADLE_BIN="$DIST_DIR/bin/gradle"
