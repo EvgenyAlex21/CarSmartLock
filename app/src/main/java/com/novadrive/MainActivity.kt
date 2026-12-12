@@ -101,6 +101,7 @@ import com.novadrive.data.history.VehicleHistoryEvent
 import com.novadrive.data.history.VehicleHistoryStore
 import com.novadrive.security.AndroidSecretVault
 import com.novadrive.ui.StarLineSetupDialog
+import com.novadrive.ui.formatSimBalance
 import com.novadrive.ui.theme.NovaDriveTheme
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -538,7 +539,7 @@ private fun HomeScreen(
             }
             starLineState.simBalance?.let { balance ->
                 item {
-                    MetricCard("Баланс SIM", balance.value?.let { "%.2f".format(it) } ?: "—", balance.currency ?: "", Icons.Outlined.SimCard, Modifier.fillMaxWidth())
+                    MetricCard("Баланс SIM", formatSimBalance(balance.value, balance.currency) ?: "—", "", Icons.Outlined.SimCard, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -664,8 +665,10 @@ private fun MetricCard(title: String, value: String, unit: String, icon: ImageVe
             }
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(value, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.width(5.dp))
-                Text(unit, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                if (unit.isNotBlank()) {
+                    Spacer(Modifier.width(5.dp))
+                    Text(unit, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                }
             }
         }
     }
@@ -984,7 +987,7 @@ private fun SecurityScreen(onConnect: () -> Unit, device: StarLineDevice?, state
                             ).joinToString(" · ").ifBlank { "Нет данных" })
                             flags.updatedAtEpochSeconds?.let { FeatureRow(Icons.Outlined.History, "Время alarm_state", formatUiTimestamp(it)) }
                         }
-                        state?.simBalance?.let { balance -> FeatureRow(Icons.Outlined.SimCard, "Баланс SIM", balance.value?.let { "%.2f ${balance.currency.orEmpty()}" } ?: "Нет данных") }
+                        state?.simBalance?.let { balance -> FeatureRow(Icons.Outlined.SimCard, "Баланс SIM", formatSimBalance(balance.value, balance.currency) ?: "Нет данных") }
                         state?.firmwareVersion?.let { FeatureRow(Icons.Outlined.Memory, "Прошивка", it) }
                         FeatureRow(Icons.Outlined.Settings, "Возможности из ответа", "${state?.supportedFunctions?.size ?: 0} функций · ${state?.comfortOptions?.size ?: 0} comfort options · ${state?.reedSensorCount ?: 0} reed sensors")
                         state?.updatedAtEpochSeconds?.let { FeatureRow(Icons.Outlined.History, "Последнее обновление", formatUiTimestamp(it)) }
@@ -1015,11 +1018,14 @@ private fun SecurityScreen(onConnect: () -> Unit, device: StarLineDevice?, state
     }
 }
 
-private fun formatUiTimestamp(epochSeconds: Long): String = runCatching {
-    DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.ofEpochSecond(epochSeconds))
-}.getOrDefault("время неизвестно")
+private fun formatUiTimestamp(epochSeconds: Long): String {
+    if (epochSeconds < 946_684_800L) return "Нет данных"
+    return runCatching {
+        DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.ofEpochSecond(epochSeconds))
+    }.getOrDefault("время неизвестно")
+}
 
 @Composable
 private fun FeatureRow(icon: ImageVector, title: String, detail: String) {
@@ -1141,7 +1147,7 @@ private fun ProfileScreen(onTenet: () -> Unit, onStarLine: () -> Unit, starLineD
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ProfileOption(Icons.Outlined.Settings, "Настройки интерфейса", "В разработке")
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.5.1 · журнал событий и карта StarLine")
+                    ProfileOption(Icons.Outlined.Info, "О NovaDrive", "Версия 0.5.2 · телеметрия и улучшенная диагностика StarLine")
                 }
             }
         }

@@ -48,9 +48,6 @@ import com.novadrive.data.source.starline.StarLineHttpApiClient
 import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineControl
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -244,8 +241,8 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    device.activityAtEpochSeconds?.let { timestamp ->
-                                        Text("Активность: ${formatTimestamp(timestamp)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    device.activityAtEpochSeconds?.let(::formatEpochTimestamp)?.let { timestamp ->
+                                        Text("Активность: $timestamp", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                                 if (selectedDeviceId == device.id) {
@@ -264,13 +261,13 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             StateLine("Ответ Open API", "Получен")
                             StateLine("Связь с устройством", state.isOnline?.let { if (it) "На связи" else "Нет связи" } ?: "Отдельный флаг не передан API")
-                            StateLine("Последнее обновление", state.updatedAtEpochSeconds?.let(::formatTimestamp))
-                            StateLine("Последняя активность", state.activityAtEpochSeconds?.let(::formatTimestamp))
-                            StateLine("Дата регистрации устройства", state.registrationDateEpochSeconds?.let(::formatTimestamp))
-                            StateLine("Дата регистрации common", state.commonRegistrationDateEpochSeconds?.let(::formatTimestamp))
-                            StateLine("Обновление состояния", state.stateUpdatedAtEpochSeconds?.let(::formatTimestamp))
-                            StateLine("Обновление координат", state.positionUpdatedAtEpochSeconds?.let(::formatTimestamp))
-                            StateLine("Обновление OBD", state.obdUpdatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Последнее обновление", state.updatedAtEpochSeconds?.let(::formatEpochTimestamp))
+                            StateLine("Последняя активность", state.activityAtEpochSeconds?.let(::formatEpochTimestamp))
+                            StateLine("Дата регистрации устройства", state.registrationDateEpochSeconds?.let(::formatEpochTimestamp))
+                            StateLine("Дата регистрации common", state.commonRegistrationDateEpochSeconds?.let(::formatEpochTimestamp))
+                            StateLine("Обновление состояния", state.stateUpdatedAtEpochSeconds?.let(::formatEpochTimestamp))
+                            StateLine("Обновление координат", state.positionUpdatedAtEpochSeconds?.let(::formatEpochTimestamp))
+                            StateLine("Обновление OBD", state.obdUpdatedAtEpochSeconds?.let(::formatEpochTimestamp))
                             StateLine("Код состояния API", state.dataStatusCode?.toString())
                             StateLine("Категория", state.category)
                             StateLine("Режим SLM", state.slmMode?.let { if (it) "Включён" else "Выключен" })
@@ -281,7 +278,7 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                             StateLine("Зажигание", state.ignitionOn?.let { if (it) "Включено" else "Выключено" })
                             StateLine("Автозапуск", state.remoteStartActive?.let { if (it) "Активен" else "Не активен" })
                             StateLine("Таймер автозапуска · raw", state.remoteStartTimerRaw?.toString())
-                            StateLine("Плановое пробуждение автозапуска", state.remoteStartWakeupAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Плановое пробуждение автозапуска", state.remoteStartWakeupAtEpochSeconds?.let(::formatEpochTimestamp))
                             StateLine("Возможности автозапуска", state.remoteStartCapabilities?.let { caps ->
                                 listOfNotNull(
                                     caps.battery?.let { "battery=$it" },
@@ -297,7 +294,7 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                             StateLine("Температура воздуха отопителя · raw", state.heaterAirTemperatureRaw?.toString())
                             StateLine("Температура жидкости отопителя · raw", state.heaterLiquidTemperatureRaw?.toString())
                             StateLine("Температура маяка · raw", state.mayakTemperatureRaw?.toString())
-                            StateLine("Сброс моточасов", state.motorHoursResetAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Сброс моточасов", state.motorHoursResetAtEpochSeconds?.let(::formatEpochTimestamp))
                             StateLine("Напряжение АКБ", state.batteryVoltage?.let { "%.2f В".format(it) })
                             StateLine("Процент батареи", state.electricStatus?.batteryPercent?.let { "%.0f%%".format(it) })
                             StateLine("Зарядка", state.electricStatus?.isCharging?.let { if (it) "Идёт" else "Не идёт" })
@@ -310,8 +307,8 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                             StateLine("Обороты двигателя", state.engineRpm?.let { "$it об/мин" })
                             StateLine("Топливо", state.fuelPercent?.let { "%.0f%%".format(it) })
                             StateLine("Запас хода", state.rangeKm?.let { "%.0f км".format(it) })
-                            StateLine("Последнее обновление топлива", state.fuelUpdatedAtEpochSeconds?.let(::formatTimestamp))
-                            StateLine("Последнее обновление пробега", state.mileageUpdatedAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Последнее обновление топлива", state.fuelUpdatedAtEpochSeconds?.let(::formatEpochTimestamp))
+                            StateLine("Последнее обновление пробега", state.mileageUpdatedAtEpochSeconds?.let(::formatEpochTimestamp))
                             StateLine("Таймер автозапуска · raw", state.remoteStartTimerRaw?.toString())
                             StateLine("Таймер Webasto · raw", state.webastoTimerRaw?.toString())
                             StateLine("Таймер видеорегистратора · raw", state.dvrTimerRaw?.toString())
@@ -321,14 +318,14 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
                             StateLine("fuel_converted · raw", state.fuelConvertedRaw?.toString())
                             StateLine("battery_wt · raw", state.electricStatus?.batteryWtRaw?.toString())
                             StateLine("Явное значение топлива, литры", state.fuelLitres?.let { "%.1f л".format(it) })
-                            StateLine("Баланс SIM", state.simBalance?.let { balance -> balance.value?.let { "%.2f ${balance.currency.orEmpty()}" } })
+                            StateLine("Баланс SIM", state.simBalance?.let { balance -> formatSimBalance(balance.value, balance.currency) })
                             StateLine("Оператор SIM", state.simBalance?.operator)
                             StateLine("Страна SIM", state.simBalance?.country)
                             StateLine("Низкий баланс SIM", state.simBalance?.extraLowBalance?.let { if (it) "Да" else "Нет" })
                             StateLine("SIM тарифное предложение", state.simBalance?.hasTariffOffer?.let { if (it) "Есть" else "Нет" })
                             StateLine("SIM slot", state.simBalance?.slot?.toString())
                             StateLine("SIM MCC", state.simBalance?.mcc?.toString())
-                            StateLine("Срок тарифа SIM", state.simBalance?.optionExpiresAtEpochSeconds?.let(::formatTimestamp))
+                            StateLine("Срок тарифа SIM", state.simBalance?.optionExpiresAtEpochSeconds?.let(::formatEpochTimestamp))
                             StateLine("Прошивка", state.firmwareVersion)
                             StateLine("Модель", state.deviceTypeName)
                             StateLine("GPS", if (state.latitude != null && state.longitude != null) "Координаты получены" else null)
@@ -491,16 +488,23 @@ fun StarLineSetupDialog(api: StarLineHttpApiClient, onDismiss: () -> Unit, onCon
 }
 
 
-private fun formatTimestamp(epochSeconds: Long): String = runCatching {
-    DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.ofEpochSecond(epochSeconds))
-}.getOrDefault("Время неизвестно")
-
 @Composable
 private fun StateLine(label: String, value: String?) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value ?: "Нет данных", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value ?: "Нет данных",
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
