@@ -408,3 +408,12 @@ NovaDrive/
 - Engine start/stop and arming request a fresh A97 position when movement data is stale or absent and send only after stationarity plus other safety checks are confirmed.
 - Removed duplicate StarLine subtitle and redundant control banner from the Auto tab.
 - See `docs/RELEASE_NOTES_0.9.10.md`.
+
+## 0.9.15 compile fix
+
+This version repairs the two primary Kotlin compile errors reported against 0.9.14:
+
+1. Adds the missing Compose `clickable` import used in `MetricCard`.
+2. Keeps the timed-start `AlertDialog` inside `StarLineControlScreen` by correcting the premature function-closing brace while preserving the `LazyColumn` conditional structure.
+
+Run `tools/novadrive-0.9.15-smoke/run.sh` for source-level regression checks. Full Gradle compilation still requires access to `services.gradle.org`; no APK is included.

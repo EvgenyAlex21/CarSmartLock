@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -2551,9 +2552,8 @@ private fun StarLineControlScreen(
                     Text("Ошибка каталога: $controlsError. На экране сохранён предыдущий список; перед каждой отправкой NovaDrive заново проверяет alias через API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                 }
             }
-            }
         }
-    }
+        }
     if (showTimedStartDialog) {
         AlertDialog(
             onDismissRequest = { if (!commandBusy) showTimedStartDialog = false },
