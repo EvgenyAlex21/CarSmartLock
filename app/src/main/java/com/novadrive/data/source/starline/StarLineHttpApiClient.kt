@@ -656,7 +656,7 @@ class StarLineHttpApiClient(
                 }
             }
         }
-        StarLineCommandResult(
+        return StarLineCommandResult(
             accepted = true,
             confirmed = false,
             commandId = commandId,
