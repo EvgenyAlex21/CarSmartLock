@@ -157,6 +157,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.security.MessageDigest
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -174,6 +175,19 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
 }
 
 private enum class ProfileToolRoute { APP_SETTINGS, NOTIFICATION_CENTER, VEHICLE_PROFILE, REMINDERS, GEOFENCES, NOTIFICATIONS, STARLINE_PUSH, DIAGNOSTICS, DEVICE_SETTINGS, SMART_COMFORT, OBD, TRACKS, SIM, DEVICE_CODES }
+
+private const val AUTO_STATE_REFRESH_INTERVAL_MS = 180_000L
+private const val AUTO_GPS_STALE_AFTER_SECONDS = 600L
+private const val AUTO_GPS_REQUEST_INTERVAL_SECONDS = 1_800L
+private const val AUTO_GPS_LAST_REQUEST_VAULT_PREFIX = "starline.auto_gps_last_request."
+
+private fun buildAutoGpsCooldownVaultKey(deviceId: String): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(deviceId.toByteArray(Charsets.UTF_8))
+        .take(8)
+        .joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    return AUTO_GPS_LAST_REQUEST_VAULT_PREFIX + digest
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -232,6 +246,10 @@ private fun NovaDriveApp() {
     var securityCommandMessage by remember { mutableStateOf<String?>(null) }
     val appContext = LocalContext.current.applicationContext
     val secretVault = remember(appContext) { AndroidSecretVault(appContext) }
+    val autoGpsCooldownVaultKey = remember(starLineDevice?.id) { starLineDevice?.id?.let(::buildAutoGpsCooldownVaultKey) }
+    var lastAutomaticGpsRequestAtEpochSeconds by remember(secretVault, autoGpsCooldownVaultKey) {
+        mutableStateOf(runCatching { autoGpsCooldownVaultKey?.let(secretVault::get)?.toLongOrNull() ?: 0L }.getOrDefault(0L))
+    }
     val starLineApi = remember(secretVault) { StarLineHttpApiClient(secretVault) }
     val historyStore = remember(appContext) { VehicleHistoryStore(appContext) }
     val localFeaturesStore = remember(appContext) { LocalVehicleFeaturesStore(appContext) }
@@ -270,8 +288,8 @@ private fun NovaDriveApp() {
             starLineControlsLoading = false
         }
 
-        // Smart Comfort is a separate API catalogue, not part of controls[] /
-        // ctrls_library. Load it alongside the command aliases so steering wheel,
+        // Smart Comfort is a separate API catalogue from the action aliases.
+        // Load it alongside those aliases so steering wheel,
         // seat and glass heaters are not incorrectly reported as unavailable.
         starLineComfortLoading = true
         starLineComfortError = null
@@ -439,22 +457,20 @@ private fun NovaDriveApp() {
     }
 
     // Auto-refresh live vehicle telemetry while the app is in the foreground.
-    // We only refresh the selected device state every minute; the command and
-    // Smart Comfort catalogues are refreshed on connection/manual refresh, not
-    // on every poll, to avoid unnecessary StarLine API traffic.
+    // StarLine's API budget is limited: poll /data every 3 minutes, and request a
+    // new GPS fix only when the stored position is stale. An active GPS request
+    // is rate-limited to once per 30 minutes per selected device (persisted).
     LaunchedEffect(starLineDevice?.id, lifecycleOwner) {
         val deviceId = starLineDevice?.id ?: return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
-                // Refresh immediately when the app returns to the foreground,
-                // then poll at a conservative one-minute interval while visible.
                 if (starLineRefreshing || securityCommandBusy || quickTelemetryCommandBusy) {
-                    delay(60_000L)
+                    delay(AUTO_STATE_REFRESH_INTERVAL_MS)
                     continue
                 }
                 val selected = starLineDevice?.takeIf { it.id == deviceId }
                 if (selected == null) {
-                    delay(60_000L)
+                    delay(AUTO_STATE_REFRESH_INTERVAL_MS)
                     continue
                 }
                 starLineRefreshing = true
@@ -468,6 +484,42 @@ private fun NovaDriveApp() {
                         starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
                         starLineError = null
                         starLineRefreshMessage = "Состояние автоматически обновлено."
+
+                        val nowEpochSeconds = Instant.now().epochSecond
+                        val positionAt = fresh.positionUpdatedAtEpochSeconds ?: 0L
+                        val positionAge = if (positionAt > 0L) nowEpochSeconds - positionAt else Long.MAX_VALUE
+                        val gpsIsStale = positionAge < 0L || positionAge > AUTO_GPS_STALE_AFTER_SECONDS
+                        val gpsRequestCooldownPassed =
+                            nowEpochSeconds - lastAutomaticGpsRequestAtEpochSeconds >= AUTO_GPS_REQUEST_INTERVAL_SECONDS
+                        if (gpsIsStale && gpsRequestCooldownPassed && selected.isShared != true && fresh.isOnline != false) {
+                            // Set the cooldown before dispatch so transient errors cannot
+                            // create a tight retry loop or exhaust the StarLine daily quota.
+                            lastAutomaticGpsRequestAtEpochSeconds = nowEpochSeconds
+                            autoGpsCooldownVaultKey?.let { key -> runCatching { secretVault.put(key, nowEpochSeconds.toString()) } }
+                            quickTelemetryCommandBusy = true
+                            starLineRefreshMessage = "Телеметрия обновлена. Запрашиваем свежую GPS-точку…"
+                            try {
+                                val gpsResult = starLineApi.sendCommand(deviceId, StarLineCommand.UPDATE_POSITION)
+                                val gpsState = gpsResult.observedState
+                                if (gpsState != null && starLineDevice?.id == deviceId) {
+                                    historyEvents = historyStore.append(StarLineHistoryDiff.between(starLineState, gpsState, sourceLabel = selected.name))
+                                    starLineState = gpsState
+                                    processLocalVehicleFeatures(gpsState)
+                                    starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
+                                }
+                                starLineRefreshMessage = when {
+                                    gpsResult.confirmed -> "Состояние и GPS автоматически обновлены."
+                                    gpsResult.accepted -> "Состояние обновлено. StarLine принял запрос GPS; ожидаем новую точку. Повторный запрос — не раньше чем через 30 минут."
+                                    else -> "Состояние обновлено, но GPS-запрос не принят: ${gpsResult.message ?: "StarLine не подтвердил команду"}."
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (gpsFailure: Exception) {
+                                starLineRefreshMessage = "Состояние обновлено, но GPS-запрос не выполнен: ${gpsFailure.message ?: "ошибка StarLine"}."
+                            } finally {
+                                quickTelemetryCommandBusy = false
+                            }
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -476,7 +528,7 @@ private fun NovaDriveApp() {
                 } finally {
                     starLineRefreshing = false
                 }
-                delay(60_000L)
+                delay(AUTO_STATE_REFRESH_INTERVAL_MS)
             }
         }
     }
@@ -910,14 +962,22 @@ private fun NovaDriveApp() {
             if (quickTelemetryCommandBusy || securityCommandBusy) return
         } else if (securityCommandBusy) return
         val device = starLineDevice ?: return
+        if (command == StarLineCommand.UPDATE_POSITION) {
+            val requestedAt = Instant.now().epochSecond
+            lastAutomaticGpsRequestAtEpochSeconds = requestedAt
+            autoGpsCooldownVaultKey?.let { key -> runCatching { secretVault.put(key, requestedAt.toString()) } }
+        }
         // GPS/SIM requests have their own short busy flag. They are serialized by
         // StarLineHttpApiClient's command mutex, but they must not disable the
         // engine controls while waiting for an asynchronous GPS/SIM refresh.
         if (isQuickTelemetryRequest) quickTelemetryCommandBusy = true else securityCommandBusy = true
-        securityCommandMessage = if (isQuickTelemetryRequest) {
-            "Запрашиваем новые данные StarLine…"
-        } else {
-            "Отправляем запрос StarLine и ожидаем подтверждение состояния…"
+        securityCommandMessage = when {
+            isQuickTelemetryRequest -> "Запрашиваем новые данные StarLine…"
+            command == StarLineCommand.START_ENGINE -> "Проверяем свежий GPS и условия безопасности перед запуском…"
+            command == StarLineCommand.STOP_ENGINE -> "Проверяем состояние двигателя и условия безопасной остановки…"
+            command == StarLineCommand.ARM -> "Проверяем состояние автомобиля перед постановкой на охрану…"
+            command == StarLineCommand.DISARM -> "Проверяем состояние охраны перед снятием…"
+            else -> "Отправляем текущую команду StarLine и ожидаем подтверждение…"
         }
         scope.launch {
             try {
@@ -1044,6 +1104,7 @@ private fun NovaDriveApp() {
                     refreshing = starLineRefreshing,
                     starLineConnected = starLineDevice != null,
                     starLineState = starLineState,
+                    lastRefreshAtEpochSeconds = starLineLastRefreshAtEpochSeconds,
                     starLineError = starLineError
                 )
                 RootTab.CONTROL -> StarLineControlScreen(
@@ -1484,16 +1545,11 @@ private fun HomeScreen(
     refreshing: Boolean,
     starLineConnected: Boolean,
     starLineState: StarLineState?,
+    lastRefreshAtEpochSeconds: Long?,
     starLineError: String?
 ) {
     val context = LocalContext.current
-    val updatedAtLabel = starLineState?.updatedAtEpochSeconds?.let { epoch ->
-        runCatching {
-            DateTimeFormatter.ofPattern("dd.MM · HH:mm")
-                .withZone(ZoneId.systemDefault())
-                .format(Instant.ofEpochSecond(epoch))
-        }.getOrNull()
-    }
+    val updatedAtLabel = lastRefreshAtEpochSeconds?.let(::formatUiTimestamp)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 22.dp),
@@ -1519,7 +1575,7 @@ private fun HomeScreen(
                             !starLineConnected -> "Автоматическое обновление начнётся после подключения"
                             starLineState == null -> "Ожидаем первый ответ от StarLine"
                             !starLineError.isNullOrBlank() -> "Не удалось обновить · повторим автоматически"
-                            else -> "Автообновление каждые 60 секунд, пока приложение открыто"
+                            else -> "Состояние: каждые 3 минуты · GPS: автоматически при устаревании, не чаще раза в 30 минут"
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 10.sp
@@ -2210,7 +2266,7 @@ private fun StarLineControlScreen(
                         when {
                             device == null -> Text("Выбери устройство StarLine A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                             device.isShared -> Text("Устройство предоставлено в общий доступ; команды записи отключены.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            commandBusy -> Text("Выполняется предыдущая команда StarLine. Кнопки временно заблокированы до ответа API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 15.sp)
+                            commandBusy -> Text(commandMessage ?: "Выполняем текущую команду и проверяем ответ A97…", fontSize = 10.sp, color = MaterialTheme.colorScheme.tertiary, lineHeight = 15.sp)
                             controlsLoading -> Text("Загружаем каталог команд A97…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                             !startAvailable -> Text("Запуск отключён: каталог A97 не подтвердил ign_start или capability ign. Объявленные aliases: ${advertisedKeys.filter { it.startsWith("ign") }.sorted().joinToString().ifBlank { "нет" }}.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                             state == null -> Text("Нет свежего состояния A97. Автоматически повторим запрос; команда пока недоступна.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
@@ -2459,7 +2515,7 @@ private fun StarLineControlScreen(
 
 @Composable
 private fun ReadinessLine(label: String, ready: Boolean?, unknownLabel: String) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Icon(
             when (ready) {
                 true -> Icons.Outlined.CheckCircle
@@ -2472,15 +2528,23 @@ private fun ReadinessLine(label: String, ready: Boolean?, unknownLabel: String) 
                 false -> MaterialTheme.colorScheme.error
                 null -> MaterialTheme.colorScheme.onSurfaceVariant
             },
-            modifier = Modifier.size(14.dp)
+            modifier = Modifier.padding(top = 1.dp).size(15.dp)
         )
-        Spacer(Modifier.width(6.dp))
-        Text(label, modifier = Modifier.weight(1f), fontSize = 10.sp)
-        Text(
-            when (ready) { true -> "Да"; false -> "Нет"; null -> unknownLabel },
-            fontSize = 9.sp,
-            color = if (ready == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Spacer(Modifier.width(8.dp))
+        if (ready == null) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
+                Text(unknownLabel, fontSize = 9.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            Text(label, modifier = Modifier.weight(1f), fontSize = 10.sp, lineHeight = 13.sp)
+            Text(
+                if (ready) "Да" else "Нет",
+                fontSize = 9.sp,
+                color = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
@@ -2701,7 +2765,7 @@ private fun SecurityScreen(
 private fun formatUiTimestamp(epochSeconds: Long): String {
     if (epochSeconds < 946_684_800L) return "Нет данных"
     return runCatching {
-        DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
+        DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
             .withZone(ZoneId.systemDefault())
             .format(Instant.ofEpochSecond(epochSeconds))
     }.getOrDefault("время неизвестно")

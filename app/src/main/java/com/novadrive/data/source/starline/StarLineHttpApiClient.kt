@@ -1808,15 +1808,23 @@ class StarLineHttpApiClient(
         val pendingAt = vault.get(pendingAtKey)?.toLongOrNull() ?: 0L
         if (vault.get(pendingActionKey) == command.name) {
             val age = nowMillis - pendingAt
-            if (pendingAt <= 0L || age < 0L || age < COMMAND_PENDING_TIMEOUT_MS) {
-                return StarLineCommandResult(
-                    accepted = false,
-                    message = "Предыдущий запрос этой функции ещё не разрешён. Обнови состояние позже; повторная отправка заблокирована.",
-                    observedState = before,
-                    requestMayHaveReachedServer = true
-                )
+            val gpsTimestampAdvanced = command == StarLineCommand.UPDATE_POSITION &&
+                (before.positionUpdatedAtEpochSeconds ?: 0L) > (pendingAt / 1_000L)
+            if (gpsTimestampAdvanced) {
+                // The fix arrived after the original request; resolve its marker even
+                // when the first short confirmation window had already expired.
+                clearPendingAction(deviceId, command)
+            } else {
+                if (pendingAt <= 0L || age < 0L || age < COMMAND_PENDING_TIMEOUT_MS) {
+                    return StarLineCommandResult(
+                        accepted = false,
+                        message = "Предыдущий запрос этой функции ещё не разрешён. Обнови состояние позже; повторная отправка заблокирована.",
+                        observedState = before,
+                        requestMayHaveReachedServer = true
+                    )
+                }
+                clearPendingAction(deviceId, command)
             }
-            clearPendingAction(deviceId, command)
         }
 
         var controlsError: String? = null
@@ -1897,15 +1905,15 @@ class StarLineHttpApiClient(
             )
         }
         var lastObserved: StarLineState? = null
-        // Position and SIM-balance requests are asynchronous notifications: waiting
-        // through five full polls ties up the global command UI without making the
-        // result more reliable. One fresh observation is enough for this turn; the
-        // encrypted pending marker still prevents duplicate sends until later refresh.
-        val confirmationAttempts = confirmationAttemptsOverride ?: if (command in setOf(
-                StarLineCommand.UPDATE_POSITION,
-                StarLineCommand.GET_SIM_BALANCE,
-                StarLineCommand.GET_SIM_BALANCE_2
-            )) 1 else COMMAND_CONFIRMATION_ATTEMPTS
+        // GPS position is asynchronous on A97. A single 2.5-second read is too
+        // short: the API may acknowledge update_position before the modem/GPS fix
+        // is written into /data. Poll for up to 12.5 seconds; SIM balance remains
+        // a lightweight single observation. Pending markers prevent duplicate sends.
+        val confirmationAttempts = confirmationAttemptsOverride ?: when (command) {
+            StarLineCommand.UPDATE_POSITION -> COMMAND_CONFIRMATION_ATTEMPTS
+            StarLineCommand.GET_SIM_BALANCE, StarLineCommand.GET_SIM_BALANCE_2 -> 1
+            else -> COMMAND_CONFIRMATION_ATTEMPTS
+        }
         repeat(confirmationAttempts) {
             delay(COMMAND_CONFIRMATION_DELAY_MS)
             val latest = try {
