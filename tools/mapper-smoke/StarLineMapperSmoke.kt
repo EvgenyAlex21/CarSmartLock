@@ -51,7 +51,7 @@ fun main() {
     ))
     val root = JSONObject(mapOf("data" to JSONObject(mapOf(
         "status" to 3, "alias" to "Synthetic StarLine", "category" to "alarm", "type" to 7,
-        "typename" to "StarLine StarLine", "firmware_version" to "synthetic-test", "battery_type" to "volt",
+        "typename" to "StarLine", "firmware_version" to "synthetic-test", "battery_type" to "volt",
         "slm_mode" to false, "activity_ts" to 1796848700L,
         "state" to state, "common" to common, "position" to position,
         "obd" to obd, "alarm_state" to alarm, "r_start" to remoteStart,

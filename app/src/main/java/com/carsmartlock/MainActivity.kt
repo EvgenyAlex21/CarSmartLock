@@ -2372,7 +2372,7 @@ private fun CarSmartLockMainApp(
             StarLineCommand.DISARM -> "Охрана автомобиля будет выключена."
             StarLineCommand.ARM_QUIET -> "Автомобиль будет поставлен на охрану без звукового подтверждения."
             StarLineCommand.DISARM_QUIET -> "Автомобиль будет снят с охраны без звукового подтверждения."
-            StarLineCommand.START_ENGINE -> "CarSmartLock отправит команду удалённого запуска двигателя через StarLine StarLine. Запускай двигатель только на открытом воздухе или в хорошо проветриваемом месте — не в закрытом гараже."
+            StarLineCommand.START_ENGINE -> "CarSmartLock отправит команду удалённого запуска двигателя через StarLine. Запускай двигатель только на открытом воздухе или в хорошо проветриваемом месте — не в закрытом гараже."
             StarLineCommand.STOP_ENGINE -> "CarSmartLock отправит команду остановки только активного дистанционного запуска. Команда блокируется, если автомобиль движется."
             StarLineCommand.HORN_AND_LIGHTS -> "StarLine подаст звуковой сигнал. Фактическое звучание не подтверждается телеметрией."
             StarLineCommand.UPDATE_POSITION -> "Попросить StarLine обновить координаты. Новая точка появится после ответа GPS-модуля."
@@ -2969,7 +2969,7 @@ private fun StarLineControlScreen(
                 Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                        Text("Подключи StarLine StarLine", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Подключи StarLine", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Text("После подключения появятся только команды, которые объявлены именно твоим блоком.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 18.sp)
                         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text("Подключить StarLine")
@@ -3388,7 +3388,7 @@ private fun SecurityScreen(
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Icons.Outlined.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
                         Text("Данные охраны пока недоступны", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("Подключи StarLine StarLine. Состояние будет обновляться автоматически, пока CarSmartLock открыта.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
+                        Text("Подключи StarLine. Состояние будет обновляться автоматически, пока CarSmartLock открыта.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
                         Button(onClick = onConnect, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                             Text("Подключить StarLine")
                         }
@@ -3818,7 +3818,7 @@ private fun ProfileScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(starLineDevice?.name ?: "Автомобиль не подключён", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text(starLineDevice?.model ?: starLineState?.deviceTypeName ?: "StarLine StarLine", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Text(starLineDevice?.model ?: starLineState?.deviceTypeName ?: "StarLine", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             if (starLineDevice?.isShared == true) Text("Общий доступ · только просмотр", color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Text(
@@ -3992,7 +3992,7 @@ private fun AppSettingsScreen(
         }
         item { SettingsGroupTitle("АВТОМОБИЛЬ И УСТРОЙСТВО") }
         item { SettingsAction("Данные автомобиля", "Название, госномер, VIN и категория", Icons.Outlined.DirectionsCar) { onOpen(ProfileToolRoute.VEHICLE_PROFILE) } }
-        item { SettingsAction("Настройки StarLine StarLine", "Автозапуск, датчики и параметры, подтверждённые API", Icons.Outlined.Tune) { onOpen(ProfileToolRoute.DEVICE_SETTINGS) } }
+        item { SettingsAction("Настройки StarLine", "Автозапуск, датчики и параметры, подтверждённые API", Icons.Outlined.Tune) { onOpen(ProfileToolRoute.DEVICE_SETTINGS) } }
         item { SettingsAction("SIM-карта и баланс", "Номера, слоты SIM, баланс и каталог тарифов", Icons.Outlined.SimCard) { onOpen(ProfileToolRoute.SIM) } }
         item { SettingsGroupTitle("УВЕДОМЛЕНИЯ И ПЛАНИРОВАНИЕ") }
         item { SettingsAction("Уведомления", "Локальные события CarSmartLock и push-подписки StarLine", Icons.Outlined.NotificationsNone) { onOpen(ProfileToolRoute.NOTIFICATIONS) } }

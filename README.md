@@ -13,7 +13,7 @@
 
 <img src="app/src/main/res/drawable-nodpi/carsmartlock_brand_mark.png" alt="CarSmartLock" width="180" />
 
-**CarSmartLock** объединяет телеметрию автомобиля, охранные функции StarLine StarLine, профиль машины, карту и повседневные автомобильные инструменты в одном интерфейсе.
+**CarSmartLock** объединяет телеметрию автомобиля, охранные функции StarLine, профиль машины, карту и повседневные автомобильные инструменты в одном интерфейсе.
 
 </div>
 
@@ -217,7 +217,6 @@ python3 tools/carsmartlock-1.0.0-feedback-smoke.py
 
 ## 🔒 Безопасность и конфиденциальность
 
-- Не коммитьте `local.properties`, `*.jks`, `*.keystore`, `*.pem`, `*.p12`, `key.properties`, `secrets.properties`, `.env`, `google-services.json`, токены и пароли.
 - `local.properties` создаётся локально Android Studio/Gradle и содержит путь к Android SDK.
 - PIN приложения не заменяет пароль StarLine ID или учётные данные TENET.
 - Приложение не должно показывать или записывать в логи секретные значения API.

@@ -1036,7 +1036,7 @@ fun DeviceSettingsOverviewScreen(
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { ToolsHeader("Настройки автомобиля", "Группы параметров StarLine StarLine", onBack) }
+        item { ToolsHeader("Настройки автомобиля", "Группы параметров StarLine", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Настройки доступны только для просмотра.") }
         if (loading) item {
             Text("Автоматически обновляем параметры устройства…", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
