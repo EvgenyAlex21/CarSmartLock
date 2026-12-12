@@ -11,8 +11,8 @@ android {
         applicationId = "com.novadrive"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.2"
+        versionCode = 6
+        versionName = "0.3.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -41,14 +41,28 @@ kotlin {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.04.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
+    // Compose 1.11.x is the last Compose train before the API 37 compileSdk bump.
+    // Keep Core at 1.17.0: Core 1.18+ moves to API 36.1 / 37 metadata.
+    implementation("androidx.core:core:1.17.0")
     implementation("androidx.core:core-ktx:1.17.0")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.12.4")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+
+    constraints {
+        implementation("androidx.core:core:1.17.0") {
+            version { strictly("1.17.0") }
+            because("NovaDrive targets compileSdk 36; newer Core releases require newer compile SDK metadata")
+        }
+        implementation("androidx.core:core-ktx:1.17.0") {
+            version { strictly("1.17.0") }
+            because("NovaDrive targets compileSdk 36; newer Core KTX releases require newer compile SDK metadata")
+        }
+    }
 
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
