@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.novadrive.data.local.LocalNotificationCategory
 import com.novadrive.data.local.ReminderMetric
+import com.novadrive.data.source.starline.StarLinePositionFreshness
 import com.novadrive.data.local.VehicleGeofence
 import com.novadrive.data.local.VehicleReminder
 import com.novadrive.data.local.LocalVehicleProfile
@@ -61,6 +62,7 @@ import com.novadrive.data.source.starline.StarLineRemoteStartTimer
 import com.novadrive.data.source.starline.StarLineSensorSettings
 import com.novadrive.data.source.starline.StarLineSmartComfortOption
 import com.novadrive.data.source.starline.StarLineSettingsPresentation
+import java.time.Instant
 import java.time.LocalDate
 
 @Composable
@@ -564,7 +566,14 @@ fun VehicleDiagnosticsScreen(
             ToolsDataCard("ОХРАНА И КУЗОВ", listOf(
                 "Охрана" to when (state?.isArmed) { true -> "Включена"; false -> "Выключена"; null -> null },
                 "Тревога" to when (state?.alarmTriggered) { true -> "Есть сигнал тревоги"; false -> "Нет активного флага"; null -> null },
-                "Движение" to when (state?.isMoving) { true -> "Движется"; false -> "Стоит"; null -> null },
+                "Движение" to state?.let {
+                    when (StarLinePositionFreshness.currentMovement(it, Instant.now().epochSecond)) {
+                        true -> "Движется"
+                        false -> "Стоит"
+                        null -> "Нет свежего GPS-статуса"
+                    }
+                },
+                "Скорость GPS" to state?.positionSpeedRaw?.let { "${it.toInt()} км/ч" },
                 "Двери" to when (state?.anyDoorOpen) { true -> "Открыты"; false -> "Закрыты"; null -> null },
                 "Капот" to when (state?.hoodOpen) { true -> "Открыт"; false -> "Закрыт"; null -> null },
                 "Багажник" to when (state?.trunkOpen) { true -> "Открыт"; false -> "Закрыт"; null -> null },

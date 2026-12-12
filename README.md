@@ -1,6 +1,15 @@
 # NovaDrive — единое приложение TENET + StarLine
 
-Текущая исходная версия проекта — **0.9.8** (Kotlin + Jetpack Compose, `versionCode=39`). NovaDrive объединяет модель автомобиля и раздельные провайдеры TENET/StarLine. Для выбранного StarLine A97 реализованы чтение телеметрии, набор команд по capability, история, настройки доступных полей, диагностика и инструменты автомобиля. TENET account login отделён от IOV-сессии; команды TENET IOV остаются выключенными до разрешённого SDK/API и собственной IOV-сессии.
+Текущая исходная версия проекта — **0.9.9** (Kotlin + Jetpack Compose, `versionCode=40`). NovaDrive объединяет модель автомобиля и раздельные провайдеры TENET/StarLine. Для выбранного StarLine A97 реализованы чтение телеметрии, набор команд по capability, история, настройки доступных полей, диагностика и инструменты автомобиля. TENET account login отделён от IOV-сессии; команды TENET IOV остаются выключенными до разрешённого SDK/API и собственной IOV-сессии.
+
+## 0.9.9 — карта, достоверность движения и безопасные команды A97
+
+- Карта блокирует перехват жестов родительским экраном во время касания; панорамирование/масштабирование остаётся на карте.
+- Устаревший GPS-флаг больше не показывается как текущее движение.
+- Движение определяется по свежей скорости `position.s` в км/ч, если она передана. При `s=0` статус стоянки имеет приоритет над противоречащим `is_move=true`; положительная скорость блокирует команды. Если скорость не передана, используется `is_move`.
+- Перед запуском/остановкой двигателя и постановкой на охрану при устаревшей GPS-точке запрашивается новая позиция. Команда отправляется только после подтверждения стоянки и остальных условий безопасности.
+- Убраны дублирующая подпись StarLine и карточка перехода в управление с экрана «Авто».
+- Полная Android-сборка и live-проверка команд на A97 требуют проверки в Android Studio и на автомобиле.
 
 ## 0.9.8 — экран «Авто», автообновление и карта OSM
 
@@ -123,7 +132,7 @@
 - Экран состояния показывает сводку охраны/двигателя/доступа; при GPS координатах использует встроенный WebView OSM embed (обновлён в 0.7.1, отображение ожидает проверки на телефоне) и умеет открыть внешние карты.
 - Главная карточка содержит иллюстративный графитовый рендер TENET T7 с меткой открытого кузовного элемента.
 - Верхняя панель учитывает status bar inset Android; «API ответ получен» не подменяется ложным статусом online.
-- Неизвестные единицы `position.s`, `position.r`, `fuel_converted`, `battery_wt` сохранены как raw, без догадок.
+- `position.s` используется как скорость в км/ч по модели StarLine 3.9.2692; `position.r`, `fuel_converted`, `battery_wt` остаются raw без предположений о единицах.
 
 - Тёмный автомобильный интерфейс с отдельными вкладками «Авто», «Управление», «Охрана», «История» и «Профиль».
 - Отдельные независимые подключения основного аккаунта TENET, TENET IOV и StarLine Open API.
@@ -343,3 +352,12 @@ NovaDrive/
 - Улучшен редактор умного комфорта: сброс черновика, типизированная проверка числовых modifier и read-only для неизвестных типов.
 - Уточнены ограничения Webasto: команда доступна по alias, но запись расписаний не включается без подтверждённой схемы payload.
 - Документация: `docs/AUTO_START_CLIMATE_0.9.4.md`.
+
+
+## 0.9.9
+
+- Fixed OSM map drag gesture interception by Compose LazyColumn.
+- GPS movement flag is treated as stale after 3 minutes; fresh `position.s` speed in km/h takes priority over a conflicting `is_move` flag (`0 km/h` = stationary, positive speed = moving). If speed is absent, `is_move` remains the fallback.
+- Engine start/stop and arming request a fresh A97 position when movement data is stale or absent and send only after stationarity plus other safety checks are confirmed.
+- Removed duplicate StarLine subtitle and redundant control banner from the Auto tab.
+- See `docs/RELEASE_NOTES_0.9.9.md`.

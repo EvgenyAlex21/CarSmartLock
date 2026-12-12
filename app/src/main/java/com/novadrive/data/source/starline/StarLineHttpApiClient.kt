@@ -1322,7 +1322,7 @@ class StarLineHttpApiClient(
                 ensureSession()
 
                 // A fresh read prevents issuing a duplicate command from an old cached state.
-                val before = loadState(deviceId, forceFresh = true)
+                var before = loadState(deviceId, forceFresh = true)
                 if (before.isOnline == false) {
                     return@withLock StarLineCommandResult(
                         accepted = false,
@@ -1335,6 +1335,40 @@ class StarLineHttpApiClient(
                         accepted = false,
                         message = "StarLine не передал достоверный флаг охраны. Команда не отправлена.",
                         observedState = before
+                    )
+                }
+
+                // As with engine control, do not interpret an old GPS `is_move`
+                // value as current when arming. Request a fresh position and require
+                // a newer timestamp before deciding whether the car is stationary.
+                if (targetArmed &&
+                    (!StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
+                        StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null)
+                ) {
+                    val positionResult = sendAdvertisedActionLocked(
+                        deviceId = deviceId,
+                        command = StarLineCommand.UPDATE_POSITION,
+                        nowMillis = nowMillis,
+                        confirmationAttemptsOverride = COMMAND_CONFIRMATION_ATTEMPTS
+                    )
+                    val refreshed = positionResult.observedState
+                    if (!positionResult.accepted || !positionResult.confirmed || refreshed == null ||
+                        !StarLinePositionFreshness.isFresh(refreshed, Instant.now().epochSecond) ||
+                        StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond) == null
+                    ) {
+                        return@withLock StarLineCommandResult(
+                            accepted = false,
+                            message = "Постановка на охрану не отправлена: A97 пока не вернул свежую GPS-точку со статусом движения. Запрос координат: ${positionResult.message}",
+                            observedState = refreshed ?: before,
+                            requestMayHaveReachedServer = positionResult.requestMayHaveReachedServer
+                        )
+                    }
+                    before = refreshed.copy(
+                        isMoving = StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond)
+                    )
+                } else if (targetArmed) {
+                    before = before.copy(
+                        isMoving = StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond)
                     )
                 }
 
@@ -1511,7 +1545,42 @@ class StarLineHttpApiClient(
         durationMinutes: Int? = null
     ): StarLineCommandResult {
         ensureSession()
-        val before = loadState(deviceId, forceFresh = true)
+        var before = loadState(deviceId, forceFresh = true)
+
+        // The A97 movement flag belongs to the GPS position object, whose timestamp
+        // may be much older than the main state snapshot while the vehicle is parked.
+        // Never use a stale `is_move=true` as a current movement signal: ask the A97
+        // for a fresh position and require the newer timestamp before any engine POST.
+        val needsFreshMovement = command in setOf(StarLineCommand.START_ENGINE, StarLineCommand.STOP_ENGINE) &&
+            (!StarLinePositionFreshness.isFresh(before, Instant.now().epochSecond) ||
+                StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond) == null)
+        if (needsFreshMovement) {
+            val positionResult = sendAdvertisedActionLocked(
+                deviceId = deviceId,
+                command = StarLineCommand.UPDATE_POSITION,
+                nowMillis = nowMillis,
+                confirmationAttemptsOverride = COMMAND_CONFIRMATION_ATTEMPTS
+            )
+            val refreshed = positionResult.observedState
+            if (!positionResult.accepted || !positionResult.confirmed || refreshed == null ||
+                !StarLinePositionFreshness.isFresh(refreshed, Instant.now().epochSecond) ||
+                StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond) == null
+            ) {
+                return StarLineCommandResult(
+                    accepted = false,
+                    message = "Команда двигателя не отправлена: A97 пока не вернул свежую GPS-точку со статусом движения. Запрос координат: ${positionResult.message}",
+                    observedState = refreshed ?: before,
+                    requestMayHaveReachedServer = positionResult.requestMayHaveReachedServer
+                )
+            }
+            before = refreshed.copy(
+                isMoving = StarLinePositionFreshness.currentMovement(refreshed, Instant.now().epochSecond)
+            )
+        } else {
+            before = before.copy(
+                isMoving = StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond)
+            )
+        }
 
         // The unresolved marker survives process death. A lost HTTP response must
         // not let a second tap send the same engine operation blindly.
@@ -1670,7 +1739,8 @@ class StarLineHttpApiClient(
     private suspend fun sendAdvertisedActionLocked(
         deviceId: String,
         command: StarLineCommand,
-        nowMillis: Long
+        nowMillis: Long,
+        confirmationAttemptsOverride: Int? = null
     ): StarLineCommandResult {
         ensureSession()
         val before = loadState(deviceId, forceFresh = true)
@@ -1825,7 +1895,7 @@ class StarLineHttpApiClient(
         // through five full polls ties up the global command UI without making the
         // result more reliable. One fresh observation is enough for this turn; the
         // encrypted pending marker still prevents duplicate sends until later refresh.
-        val confirmationAttempts = if (command in setOf(
+        val confirmationAttempts = confirmationAttemptsOverride ?: if (command in setOf(
                 StarLineCommand.UPDATE_POSITION,
                 StarLineCommand.GET_SIM_BALANCE,
                 StarLineCommand.GET_SIM_BALANCE_2

@@ -21,7 +21,7 @@ checks={
  'OSM map renders raster tiles without external Leaflet CDN': 'TileSourceFactory.MAPNIK' in mapview and 'org.osmdroid.views.MapView' in mapview and 'onRelease' in mapview and 'Configuration.getInstance()' in mapview,
  'OSMdroid map uses a versioned app User-Agent': 'configuration.userAgentValue = configuration.normalizedUserAgent' in mapview and 'osmdroidBasePath = cacheRoot' in mapview and 'osmdroidTileCache = tileCache' in mapview,
  'anti-hijack does not use a bare toggle': '"hijack" -> false' in main,
- 'safe preflight null does not fall through to a blocking Elvis default': 'val startBlockReason = state?.let(StarLineCommandSafety::startBlockReason)' in main and 'val stopBlockReason = state?.let(StarLineCommandSafety::stopBlockReason)' in main and '?: "Сначала обнови состояние автомобиля."' not in main,
+ 'safe preflight explicitly accounts for GPS freshness': 'requireFreshMovement = movementPositionFresh' in main and '?: "Сначала обнови состояние автомобиля."' not in main,
 }
 for label,ok in checks.items():
  if not ok: raise SystemExit('FAILED: '+label)

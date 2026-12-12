@@ -90,13 +90,27 @@ fun OsmTileMapView(
                     // and requires an identifying, non-generic application User-Agent.
                     configuration.tileDownloadThreads = 2.toShort()
                     configuration.userAgentValue = configuration.normalizedUserAgent
-                        ?: "${context.packageName}/39"
+                        ?: "${context.packageName}/40"
 
                     MapView(context).apply {
                         mapView = this
                         setTileSource(TileSourceFactory.MAPNIK) // HTTPS: tile.openstreetmap.org
                         setMultiTouchControls(true)
                         setBuiltInZoomControls(true)
+                        // The map lives inside a Compose LazyColumn. Ask the parent
+                        // not to intercept the gesture while the finger is on the map,
+                        // otherwise vertical pans scroll the whole screen instead.
+                        setOnTouchListener { view, event ->
+                            when (event.actionMasked) {
+                                android.view.MotionEvent.ACTION_DOWN,
+                                android.view.MotionEvent.ACTION_MOVE ->
+                                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                                android.view.MotionEvent.ACTION_UP,
+                                android.view.MotionEvent.ACTION_CANCEL ->
+                                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                            false // Let osmdroid process pan, pinch and tap itself.
+                        }
                         setUseDataConnection(true)
                         setTilesScaledToDpi(true)
                         setBackgroundColor(AndroidColor.rgb(224, 232, 236))

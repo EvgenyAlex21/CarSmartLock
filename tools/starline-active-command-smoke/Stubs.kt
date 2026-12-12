@@ -18,5 +18,7 @@ data class StarLineState(
     val valetMode: Boolean? = null,
     val handsFreeMode: Boolean? = null,
     val webastoActive: Boolean? = null,
-    val motorHours: Double? = null
+    val motorHours: Double? = null,
+    val positionUpdatedAtEpochSeconds: Long? = null,
+    val positionSpeedRaw: Double? = null
 )

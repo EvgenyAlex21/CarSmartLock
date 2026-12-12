@@ -2,9 +2,9 @@ package com.novadrive.data.source.starline
 
 /** Conservative preflight rules. Unknown safety telemetry fails closed; online=null is tolerated only after the caller has forced a fresh API read, because this A97 schema may omit the online field. */
 object StarLineCommandSafety {
-    fun startBlockReason(state: StarLineState): String? = when {
+    fun startBlockReason(state: StarLineState, requireFreshMovement: Boolean = true): String? = when {
         state.isOnline == false -> "Запуск заблокирован: StarLine сообщил, что блок не в сети."
-        state.isMoving != false -> "Запуск заблокирован: нет подтверждения, что автомобиль стоит."
+        requireFreshMovement && state.isMoving != false -> "Запуск заблокирован: нет подтверждения, что автомобиль стоит."
         state.anyDoorOpen != false -> "Запуск заблокирован: проверь состояние дверей."
         state.hoodOpen != false -> "Запуск заблокирован: проверь состояние капота."
         state.trunkOpen != false -> "Запуск заблокирован: проверь состояние багажника."
@@ -13,12 +13,12 @@ object StarLineCommandSafety {
         else -> null
     }
 
-    fun stopBlockReason(state: StarLineState): String? = when {
+    fun stopBlockReason(state: StarLineState, requireFreshMovement: Boolean = true): String? = when {
         // A97 payloads used by this project often omit `online`. A successful
         // forced state read is the connectivity proof; only explicit offline
         // should block a command on this hardware profile.
         state.isOnline == false -> "Остановка заблокирована: StarLine сообщил, что блок не в сети."
-        state.isMoving != false -> "Остановка заблокирована: нет подтверждения, что автомобиль стоит."
+        requireFreshMovement && state.isMoving != false -> "Остановка заблокирована: нет подтверждения, что автомобиль стоит."
         state.engineRunning != true -> "Остановка заблокирована: работа двигателя не подтверждена."
         state.remoteStartActive != true ->
             "Останавливать можно только подтверждённый дистанционный запуск двигателя."

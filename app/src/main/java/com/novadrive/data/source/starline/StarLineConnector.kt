@@ -415,7 +415,7 @@ data class StarLineState(
     val isMoving: Boolean? = null,
     val directionDegrees: Double? = null,
     val engineRpm: Int? = null,
-    /** Raw `position.s`; the unit is not described in the supplied schema. */
+    /** `position.s`; StarLine's native Position model maps it to speed in km/h. */
     val positionSpeedRaw: Double? = null,
     /** Raw `position.r`; retained without assigning an undocumented meaning. */
     val positionRRaw: Double? = null,

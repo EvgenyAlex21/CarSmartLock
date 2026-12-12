@@ -81,5 +81,22 @@ fun main() {
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(isOnline = null)) == null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
     check(StarLineCommandSafety.stopBlockReason(remoteStarted.copy(remoteStartActive = false)) != null)
+
+    val parkedFresh = safe.copy(isMoving = false, positionUpdatedAtEpochSeconds = 1_000L)
+    check(StarLinePositionFreshness.isFresh(parkedFresh, 1_100L))
+    check(StarLinePositionFreshness.currentMovement(parkedFresh, 1_100L) == false)
+    val staleMoving = parkedFresh.copy(isMoving = true, positionUpdatedAtEpochSeconds = 700L)
+    check(!StarLinePositionFreshness.isFresh(staleMoving, 1_100L))
+    check(StarLinePositionFreshness.currentMovement(staleMoving, 1_100L) == null)
+    val conflictingFlagAtStandstill = parkedFresh.copy(isMoving = true, positionSpeedRaw = 0.0)
+    check(StarLinePositionFreshness.currentMovement(conflictingFlagAtStandstill, 1_100L) == false)
+    check(StarLinePositionFreshness.hasMovementFlagSpeedConflict(conflictingFlagAtStandstill, 1_100L))
+    val movingBySpeed = parkedFresh.copy(isMoving = false, positionSpeedRaw = 8.0)
+    check(StarLinePositionFreshness.currentMovement(movingBySpeed, 1_100L) == true)
+    val fallbackToFlag = parkedFresh.copy(positionSpeedRaw = null, isMoving = false)
+    check(StarLinePositionFreshness.currentMovement(fallbackToFlag, 1_100L) == false)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = true), requireFreshMovement = false) == null)
+    check(StarLineCommandSafety.startBlockReason(safe.copy(isMoving = true)) != null)
+
     println("STARLINE_ACTIVE_COMMAND_PROTOCOL_AND_SAFETY_OK")
 }

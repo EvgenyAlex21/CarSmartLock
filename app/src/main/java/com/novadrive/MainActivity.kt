@@ -111,6 +111,7 @@ import com.novadrive.data.source.starline.StarLineState
 import com.novadrive.data.source.starline.StarLineCommand
 import com.novadrive.data.source.starline.StarLineCommandSafety
 import com.novadrive.data.source.starline.StarLineCommandProtocol
+import com.novadrive.data.source.starline.StarLinePositionFreshness
 import com.novadrive.data.source.starline.StarLineControl
 import com.novadrive.data.source.starline.StarLineObservedActionCatalog
 import com.novadrive.ui.RemindersScreen
@@ -1040,7 +1041,6 @@ private fun NovaDriveApp() {
             when (selectedTab) {
                 RootTab.CAR -> HomeScreen(
                     onConnections = { selectedTab = RootTab.PROFILE },
-                    onControl = { selectedTab = RootTab.CONTROL },
                     refreshing = starLineRefreshing,
                     starLineConnected = starLineDevice != null,
                     starLineState = starLineState,
@@ -1416,7 +1416,10 @@ private fun NovaDriveApp() {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall
                     )
-                    if (requested == StarLineCommand.ARM && (starLineState?.isMoving == true || starLineState?.anyDoorOpen == true || starLineState?.hoodOpen == true || starLineState?.trunkOpen == true)) {
+                    if (requested == StarLineCommand.ARM && (
+                        starLineState?.let { StarLinePositionFreshness.currentMovement(it, Instant.now().epochSecond) } == true ||
+                            starLineState?.anyDoorOpen == true || starLineState?.hoodOpen == true || starLineState?.trunkOpen == true
+                    )) {
                         Text(
                             "Внимание: StarLine сообщает о движении или открытом элементе кузова. Перед постановкой на охрану проверь автомобиль.",
                             color = MaterialTheme.colorScheme.error,
@@ -1478,7 +1481,6 @@ private fun AppTopBar(onNotifications: () -> Unit, onSettings: () -> Unit) {
 @Composable
 private fun HomeScreen(
     onConnections: () -> Unit,
-    onControl: () -> Unit,
     refreshing: Boolean,
     starLineConnected: Boolean,
     starLineState: StarLineState?,
@@ -1507,10 +1509,7 @@ private fun HomeScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    SectionHeader(
-                        "СОСТОЯНИЕ АВТОМОБИЛЯ",
-                        if (starLineState != null) "Данные автомобиля от StarLine" else "Подключи StarLine, чтобы увидеть данные автомобиля"
-                    )
+                    SectionHeader("СОСТОЯНИЕ АВТОМОБИЛЯ")
                     updatedAtLabel?.let {
                         Text("Последнее обновление: $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                     }
@@ -1601,7 +1600,8 @@ private fun HomeScreen(
                     LocationCard(
                         latitude = starLineState.latitude,
                         longitude = starLineState.longitude,
-                        moving = starLineState.isMoving,
+                        moving = StarLinePositionFreshness.currentMovement(starLineState, Instant.now().epochSecond),
+                        positionFresh = StarLinePositionFreshness.isFresh(starLineState, Instant.now().epochSecond),
                         updatedAt = starLineState.positionUpdatedAtEpochSeconds,
                         onOpenMap = {
                             val lat = starLineState.latitude
@@ -1649,7 +1649,6 @@ private fun HomeScreen(
                 )
             }
         }
-        item { ManagementBanner(onClick = onControl) }
     }
 }
 
@@ -1746,26 +1745,6 @@ private fun VehicleHeroCard(
 }
 
 @Composable
-private fun ManagementBanner(onClick: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
-    ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Tune, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Управление автомобилем", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("Охрана и функции StarLine A97", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
-
-@Composable
 private fun SectionHeader(title: String, subtitle: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(title, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -1852,6 +1831,7 @@ private fun LocationCard(
     latitude: Double,
     longitude: Double,
     moving: Boolean?,
+    positionFresh: Boolean,
     updatedAt: Long?,
     onOpenMap: () -> Unit
 ) {
@@ -1870,13 +1850,15 @@ private fun LocationCard(
                     when (moving) {
                         true -> "Движется"
                         false -> "Стоит"
-                        null -> "Статус неизвестен"
+                        null -> if (positionFresh) "Статус неизвестен" else "Нет свежего GPS-статуса"
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp
                 )
             }
-            Text("Координаты получены от StarLine", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+            if (!positionFresh) {
+                Text("Статус движения будет обновлён по новой GPS-точке.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
+            }
             VehicleMapView(latitude = latitude, longitude = longitude)
             updatedAt?.let { Text("GPS обновлён: ${formatUiTimestamp(it)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp) }
             OutlinedButton(onClick = onOpenMap, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
@@ -1924,8 +1906,12 @@ private fun StarLineControlScreen(
     // payload is still always the dedicated ign_start / ign_stop action.
     val startAvailable = StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
     val stopAvailable = StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
-    val startBlockReason = state?.let(StarLineCommandSafety::startBlockReason)
-    val stopBlockReason = state?.let(StarLineCommandSafety::stopBlockReason)
+    val movementNow = Instant.now().epochSecond
+    val movementPositionFresh = state?.let { StarLinePositionFreshness.isFresh(it, movementNow) } == true
+    val movementForSafety = state?.let { it.copy(isMoving = StarLinePositionFreshness.currentMovement(it, movementNow)) }
+    val movementResolved = movementForSafety?.isMoving != null
+    val startBlockReason = movementForSafety?.let { StarLineCommandSafety.startBlockReason(it, requireFreshMovement = movementResolved) }
+    val stopBlockReason = movementForSafety?.let { StarLineCommandSafety.stopBlockReason(it, requireFreshMovement = movementResolved) }
     val smartComfortIds = if (device?.isShared == true) emptySet() else smartComfortOptions.map { it.id }.toSet()
     val heaterOptionIds = setOf("eng_steering_wheel_heater", "eng_seat_heater", "eng_window_mirror_heater")
     var showActionCatalog by rememberSaveable(device?.id) { mutableStateOf(false) }
@@ -2156,20 +2142,34 @@ private fun StarLineControlScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("ПРОВЕРКА ПЕРЕД ЗАПУСКОМ", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             ReadinessLine("Ответ блока A97", state?.isOnline, unknownLabel = "API ответил; отдельное поле online не предусмотрено")
-                            ReadinessLine("Автомобиль стоит", state?.isMoving?.not(), unknownLabel = "Нет свежего признака движения")
+                            ReadinessLine(
+                                "Автомобиль стоит",
+                                movementForSafety?.isMoving?.not(),
+                                unknownLabel = "Нет достоверных данных GPS о движении"
+                            )
+                            if (state?.let { StarLinePositionFreshness.hasMovementFlagSpeedConflict(it, movementNow) } == true) {
+                                Text(
+                                    "A97 передал флаг движения, но скорость GPS — 0 км/ч. Для проверки стоянки используется скорость.",
+                                    fontSize = 9.sp,
+                                    lineHeight = 13.sp,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
                             ReadinessLine("Двери закрыты", state?.anyDoorOpen?.not(), unknownLabel = "Состояние дверей не передано")
                             ReadinessLine("Капот закрыт", state?.hoodOpen?.not(), unknownLabel = "Состояние капота не передано")
                             ReadinessLine("Багажник закрыт", state?.trunkOpen?.not(), unknownLabel = "Состояние багажника не передано")
                             ReadinessLine("Двигатель остановлен", state?.engineRunning?.not(), unknownLabel = "Состояние двигателя не передано")
                             ReadinessLine("Дистанционный запуск выключен", state?.remoteStartActive?.not(), unknownLabel = "Флаг дистанционного запуска не передан")
-                            if (state?.isOnline == null) {
-                                Text(
-                                    "В схеме API этого A97 отдельное поле online не предусмотрено. Перед отправкой NovaDrive заново считывает состояние; явный offline блокирует команду.",
-                                    fontSize = 9.sp,
-                                    lineHeight = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                when {
+                                    !movementPositionFresh -> "GPS-статус движения устарел. Перед командой NovaDrive автоматически запросит новую GPS-точку и отправит команду только после подтверждения стоянки."
+                                    !movementResolved -> "A97 не передал скорость или флаг движения. Перед командой NovaDrive запросит актуальную GPS-точку и продолжит только после подтверждения стоянки."
+                                    else -> "GPS-статус движения получен недавно. Перед отправкой NovaDrive повторно проверит состояние A97."
+                                },
+                                fontSize = 9.sp,
+                                lineHeight = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2215,7 +2215,11 @@ private fun StarLineControlScreen(
                             !startAvailable -> Text("Запуск отключён: каталог A97 не подтвердил ign_start или capability ign. Объявленные aliases: ${advertisedKeys.filter { it.startsWith("ign") }.sorted().joinToString().ifBlank { "нет" }}.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                             state == null -> Text("Нет свежего состояния A97. Автоматически повторим запрос; команда пока недоступна.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                             startBlockReason != null -> Text(startBlockReason, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
-                            else -> Text("Запуск разрешён. Перед отправкой NovaDrive ещё раз проверит состояние A97.", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, lineHeight = 15.sp)
+                            else -> Text(
+                                if (movementPositionFresh) "Запуск разрешён. Перед отправкой NovaDrive ещё раз проверит состояние A97."
+                                else "Перед запуском автоматически обновим GPS и проверим, что автомобиль стоит.",
+                                fontSize = 10.sp, color = MaterialTheme.colorScheme.primary, lineHeight = 15.sp
+                            )
                         }
                         when {
                             device?.isShared == true -> Unit
@@ -2437,7 +2441,7 @@ private fun StarLineControlScreen(
                             }
                         }
                     }
-                    Text("Запуск разрешён только при подтверждённой стоянке, закрытых дверях, капоте и багажнике, а также выключенном двигателе. Не запускай двигатель в закрытом гараже.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
+                    Text("Перед запуском NovaDrive при необходимости запросит свежую GPS-точку. Команда уйдёт только после подтверждения стоянки, закрытых дверей, капота и багажника и выключенного двигателя. Не запускай двигатель в закрытом гараже.", fontSize = 11.sp, lineHeight = 16.sp, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {

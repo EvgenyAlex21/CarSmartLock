@@ -6,6 +6,7 @@ kotlinc \
   "$ROOT/tools/starline-active-command-smoke/Stubs.kt" \
   "$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineCommandProtocol.kt" \
   "$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLineCommandSafety.kt" \
+  "$ROOT/app/src/main/java/com/novadrive/data/source/starline/StarLinePositionFreshness.kt" \
   "$ROOT/tools/starline-active-command-smoke/StarLineActiveCommandSmoke.kt" \
   -include-runtime -d "$OUT"
 java -jar "$OUT"
