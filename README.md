@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🚘 CarSmartLock
+# CarSmartLock
 
 ### Единое Android-приложение для автомобиля с интеграцией TENET и StarLine
 
