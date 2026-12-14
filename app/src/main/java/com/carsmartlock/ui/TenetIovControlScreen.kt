@@ -199,7 +199,10 @@ fun TenetIovControlSection(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Keep the original two-column slots when a duplicate TENET command
                     // is hidden because StarLine owns that action in combined mode.
-                    engineCommands.forEach { command ->
+                    listOf(
+                        VehicleCommand.START_ENGINE,
+                        VehicleCommand.STOP_ENGINE
+                    ).forEach { command ->
                         if (command in hiddenBasicCommands) {
                             Spacer(Modifier.weight(1f))
                         } else {
