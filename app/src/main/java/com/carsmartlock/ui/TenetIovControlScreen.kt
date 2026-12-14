@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.AcUnit
@@ -192,6 +193,85 @@ fun TenetIovControlSection(
 }
 
 @Composable
+fun TenetIovSecurityScreen(
+    connector: TenetConnector?,
+    snapshot: VehicleSnapshot?,
+    busy: Boolean,
+    feedback: String?,
+    onCommand: (VehicleCommand) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val ready = connector?.isReady == true
+    val commands = listOf(
+        VehicleCommand.LOCK_DOORS,
+        VehicleCommand.UNLOCK_DOORS,
+        VehicleCommand.ARM_SECURITY,
+        VehicleCommand.DISARM_SECURITY
+    ).filter { ready && connector?.supports(it) == true }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("ОХРАНА · TENET IOV", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("Состояние дверей, замков и защиты автомобиля", color = colors.onSurfaceVariant, fontSize = 12.sp)
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Security, null, tint = colors.primary)
+                        Spacer(Modifier.width(9.dp))
+                        Text("Охрана автомобиля", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(
+                            when (snapshot?.securityArmed?.value) { true -> "Включена"; false -> "Выключена"; null -> "Нет данных" },
+                            color = colors.onSurfaceVariant, fontSize = 11.sp
+                        )
+                    }
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                    SecurityStatusRow("Центральный замок", when (snapshot?.doorsLocked?.value) { true -> "Закрыт"; false -> "Открыт"; null -> "Нет данных" })
+                    SecurityStatusRow("Двери", when (snapshot?.anyDoorOpen?.value) { true -> "Есть открытые"; false -> "Закрыты"; null -> "Нет данных" })
+                    SecurityStatusRow("Капот", when (snapshot?.hoodOpen?.value) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" })
+                    SecurityStatusRow("Багажник", when (snapshot?.trunkOpen?.value) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" })
+                    if (!ready) {
+                        Text("Для получения состояния и управления замками требуется активная IOV-сессия подтверждённого автомобиля.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                    } else if (commands.isEmpty()) {
+                        Text("IOV не подтвердил команды охраны и замков для этого VIN. Управление недоступно.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
+                    } else {
+                        commands.chunked(2).forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                row.forEach { command -> CommandButton(command, busy, Modifier.weight(1f), onCommand) }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    feedback?.let { Text(it, color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp) }
+                }
+            }
+        }
+        item {
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Settings, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Подключение TENET")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecurityStatusRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        Text(value, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+    }
+}
+
+@Composable
 fun TenetIovControlScreen(
     connector: TenetConnector?,
     snapshot: VehicleSnapshot?,
@@ -325,7 +405,7 @@ fun TenetIovControlScreen(
                         Text("IOV ещё не подключён", fontWeight = FontWeight.SemiBold)
                         Text("Вход в аккаунт TENET сам по себе не создаёт телематическую сессию. Пока нет действующей IOV-сессии, кнопки команд не показываются.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
                         OfficialIovActivationGuide()
-                        OutlinedButton(onClick = onOpenAccount, modifier = Modifier.fillMaxWidth()) { Text("Аккаунт и гараж TENET") }
+                        OutlinedButton(onClick = onOpenAccount, modifier = Modifier.fillMaxWidth()) { Text("Подключение TENET") }
                     }
                 }
             }
@@ -356,13 +436,6 @@ fun TenetIovControlScreen(
                         dismissButton = { TextButton(onClick = { showManualReviewDialog = false }) { Text("Отмена") } }
                     )
                 }
-            }
-        }
-        item {
-            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Settings, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Настройки подключения")
             }
         }
     }
@@ -554,13 +627,36 @@ private fun TenetClimateActionCard(
     var duration by remember(draftPreferences) {
         mutableStateOf(draftPreferences.getFloat("duration_minutes", 10f).coerceIn(5f, 30f))
     }
-    var steeringWheel by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("steering_wheel", false)) }
-    var windshield by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("windshield", false)) }
-    var rearGlass by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("rear_glass", false)) }
-    var driverSeat by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("driver_seat", false)) }
-    var passengerSeat by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("passenger_seat", false)) }
-    var driverVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("driver_ventilation", false)) }
-    var passengerVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("passenger_ventilation", false)) }
+    val iovReady = connector?.isReady == true
+    var steeringWheel by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("steering_wheel", false)) }
+    var windshield by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("windshield", false)) }
+    var rearGlass by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("rear_glass", false)) }
+    var driverSeat by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("driver_seat", false)) }
+    var passengerSeat by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("passenger_seat", false)) }
+    var driverVentilation by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("driver_ventilation", false)) }
+    var passengerVentilation by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("passenger_ventilation", false)) }
+
+    LaunchedEffect(iovReady, draftPreferences) {
+        if (!iovReady) {
+            // Never keep preselected actuator commands queued while IOV access is absent.
+            steeringWheel = false
+            windshield = false
+            rearGlass = false
+            driverSeat = false
+            passengerSeat = false
+            driverVentilation = false
+            passengerVentilation = false
+            draftPreferences.edit()
+                .putBoolean("steering_wheel", false)
+                .putBoolean("windshield", false)
+                .putBoolean("rear_glass", false)
+                .putBoolean("driver_seat", false)
+                .putBoolean("passenger_seat", false)
+                .putBoolean("driver_ventilation", false)
+                .putBoolean("passenger_ventilation", false)
+                .commit()
+        }
+    }
 
     LaunchedEffect(preferredTemperatureCelsius, draftPreferences) {
         val mirrored = preferredTemperatureCelsius
@@ -608,8 +704,9 @@ private fun TenetClimateActionCard(
             rightSeatVentilation = IovClimateLevel.OFF
         )
     )
-    val heatingSupported = connector?.supports(heating) == true
-    val coolingSupported = connector?.supports(cooling) == true
+    val canEditDraft = iovReady && !busy
+    val heatingSupported = iovReady && connector?.supports(heating) == true
+    val coolingSupported = iovReady && connector?.supports(cooling) == true
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -648,7 +745,7 @@ private fun TenetClimateActionCard(
                 },
                 valueRange = 16f..32f,
                 steps = 15,
-                enabled = !busy
+                enabled = canEditDraft
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Время работы", modifier = Modifier.weight(1f), fontSize = 12.sp)
@@ -665,7 +762,7 @@ private fun TenetClimateActionCard(
                 },
                 valueRange = 5f..30f,
                 steps = 4,
-                enabled = !busy
+                enabled = canEditDraft
             )
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
             Text("Параметры следующей команды", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
@@ -678,35 +775,26 @@ private fun TenetClimateActionCard(
             if (draftSaveFailed) {
                 Text("Не удалось записать параметры в память устройства. Проверь свободное место и повтори изменение.", color = colors.error, fontSize = 10.sp, lineHeight = 14.sp)
             }
-            ClimateToggleRow("Подогрев руля", steeringWheel, !busy) { value -> steeringWheel = value; saveBooleanPreference("steering_wheel", value) }
-            ClimateToggleRow("Обогрев лобового стекла", windshield, !busy) { value -> windshield = value; saveBooleanPreference("windshield", value) }
-            ClimateToggleRow("Обогрев заднего стекла", rearGlass, !busy) { value -> rearGlass = value; saveBooleanPreference("rear_glass", value) }
-            ClimateToggleRow("Подогрев сиденья водителя", driverSeat, !busy) { value -> driverSeat = value; saveBooleanPreference("driver_seat", value) }
-            ClimateToggleRow("Подогрев сиденья пассажира", passengerSeat, !busy) { value -> passengerSeat = value; saveBooleanPreference("passenger_seat", value) }
-            ClimateToggleRow("Вентиляция сиденья водителя", driverVentilation, !busy) { value -> driverVentilation = value; saveBooleanPreference("driver_ventilation", value) }
-            ClimateToggleRow("Вентиляция сиденья пассажира", passengerVentilation, !busy) { value -> passengerVentilation = value; saveBooleanPreference("passenger_ventilation", value) }
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Button(
-                    onClick = { onClimateAction(heating) },
-                    enabled = heatingSupported && !busy && actuationBlockedReason == null,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.Whatshot, null)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Нагрев", maxLines = 1, fontSize = 12.sp)
-                }
-                OutlinedButton(
-                    onClick = { onClimateAction(cooling) },
-                    enabled = coolingSupported && !busy && actuationBlockedReason == null,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.AcUnit, null)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Охлаждение", maxLines = 1, fontSize = 12.sp)
-                }
+            ClimateToggleRow("Подогрев руля", steeringWheel, canEditDraft) { value -> steeringWheel = value; saveBooleanPreference("steering_wheel", value) }
+            ClimateToggleRow("Обогрев лобового стекла", windshield, canEditDraft) { value -> windshield = value; saveBooleanPreference("windshield", value) }
+            ClimateToggleRow("Обогрев заднего стекла", rearGlass, canEditDraft) { value -> rearGlass = value; saveBooleanPreference("rear_glass", value) }
+            ClimateToggleRow("Подогрев сиденья водителя", driverSeat, canEditDraft) { value -> driverSeat = value; saveBooleanPreference("driver_seat", value) }
+            ClimateToggleRow("Подогрев сиденья пассажира", passengerSeat, canEditDraft) { value -> passengerSeat = value; saveBooleanPreference("passenger_seat", value) }
+            ClimateToggleRow("Вентиляция сиденья водителя", driverVentilation, canEditDraft) { value -> driverVentilation = value; saveBooleanPreference("driver_ventilation", value) }
+            ClimateToggleRow("Вентиляция сиденья пассажира", passengerVentilation, canEditDraft) { value -> passengerVentilation = value; saveBooleanPreference("passenger_ventilation", value) }
+            val coolingSelected = driverVentilation || passengerVentilation
+            val selectedActionSupported = if (coolingSelected) coolingSupported else heatingSupported
+            Button(
+                onClick = { onClimateAction(if (coolingSelected) cooling else heating) },
+                enabled = selectedActionSupported && !busy && actuationBlockedReason == null,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(if (coolingSelected) Icons.Outlined.AcUnit else Icons.Outlined.Whatshot, null)
+                Spacer(Modifier.width(7.dp))
+                Text("Применить изменения")
             }
             if (connector?.isReady != true) {
-                Text("IOV-сессия не активна. Сохранённые параметры останутся в приложении, но команды и фактическое включение функций недоступны до подтверждения IOV.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+                Text("IOV-сессия не активна. Ползунки и переключатели заблокированы; параметры можно менять и отправлять только после подтверждения IOV для этого автомобиля.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
             } else if (!heatingSupported && !coolingSupported) {
                 Text("Адаптер не подтвердил подогрев или охлаждение с выбранными параметрами для этого VIN. Кнопки остаются недоступны.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
             } else {

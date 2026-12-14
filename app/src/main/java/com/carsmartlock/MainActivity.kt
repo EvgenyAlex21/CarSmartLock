@@ -156,6 +156,7 @@ import com.carsmartlock.data.source.starline.isClimateActuatorSetting
 import com.carsmartlock.data.source.starline.StarLineControl
 import com.carsmartlock.ui.AutoClearTransientMessage
 import com.carsmartlock.ui.TenetIovControlScreen
+import com.carsmartlock.ui.TenetIovSecurityScreen
 import com.carsmartlock.ui.TenetIovDataConsentCard
 import com.carsmartlock.ui.TenetIovControlSection
 import com.carsmartlock.ui.RemindersScreen
@@ -2853,19 +2854,12 @@ private fun CarSmartLockMainApp(
                     includeTenetClimateControls = false
                 )
                 RootTab.SECURITY -> if (integrationMode == VehicleIntegrationMode.TENET) {
-                    TenetIovControlScreen(
+                    TenetIovSecurityScreen(
                         connector = tenetConnector,
                         snapshot = tenetIovSnapshot.takeIf { tenetConnector.isReady && tenetGarageVerified },
                         busy = tenetIovCommandBusy,
                         feedback = tenetIovCommandFeedback,
                         onCommand = ::executeTenetIovCommand,
-                        onClimateAction = ::executeTenetIovAction,
-                        onAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
-                        iovDataConsentGranted = tenetIovDataConsentGranted,
-                        climatePreferencesScope = tenetClimatePreferencesScope,
-                        onGrantIovDataConsent = ::grantTenetIovConsent,
-                        onRevokeIovDataConsent = ::revokeTenetIovConsent,
-                        onOpenAccount = { tenetSetupVisible = true },
                         onOpenSettings = {
                             selectedTab = RootTab.PROFILE
                             profileToolRoute = ProfileToolRoute.APP_SETTINGS
@@ -2881,10 +2875,14 @@ private fun CarSmartLockMainApp(
                     starLineError = starLineError
                 )
                 RootTab.HISTORY -> if (integrationMode == VehicleIntegrationMode.TENET) {
-                    TenetHistoryPendingScreen(onOpenSettings = {
-                        selectedTab = RootTab.PROFILE
-                        profileToolRoute = ProfileToolRoute.APP_SETTINGS
-                    })
+                    TenetHistoryPendingScreen(
+                        iovReady = tenetConnector.isReady && tenetGarageVerified,
+                        events = historyEvents.filter { it.source.contains("TENET", ignoreCase = true) },
+                        onOpenSettings = {
+                            selectedTab = RootTab.PROFILE
+                            profileToolRoute = ProfileToolRoute.APP_SETTINGS
+                        }
+                    )
                 } else HistoryScreen(
                     events = historyEvents,
                     cloudLoading = historyCloudLoading,
@@ -3464,26 +3462,42 @@ private fun TenetIovPendingScreen(
 }
 
 @Composable
-private fun TenetHistoryPendingScreen(onOpenSettings: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item { SettingsScreenHeader("История TENET", "События и поездки штатной телематики", onOpenSettings) }
-        item {
-            SettingsCard(spacing = 10.dp) {
-                SettingsIconBadge(Icons.Outlined.History, size = 48.dp)
-                Text("История пока недоступна", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(
-                    "В режиме «Только TENET» здесь будут отображаться события охраны, двигателя, дверей и поездок из штатной телематики. Сейчас разрешённый IOV SDK не подключён, поэтому приложение не подставляет сюда старую историю StarLine.",
-                    color = cs.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp
-                )
-                OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(7.dp))
-                    Text("Настройки подключения")
+private fun TenetHistoryPendingScreen(
+    iovReady: Boolean,
+    events: List<VehicleHistoryEvent>,
+    onOpenSettings: () -> Unit
+) {
+    if (iovReady) {
+        HistoryScreen(
+            events = events,
+            cloudLoading = false,
+            cloudError = null,
+            cloudLastLoadedAt = null,
+            cloudLoadedCount = null,
+            subtitle = "Подтверждённые события TENET и команды CarSmartLock",
+            emptyDescription = "После активации IOV здесь появятся подтверждённые команды и изменения состояния, полученные через TENET. Серверная история поездок будет доступна только если её предоставит официальный IOV SDK."
+        )
+    } else {
+        val cs = MaterialTheme.colorScheme
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item { SettingsScreenHeader("История TENET", "События и поездки штатной телематики", onOpenSettings) }
+            item {
+                SettingsCard(spacing = 10.dp) {
+                    SettingsIconBadge(Icons.Outlined.History, size = 48.dp)
+                    Text("История появится после активации IOV", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(
+                        "Пока IOV-сессия не активна, события TENET недоступны. История StarLine здесь не показывается. После подключения в этой ленте будут отображаться только события, полученные или подтверждённые через TENET.",
+                        color = cs.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp
+                    )
+                    OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("Подключение TENET")
+                    }
                 }
             }
         }
@@ -4783,7 +4797,9 @@ private fun HistoryScreen(
     cloudLoading: Boolean,
     cloudError: String?,
     cloudLastLoadedAt: Long?,
-    cloudLoadedCount: Int?
+    cloudLoadedCount: Int?,
+    subtitle: String = "Все события автомобиля в одной ленте",
+    emptyDescription: String = "Новые изменения охраны, двигателя, дверей, тревог и локальных функций будут добавляться автоматически. При включённых уведомлениях CarSmartLock также покажет системный push."
 ) {
     var selectedRange by rememberSaveable { mutableStateOf("today") }
     var selectedCategory by rememberSaveable { mutableStateOf("all") }
@@ -4822,7 +4838,7 @@ private fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SectionHeader("ИСТОРИЯ СОБЫТИЙ", "Все события автомобиля в одной ленте")
+            SectionHeader("ИСТОРИЯ СОБЫТИЙ", subtitle)
         }
 
         item {
@@ -4919,7 +4935,7 @@ private fun HistoryScreen(
                 SettingsEmptyState(
                     Icons.Outlined.History,
                     if (events.isEmpty()) "Пока нет событий" else if (selectedCategory == "all") "За этот период событий нет" else "Нет событий в этой категории",
-                    "Новые изменения охраны, двигателя, дверей, тревог и локальных функций будут добавляться автоматически. При включённых уведомлениях CarSmartLock также покажет системный push."
+                    emptyDescription
                 )
             }
         } else {
@@ -5117,19 +5133,6 @@ private fun ProfileScreen(
                         if (starLineDevice == null) "Подключить StarLine" else "Подключение StarLine",
                         if (starLineDevice == null) "Войти в аккаунт и выбрать устройство" else "Аккаунт и выбор устройства",
                         onStarLine
-                    ))
-                }
-                if (integrationMode != VehicleIntegrationMode.STARLINE) {
-                    add(SettingsNavItem(
-                        Icons.Outlined.DirectionsCar,
-                        "Подключение TENET",
-                        when {
-                            !tenetAccountAuthenticated -> "Войти в аккаунт TENET и проверить гараж"
-                            tenetGarageVehicle != null -> tenetGarageVehicle.description.ifBlank { "Аккаунт и автомобиль подключены" }
-                            tenetGarageVerified -> "Аккаунт подключён · VIN не найден в гараже"
-                            else -> "Аккаунт TENET и проверка автомобиля"
-                        },
-                        onOpenTenetAccount
                     ))
                 }
             }
