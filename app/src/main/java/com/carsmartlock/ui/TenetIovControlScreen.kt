@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carsmartlock.data.model.VehicleCommand
@@ -310,14 +312,7 @@ fun TenetIovSecurityScreen(
     onOpenSettings: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val ready = connector?.isReady == true
     val flags = resolveTenetUiVehicleFlags(snapshot, null)
-    val commands = listOf(
-        VehicleCommand.LOCK_DOORS,
-        VehicleCommand.UNLOCK_DOORS,
-        VehicleCommand.ARM_SECURITY,
-        VehicleCommand.DISARM_SECURITY
-    )
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 24.dp),
@@ -347,26 +342,12 @@ fun TenetIovSecurityScreen(
                     SecurityStatusRow("Капот", when (flags.hoodOpen) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" })
                     SecurityStatusRow("Багажник", when (flags.trunkOpen) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" })
                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
-                    Text("Доступ и охрана", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    commands.chunked(2).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                            row.forEach { command ->
-                                CommandButton(
-                                    command = command,
-                                    busy = busy,
-                                    modifier = Modifier.weight(1f),
-                                    onCommand = onCommand,
-                                    available = ready && connector?.supports(command) == true,
-                                    alreadySatisfied = commandAlreadySatisfied(command, flags)
-                                )
-                            }
-                        }
-                    }
-                    if (!ready) {
-                        Text("Кнопки заблокированы: подключи IOV для подтверждённого автомобиля. Состояние и возможность выполнения команд будут проверены перед отправкой.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-                    } else if (commands.none { connector?.supports(it) == true }) {
-                        Text("IOV-сессия активна, но адаптер не подтвердил команды охраны и замков для этого VIN. Кнопки остаются недоступными.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-                    }
+                    Text(
+                        "Команды открытия дверей, центрального замка и постановки на охрану находятся во вкладке «Управление».",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
                     feedback?.let { Text(it, color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp) }
                 }
             }
@@ -410,6 +391,12 @@ fun TenetIovControlScreen(
     val iovReady = connector?.isReady == true
     val flags = resolveTenetUiVehicleFlags(snapshot, null)
     val engineCommands = listOf(VehicleCommand.START_ENGINE, VehicleCommand.STOP_ENGINE)
+    val accessCommands = listOf(
+        VehicleCommand.LOCK_DOORS,
+        VehicleCommand.UNLOCK_DOORS,
+        VehicleCommand.ARM_SECURITY,
+        VehicleCommand.DISARM_SECURITY
+    )
     // Trunk operations are rendered once in the body-control card below.
     val quickCommands = listOf(VehicleCommand.HORN_AND_LIGHTS)
 
@@ -459,6 +446,58 @@ fun TenetIovControlScreen(
                         Text("Запуск и остановка станут доступны после активации IOV. До этого кнопки не отправляют запросы.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
                     } else if (engineCommands.none { connector?.supports(it) == true }) {
                         Text("Адаптер не подтвердил команды двигателя для этого VIN. Кнопки остаются недоступными.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Security, null, tint = colors.primary)
+                        Spacer(Modifier.width(9.dp))
+                        Text("Доступ и охрана", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text(
+                            when (flags.securityArmed) { true -> "Под охраной"; false -> "Охрана снята"; null -> "Нет данных" },
+                            color = colors.onSurfaceVariant,
+                            fontSize = 10.sp
+                        )
+                    }
+                    Text(
+                        "Центральный замок: ${when (flags.doorsLocked) { true -> "Закрыт"; false -> "Открыт"; null -> "Нет данных" }} · Двери: ${when (flags.anyDoorOpen) { true -> "Открыты"; false -> "Закрыты"; null -> "Нет данных" }}",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                    accessCommands.chunked(2).forEach { rowCommands ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                            rowCommands.forEach { command ->
+                                CommandButton(
+                                    command = command,
+                                    busy = busy,
+                                    modifier = Modifier.weight(1f),
+                                    onCommand = onCommand,
+                                    available = iovReady && connector?.supports(command) == true,
+                                    alreadySatisfied = commandAlreadySatisfied(command, flags)
+                                )
+                            }
+                        }
+                    }
+                    if (!iovReady) {
+                        Text(
+                            "Открытие дверей и управление охраной доступны после активации IOV и проверки поддержки для этого автомобиля.",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
+                    } else if (accessCommands.none { connector?.supports(it) == true }) {
+                        Text(
+                            "Адаптер не подтвердил команды замков и охраны для этого VIN. Кнопки остаются недоступными.",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp
+                        )
                     }
                 }
             }
@@ -756,9 +795,16 @@ private fun TenetIovBodyActionButton(
     OutlinedButton(
         onClick = { if (item.requiresConfirmation) showConfirmation = true else onAction(item.action) },
         enabled = enabled && !busy && !alreadySatisfied,
-        modifier = modifier
+        modifier = modifier.heightIn(min = 54.dp)
     ) {
-        Text(if (alreadySatisfied) "Уже выполнено" else item.title)
+        Text(
+            if (alreadySatisfied) "Уже выполнено" else item.title,
+            modifier = Modifier.weight(1f),
+            fontSize = 10.sp,
+            lineHeight = 11.sp,
+            maxLines = 3,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -1159,7 +1205,14 @@ private fun CommandButton(
         Button(onClick = action, enabled = canExecute, modifier = modifier) {
             Icon(Icons.Outlined.PowerSettingsNew, null)
             Spacer(Modifier.width(6.dp))
-            Text(label)
+            Text(
+                label,
+                modifier = Modifier.weight(1f),
+                fontSize = 11.sp,
+                lineHeight = 12.sp,
+                maxLines = 2,
+                textAlign = TextAlign.Center
+            )
         }
     } else {
         OutlinedButton(onClick = action, enabled = canExecute, modifier = modifier) {
@@ -1168,7 +1221,14 @@ private fun CommandButton(
                 VehicleCommand.UNLOCK_DOORS, VehicleCommand.DISARM_SECURITY -> Icon(Icons.Outlined.LockOpen, null)
                 else -> Unit
             }
-            Text(label)
+            Text(
+                label,
+                modifier = Modifier.weight(1f),
+                fontSize = 11.sp,
+                lineHeight = 12.sp,
+                maxLines = 2,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
