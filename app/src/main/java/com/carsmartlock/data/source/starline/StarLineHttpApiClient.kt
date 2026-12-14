@@ -1430,10 +1430,18 @@ class StarLineHttpApiClient(
                 observedState = before
             )
         }
-        if (command == StarLineCommand.STOP_ENGINE && before.engineRunning != true && before.remoteStartActive != true) {
+        // Keep ownership evidence alive while fresh StarLine reads continue to
+        // confirm that the engine is running. An explicit OFF state clears it.
+        observeRemoteStartOwnershipFromState(deviceId, before)
+        val appOwnedRemoteStart = wasRemoteStartStartedByCarSmartLock(deviceId)
+        val engineActiveFromTelemetry = before.engineRunning == true || before.remoteStartActive == true
+        val engineTelemetryUnknown = before.engineRunning == null && before.remoteStartActive != true
+        if (command == StarLineCommand.STOP_ENGINE &&
+            !engineActiveFromTelemetry && !(appOwnedRemoteStart && engineTelemetryUnknown)
+        ) {
             return StarLineCommandResult(
                 accepted = false,
-                message = "Остановка не отправлена: StarLine не подтвердил работающий двигатель или активный дистанционный запуск.",
+                message = "Остановка не отправлена: StarLine не подтвердил работающий двигатель, активный дистанционный запуск или ранее подтверждённый запуск CarSmartLock.",
                 observedState = before
             )
         }
@@ -1502,7 +1510,10 @@ class StarLineHttpApiClient(
                                            
         val safetyReason = when (command) {
             StarLineCommand.START_ENGINE -> StarLineCommandSafety.startBlockReason(before)
-            StarLineCommand.STOP_ENGINE -> StarLineCommandSafety.stopBlockReason(before)
+            StarLineCommand.STOP_ENGINE -> StarLineCommandSafety.stopBlockReason(
+                before,
+                appOwnedRemoteStart = appOwnedRemoteStart
+            )
             else -> "Неподдерживаемая команда двигателя."
         }
         if (safetyReason != null) {
@@ -2014,7 +2025,9 @@ class StarLineHttpApiClient(
             val requestedAt = vault.get(remoteStartRequestKey(deviceId))?.toLongOrNull()
             val ownedAt = vault.get(remoteStartOwnershipKey(deviceId))?.toLongOrNull()
             if (requestedAt != null && requestedAt > 0L || ownedAt != null && ownedAt > 0L) {
-                vault.put(remoteStartOwnershipKey(deviceId), (requestedAt ?: ownedAt!!).toString())
+                // Refresh the ownership lease on every fresh positive engine read;
+                // otherwise a long-running engine eventually loses its stop authorization.
+                vault.put(remoteStartOwnershipKey(deviceId), System.currentTimeMillis().toString())
                 vault.remove(remoteStartRequestKey(deviceId))
             }
         } else if (state.engineRunning == false && state.remoteStartActive != true) {
@@ -2460,7 +2473,7 @@ class StarLineHttpApiClient(
         private const val COMMAND_PENDING_TIMEOUT_MS = 35_000L
                                                                                    
                                                                                       
-        private const val MAX_REMOTE_START_OWNERSHIP_AGE_MS = 2L * 60L * 60L * 1_000L
+        private const val MAX_REMOTE_START_OWNERSHIP_AGE_MS = 12L * 60L * 60L * 1_000L
         private const val KEY_PENDING_ARM_TARGET_PREFIX = "starline.pending_arm_target."
         private const val KEY_PENDING_ARM_AT_PREFIX = "starline.pending_arm_at."
         private const val KEY_PENDING_ENGINE_ACTION_PREFIX = "starline.pending_engine_action."
