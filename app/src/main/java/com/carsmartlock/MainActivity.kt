@@ -3156,6 +3156,7 @@ private fun CarSmartLockMainApp(
                         onTenetClimatePlan = ::executeTenetIovClimatePlan
                     )
                 } else StarLineControlScreen(
+                    integrationMode = integrationMode,
                     onConnect = { starLineSetupVisible = true },
                     device = starLineDevice,
                     state = starLineState,
@@ -4411,6 +4412,7 @@ private fun resolveEngineRunningState(state: StarLineState?, localConfirmed: Boo
 
 @Composable
 private fun StarLineControlScreen(
+    integrationMode: VehicleIntegrationMode,
     onConnect: () -> Unit,
     device: StarLineDevice?,
     state: StarLineState?,
