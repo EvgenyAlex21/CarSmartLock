@@ -22,7 +22,7 @@ class VehicleHistoryStore(context: Context) {
                         VehicleHistoryEvent(
                             id = id,
                             occurredAtEpochSeconds = time,
-                            source = normalizeSource(item.optString("source", "CarSmartLock")),
+                            source = normalizeSource(item.optString("source", "CarSmartLock"), id, title),
                             title = title,
                             detail = item.optString("detail", "")
                         )
@@ -36,7 +36,7 @@ class VehicleHistoryStore(context: Context) {
     fun append(events: List<VehicleHistoryEvent>): List<VehicleHistoryEvent> {
         if (events.isEmpty()) return readAll()
         val merged = (events + readAll())
-            .map { it.copy(source = normalizeSource(it.source)) }
+            .map { it.copy(source = normalizeSource(it.source, it.id, it.title)) }
             .distinctBy { it.id }
             .sortedByDescending { it.occurredAtEpochSeconds }
             .take(MAX_EVENTS)
@@ -46,7 +46,7 @@ class VehicleHistoryStore(context: Context) {
                 JSONObject()
                     .put("id", event.id)
                     .put("time", event.occurredAtEpochSeconds)
-                    .put("source", normalizeSource(event.source))
+                    .put("source", normalizeSource(event.source, event.id, event.title))
                     .put("title", event.title)
                     .put("detail", event.detail)
             )
@@ -55,12 +55,20 @@ class VehicleHistoryStore(context: Context) {
         return merged
     }
 
-    private fun normalizeSource(source: String): String {
+    private fun normalizeSource(source: String, eventId: String = "", title: String = ""): String {
         val normalized = source.trim()
-        return if (
+        val id = eventId.trim()
+        val eventTitle = title.trim()
+        val cameFromStarLine =
             normalized.contains("starline", ignoreCase = true) ||
-            normalized.contains("сигнализац", ignoreCase = true)
-        ) "CarSmartLock" else normalized.ifBlank { "CarSmartLock" }
+                normalized.contains("сигнализац", ignoreCase = true) ||
+                id.startsWith("starline-cloud-", ignoreCase = true) ||
+                (
+                    (id.startsWith("starline-command-", ignoreCase = true) ||
+                        id.startsWith("starline-timed-start-", ignoreCase = true)) &&
+                        eventTitle.isNotBlank() && !eventTitle.startsWith("Запрос", ignoreCase = true)
+                    )
+        return if (cameFromStarLine) "CarSmartLock · StarLine" else "CarSmartLock"
     }
 
     @Synchronized

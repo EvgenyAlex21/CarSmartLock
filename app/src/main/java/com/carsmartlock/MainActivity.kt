@@ -1004,6 +1004,7 @@ private fun CarSmartLockMainApp(
             profileToolParentRoute = null
         }
         if (mode == VehicleIntegrationMode.TENET) starLineSetupVisible = false
+        if (mode == VehicleIntegrationMode.STARLINE) tenetSetupVisible = false
     }
     val autoGpsCooldownVaultKey = remember(starLineDevice?.id) { starLineDevice?.id?.let(::buildAutoGpsCooldownVaultKey) }
     var lastAutomaticGpsRequestAtEpochSeconds by remember(secretVault, autoGpsCooldownVaultKey) {
@@ -1660,7 +1661,7 @@ private fun CarSmartLockMainApp(
             historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
                 id = "local-reminder-early-${reminder.id}",
                 occurredAtEpochSeconds = Instant.now().epochSecond,
-                source = "CarSmartLock · напоминания",
+                source = "CarSmartLock",
                 title = "Скоро срок: ${reminder.title}",
                 detail = "Досрочное предупреждение для порога ${reminder.target}."
             )))
@@ -1680,7 +1681,7 @@ private fun CarSmartLockMainApp(
                 historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
                     id = "local-reminder-${reminder.id}",
                     occurredAtEpochSeconds = Instant.now().epochSecond,
-                    source = "CarSmartLock · напоминания",
+                    source = "CarSmartLock",
                     title = "Срок напоминания: ${reminder.title}",
                     detail = when (reminder.metric) {
                         ReminderMetric.DATE -> "Наступила дата ${reminder.target}."
@@ -1715,7 +1716,7 @@ private fun CarSmartLockMainApp(
                 historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
                     id = "geofence-${transition.geofenceId}-${transition.positionAtEpochSeconds}-${transition.entered}",
                     occurredAtEpochSeconds = transition.positionAtEpochSeconds,
-                    source = "CarSmartLock · геозоны",
+                    source = "CarSmartLock",
                     title = "$verb: ${transition.geofenceName}",
                     detail = "Переход геозоны определён по новой GPS-точке StarLine."
                 )))
@@ -1756,7 +1757,7 @@ private fun CarSmartLockMainApp(
                     VehicleHistoryEvent(
                         id = "starline-cloud-${device.id}-${event.occurredAtEpochSeconds}-$group-$type",
                         occurredAtEpochSeconds = event.occurredAtEpochSeconds,
-                        source = "CarSmartLock",
+                        source = "CarSmartLock · StarLine",
                         title = event.description ?: "Событие StarLine",
                         detail = "Код события: группа $group · тип $type"
                     )
@@ -1885,7 +1886,7 @@ private fun CarSmartLockMainApp(
                 if (selected != null) {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
                     val state = starLineApi.loadState(selected.id, forceFresh = true)
-                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
+                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineDevice = selected
@@ -1931,7 +1932,7 @@ private fun CarSmartLockMainApp(
                     val previous = starLineState
                     val fresh = starLineApi.loadState(deviceId, forceFresh = true)
                     if (starLineDevice?.id == deviceId) {
-                        val __stateDiffEvents = StarLineHistoryDiff.between(previous, fresh, sourceLabel = "CarSmartLock")
+                        val __stateDiffEvents = StarLineHistoryDiff.between(previous, fresh, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                         starLineState = fresh
@@ -1963,7 +1964,7 @@ private fun CarSmartLockMainApp(
                                 val gpsResult = starLineApi.sendCommand(deviceId, StarLineCommand.UPDATE_POSITION)
                                 val gpsState = gpsResult.observedState
                                 if (gpsState != null && starLineDevice?.id == deviceId) {
-                                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, gpsState, sourceLabel = "CarSmartLock")
+                                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, gpsState, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                                     starLineState = gpsState
@@ -2030,7 +2031,7 @@ private fun CarSmartLockMainApp(
                 } else {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
                     val state = starLineApi.loadState(selected.id, forceFresh = true)
-                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
+                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineDevice = selected
@@ -2429,7 +2430,7 @@ private fun CarSmartLockMainApp(
                 val startedAtEpochSeconds = Instant.now().epochSecond
                 val result = starLineApi.startEngineForMinutes(device.id, minutes)
                 result.observedState?.let { updated ->
-                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = "CarSmartLock")
+                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineState = updated
@@ -2444,7 +2445,7 @@ private fun CarSmartLockMainApp(
                         delay(1_500)
                         val snapshot = runCatching { starLineApi.loadState(device.id, forceFresh = true) }.getOrNull() ?: continue
                         if (starLineDevice?.id == device.id) {
-                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = "CarSmartLock")
+                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                             starLineState = snapshot
@@ -2472,7 +2473,7 @@ private fun CarSmartLockMainApp(
                     historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
                         id = "starline-timed-start-$minutes-${System.currentTimeMillis()}",
                         occurredAtEpochSeconds = Instant.now().epochSecond,
-                        source = "CarSmartLock",
+                        source = if (result.confirmed) "CarSmartLock · StarLine" else "CarSmartLock",
                         title = if (result.confirmed) "Двигатель запущен на $minutes мин." else "Запрос запуска на $minutes мин. отправлен",
                         detail = if (result.confirmed) "Состояние двигателя подтверждено повторным чтением StarLine." else "StarLine принял запрос; физическое выполнение пока не подтверждено. Повторно не отправлять."
                     )))
@@ -2528,7 +2529,7 @@ private fun CarSmartLockMainApp(
                 val result = starLineApi.sendCommand(device.id, command)
                 val updated = result.observedState
                 if (updated != null) {
-                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = "CarSmartLock")
+                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineState = updated
@@ -2555,7 +2556,7 @@ private fun CarSmartLockMainApp(
                         delay(1_500)
                         val snapshot = runCatching { starLineApi.loadState(device.id, forceFresh = true) }.getOrNull() ?: continue
                         if (starLineDevice?.id == device.id) {
-                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = "CarSmartLock")
+                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = "CarSmartLock · StarLine")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                             starLineState = snapshot
@@ -2584,7 +2585,7 @@ private fun CarSmartLockMainApp(
                         listOf(VehicleHistoryEvent(
                             id = "starline-command-${command.name}-${System.currentTimeMillis()}",
                             occurredAtEpochSeconds = Instant.now().epochSecond,
-                            source = "CarSmartLock",
+                            source = if (result.confirmed) "CarSmartLock · StarLine" else "CarSmartLock",
                             title = when {
                                 result.confirmed -> when (command) {
                                     StarLineCommand.ARM -> "Охрана включена"
@@ -3141,7 +3142,7 @@ private fun CarSmartLockMainApp(
             onDismiss = { starLineSetupVisible = false },
             onConnected = { device, state ->
                 val previous = starLineState.takeIf { starLineDevice?.id == device.id }
-                val transitions = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
+                val transitions = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock · StarLine")
                 val events = if (starLineDevice?.id != device.id) {
                     transitions + VehicleHistoryEvent(
                         id = "starline-connected-${System.currentTimeMillis()}",
@@ -5079,17 +5080,19 @@ private fun ProfileScreen(
                         onStarLine
                     ))
                 }
-                add(SettingsNavItem(
-                    Icons.Outlined.DirectionsCar,
-                    "Подключение TENET",
-                    when {
-                        !tenetAccountAuthenticated -> "Войти в аккаунт TENET и проверить гараж"
-                        tenetGarageVehicle != null -> tenetGarageVehicle.description.ifBlank { "Аккаунт и автомобиль подключены" }
-                        tenetGarageVerified -> "Аккаунт подключён · VIN не найден в гараже"
-                        else -> "Аккаунт TENET и проверка автомобиля"
-                    },
-                    onOpenTenetAccount
-                ))
+                if (integrationMode != VehicleIntegrationMode.STARLINE) {
+                    add(SettingsNavItem(
+                        Icons.Outlined.DirectionsCar,
+                        "Подключение TENET",
+                        when {
+                            !tenetAccountAuthenticated -> "Войти в аккаунт TENET и проверить гараж"
+                            tenetGarageVehicle != null -> tenetGarageVehicle.description.ifBlank { "Аккаунт и автомобиль подключены" }
+                            tenetGarageVerified -> "Аккаунт подключён · VIN не найден в гараже"
+                            else -> "Аккаунт TENET и проверка автомобиля"
+                        },
+                        onOpenTenetAccount
+                    ))
+                }
             }
             SettingsNavGroup(connectionItems)
         }
@@ -5164,46 +5167,50 @@ private fun AppSettingsScreen(
                         }
                         SettingsStatusPill(if (connected) "Онлайн" else "Нет связи", if (connected) cs.primary else cs.tertiary)
                     }
-                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                    if (integrationMode != VehicleIntegrationMode.STARLINE) {
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                    }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SettingsIconBadge(Icons.Outlined.DirectionsCar, tint = if (tenetGarageVerified) cs.primary else cs.tertiary, size = 42.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("TENET IOV", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(
+                if (integrationMode != VehicleIntegrationMode.STARLINE) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SettingsIconBadge(Icons.Outlined.DirectionsCar, tint = if (tenetGarageVerified) cs.primary else cs.tertiary, size = 42.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("TENET IOV", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(
+                                when {
+                                    !tenetAccountAuthenticated -> "Аккаунт не подключён"
+                                    tenetGarageVerified -> "Автомобиль найден в гараже"
+                                    tenetAccountStatusMessage?.contains("503", ignoreCase = true) == true -> "Сервис TENET временно недоступен"
+                                    else -> "Ожидается проверка автомобиля"
+                                },
+                                fontSize = 11.sp, color = cs.onSurfaceVariant
+                            )
+                        }
+                        SettingsStatusPill(
                             when {
-                                !tenetAccountAuthenticated -> "Аккаунт не подключён"
-                                tenetGarageVerified -> "Автомобиль найден в гараже"
-                                tenetAccountStatusMessage?.contains("503", ignoreCase = true) == true -> "Сервис TENET временно недоступен"
-                                else -> "Ожидается проверка автомобиля"
+                                !tenetAccountAuthenticated -> "Не подключён"
+                                tenetGarageVerified -> "Проверен"
+                                else -> "Ожидание"
                             },
-                            fontSize = 11.sp, color = cs.onSurfaceVariant
+                            if (tenetGarageVerified) cs.primary else cs.tertiary
                         )
                     }
-                    SettingsStatusPill(
-                        when {
-                            !tenetAccountAuthenticated -> "Не подключён"
-                            tenetGarageVerified -> "Проверен"
-                            else -> "Ожидание"
-                        },
-                        if (tenetGarageVerified) cs.primary else cs.tertiary
+                    Text(
+                        "Удалённое управление появится после подключения разрешённого IOV SDK и активации отдельной сессии автомобиля. Вход в TENET ID сам по себе не включает телематику.",
+                        fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurfaceVariant
                     )
-                }
-                Text(
-                    "Удалённое управление появится после подключения разрешённого IOV SDK и активации отдельной сессии автомобиля. Вход в TENET ID сам по себе не включает телематику.",
-                    fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurfaceVariant
-                )
-                Button(onClick = onOpenTenetAccount, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (tenetAccountAuthenticated) "Управление аккаунтом TENET" else "Подключить аккаунт TENET")
-                }
-                if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
-                    TenetIovDataConsentCard(
-                        granted = tenetIovDataConsentGranted,
-                        onGrant = onGrantTenetConsent,
-                        onRevoke = onRevokeTenetConsent,
-                        compact = true
-                    )
+                    Button(onClick = onOpenTenetAccount, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (tenetAccountAuthenticated) "Управление аккаунтом TENET" else "Подключить аккаунт TENET")
+                    }
+                    if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+                        TenetIovDataConsentCard(
+                            granted = tenetIovDataConsentGranted,
+                            onGrant = onGrantTenetConsent,
+                            onRevoke = onRevokeTenetConsent,
+                            compact = true
+                        )
+                    }
                 }
             }
         }

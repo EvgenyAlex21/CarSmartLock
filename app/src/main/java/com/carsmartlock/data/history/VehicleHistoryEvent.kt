@@ -69,7 +69,7 @@ object StarLineHistoryDiff {
                     result += VehicleHistoryEvent(
                         id = UUID.randomUUID().toString(),
                         occurredAtEpochSeconds = eventTime,
-                        source = "$sourceLabel · датчики",
+                        source = sourceLabel,
                         title = title,
                         detail = "Флаг появился в последнем полученном состоянии alarm_state"
                     )

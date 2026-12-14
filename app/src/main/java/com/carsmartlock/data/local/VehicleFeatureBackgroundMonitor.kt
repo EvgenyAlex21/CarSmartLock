@@ -86,7 +86,7 @@ class VehicleFeatureMonitorWorker(
                 val prefs = context.getSharedPreferences("carsmartlock_bg_state_v1", Context.MODE_PRIVATE)
                 val prevJson = prefs.getString("last_state_$deviceId", null)
                 val previous = prevJson?.let { decodeBgState(it) }
-                val diffs = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
+                val diffs = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock · StarLine")
                 if (diffs.isNotEmpty()) {
                     historyStore.append(diffs)
                     diffs.forEach { event ->
@@ -127,7 +127,7 @@ class VehicleFeatureMonitorWorker(
                     historyStore.append(listOf(VehicleHistoryEvent(
                         id = "geofence-${transition.geofenceId}-${transition.positionAtEpochSeconds}-${transition.entered}",
                         occurredAtEpochSeconds = transition.positionAtEpochSeconds,
-                        source = "CarSmartLock · фоновые геозоны",
+                        source = "CarSmartLock",
                         title = "$action: ${transition.geofenceName}",
                         detail = "Переход определён по новой GPS-точке StarLine в фоновом режиме."
                     )))
@@ -174,7 +174,7 @@ class VehicleFeatureMonitorWorker(
                 historyStore.append(listOf(VehicleHistoryEvent(
                     id = "local-reminder-early-${reminder.id}",
                     occurredAtEpochSeconds = now,
-                    source = "CarSmartLock · фоновые напоминания",
+                    source = "CarSmartLock",
                     title = "Скоро срок: ${reminder.title}",
                     detail = "Досрочное предупреждение для порога ${reminder.target}."
                 )))
@@ -195,7 +195,7 @@ class VehicleFeatureMonitorWorker(
                 historyStore.append(listOf(VehicleHistoryEvent(
                     id = "local-reminder-${reminder.id}",
                     occurredAtEpochSeconds = now,
-                    source = "CarSmartLock · фоновые напоминания",
+                    source = "CarSmartLock",
                     title = "Срок напоминания: ${reminder.title}",
                     detail = detail
                 )))
