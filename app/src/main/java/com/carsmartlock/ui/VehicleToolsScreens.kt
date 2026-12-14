@@ -80,6 +80,8 @@ import com.carsmartlock.data.source.starline.StarLineSensorSettings
 import com.carsmartlock.data.source.starline.StarLineSmartComfortOption
 import com.carsmartlock.data.source.starline.StarLinePushConfig
 import com.carsmartlock.data.source.starline.StarLineSettingsPresentation
+import com.carsmartlock.data.source.tenet.TenetConnector
+import com.carsmartlock.data.source.tenet.TenetIovAction
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -605,6 +607,7 @@ fun GeofencesScreen(
 
 @Composable
 fun NotificationSettingsScreen(
+    starLineEnabled: Boolean,
     enabled: Map<LocalNotificationCategory, Boolean>,
     starLineConfig: StarLinePushConfig?,
     starLineDeviceName: String?,
@@ -621,7 +624,7 @@ fun NotificationSettingsScreen(
 ) {
     var pushDraft by remember(starLineConfig) { mutableStateOf(starLineConfig ?: StarLinePushConfig()) }
     var confirmPushSave by remember { mutableStateOf(false) }
-    val pushAvailable = starLineConfig != null
+    val pushAvailable = starLineEnabled && starLineConfig != null
     val pushDirty = pushAvailable && pushDraft != starLineConfig
 
     @Composable
@@ -638,7 +641,7 @@ fun NotificationSettingsScreen(
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ToolsHeader("Уведомления", "Локальные события CarSmartLock и push-подписки StarLine", onBack) }
+        item { ToolsHeader("Уведомления", if (starLineEnabled) "Локальные события и push-подписки StarLine" else "Локальные уведомления CarSmartLock", onBack) }
         item {
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -706,70 +709,80 @@ fun NotificationSettingsScreen(
                 }
             }
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    SettingsSectionLabel("Push StarLine")
-                    Text(starLineDeviceName ?: "Устройство не подключено", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                OutlinedButton(onClick = onRefreshStarLine, enabled = !starLineLoading && starLineDeviceName != null) {
-                    Text(if (starLineLoading) "Загрузка…" else "Обновить")
-                }
-            }
-        }
-        if (!starLineError.isNullOrBlank()) item {
-            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Text(starLineError, Modifier.padding(12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer)
-            }
-        }
-        if (!pushAvailable) item { ToolsEmptyState("Push-настройки не загружены", "Подключи устройство StarLine и нажми «Обновить». Серверные категории появятся после ответа API.") }
-        item {
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    SettingsCardTitle("СОБЫТИЯ ОХРАНЫ")
-                    pushToggle("Тревога", pushDraft.alarm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(alarm = it) }
-                    pushToggle("Выключение антиограбления", pushDraft.antiHijackOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOff = it) }
-                    pushToggle("Включение антиограбления", pushDraft.antiHijackOn, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOn = it) }
-                    pushToggle("Снятие с охраны", pushDraft.disarm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(disarm = it) }
-                    pushToggle("Постановка на охрану", pushDraft.arm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(arm = it) }
+        if (starLineEnabled) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        SettingsSectionLabel("Push StarLine")
+                        Text(starLineDeviceName ?: "Устройство не подключено", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(onClick = onRefreshStarLine, enabled = !starLineLoading && starLineDeviceName != null) {
+                        Text(if (starLineLoading) "Загрузка…" else "Обновить")
+                    }
                 }
             }
-        }
-        item {
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    SettingsCardTitle("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ")
-                    pushToggle("Низкий баланс SIM", pushDraft.lowBalance, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(lowBalance = it) }
-                    pushToggle("Общие уведомления", pushDraft.general, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(general = it) }
-                    pushToggle("Выключение двигателя", pushDraft.engineOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(engineOff = it) }
-                    pushToggle("Запуск двигателя", pushDraft.engineStart, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(engineStart = it) }
-                    pushToggle("Выключение дополнительного канала", pushDraft.extraChannelOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(extraChannelOff = it) }
-                    pushToggle("Включение дополнительного канала", pushDraft.extraChannelOn, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(extraChannelOn = it) }
+            if (!starLineError.isNullOrBlank()) item {
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Text(starLineError, Modifier.padding(12.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             }
-        }
-        item {
-            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    SettingsCardTitle("СЕРВИСНЫЕ УВЕДОМЛЕНИЯ")
-                    pushToggle("Умные напоминания", pushDraft.smartReminders, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(smartReminders = it) }
-                    pushToggle("Контроль канала связи", pushDraft.communication, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(communication = it) }
-                    pushToggle("Оплата парковки", pushDraft.parking, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(parking = it) }
-                    pushToggle("Напоминания", pushDraft.reminders, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(reminders = it) }
-                    pushToggle("Геометки", pushDraft.geofences, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(geofences = it) }
-                    pushToggle("Датчики/герконы", pushDraft.reed, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(reed = it) }
+            if (!pushAvailable) item { ToolsEmptyState("Push-настройки не загружены", "Подключи устройство StarLine и нажми «Обновить». Серверные категории появятся после ответа API.") }
+            item {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                        SettingsCardTitle("СОБЫТИЯ ОХРАНЫ")
+                        pushToggle("Тревога", pushDraft.alarm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(alarm = it) }
+                        pushToggle("Выключение антиограбления", pushDraft.antiHijackOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOff = it) }
+                        pushToggle("Включение антиограбления", pushDraft.antiHijackOn, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(antiHijackOn = it) }
+                        pushToggle("Снятие с охраны", pushDraft.disarm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(disarm = it) }
+                        pushToggle("Постановка на охрану", pushDraft.arm, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(arm = it) }
+                    }
                 }
             }
-        }
-        if (pushAvailable) item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (starLineReadOnly) Text("Устройство предоставлено через общий доступ: push-подписки доступны только для просмотра.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { confirmPushSave = true }, enabled = pushDirty && !starLineSaving && !starLineReadOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                    Text(if (starLineSaving) "Сохраняем…" else "Сохранить push-настройки")
+            item {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                        SettingsCardTitle("ДВИГАТЕЛЬ И ДОПОЛНИТЕЛЬНЫЕ КАНАЛЫ")
+                        pushToggle("Низкий баланс SIM", pushDraft.lowBalance, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(lowBalance = it) }
+                        pushToggle("Общие уведомления", pushDraft.general, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(general = it) }
+                        pushToggle("Выключение двигателя", pushDraft.engineOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(engineOff = it) }
+                        pushToggle("Запуск двигателя", pushDraft.engineStart, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(engineStart = it) }
+                        pushToggle("Выключение дополнительного канала", pushDraft.extraChannelOff, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(extraChannelOff = it) }
+                        pushToggle("Включение дополнительного канала", pushDraft.extraChannelOn, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(extraChannelOn = it) }
+                    }
                 }
             }
+            item {
+                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp)) {
+                        SettingsCardTitle("СЕРВИСНЫЕ УВЕДОМЛЕНИЯ")
+                        pushToggle("Умные напоминания", pushDraft.smartReminders, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(smartReminders = it) }
+                        pushToggle("Контроль канала связи", pushDraft.communication, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(communication = it) }
+                        pushToggle("Оплата парковки", pushDraft.parking, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(parking = it) }
+                        pushToggle("Напоминания", pushDraft.reminders, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(reminders = it) }
+                        pushToggle("Геометки", pushDraft.geofences, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(geofences = it) }
+                        pushToggle("Датчики/герконы", pushDraft.reed, pushAvailable && !starLineReadOnly && !starLineSaving) { pushDraft.copy(reed = it) }
+                    }
+                }
+            }
+            if (pushAvailable) item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (starLineReadOnly) Text("Устройство предоставлено через общий доступ: push-подписки доступны только для просмотра.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onClick = { confirmPushSave = true }, enabled = pushDirty && !starLineSaving && !starLineReadOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                        Text(if (starLineSaving) "Сохраняем…" else "Сохранить push-настройки")
+                    }
+                }
+            }
+            item { Text("Локальные переключатели управляют уведомлениями CarSmartLock. Push-переключатели отправляются на сервер StarLine и после сохранения перечитываются для подтверждения.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else {
+            item {
+                ToolsEmptyState(
+                    "Push StarLine отключён в этом режиме",
+                    "В режиме только TENET доступны локальные уведомления CarSmartLock. Настройки StarLine скрыты и не отправляют запросы в StarLine API."
+                )
+            }
+            item { Text("Локальные уведомления создаются приложением при получении новых данных. Уведомления TENET IOV появятся после подключения официальной IOV-сессии.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        item { Text("Локальные переключатели управляют уведомлениями CarSmartLock. Push-переключатели отправляются на сервер StarLine и после сохранения перечитываются для подтверждения. Android может дополнительно ограничивать показ уведомлений системным разрешением.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
     if (confirmPushSave) {
@@ -1225,7 +1238,10 @@ fun SmartComfortOverviewScreen(
     webastoAvailable: Boolean = false,
     onWebastoCommand: (com.carsmartlock.data.source.starline.StarLineCommand) -> Unit = {},
     error: String?,
-    saveMessage: String? = null
+    saveMessage: String? = null,
+    tenetConnector: TenetConnector? = null,
+    tenetClimateBusy: Boolean = false,
+    onTenetClimateAction: (TenetIovAction) -> Unit = {}
 ) {
     var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
     var confirmSave by remember { mutableStateOf(false) }
@@ -1260,6 +1276,15 @@ fun SmartComfortOverviewScreen(
                 "Режим умного комфорта" to state?.smartComfortActive?.let { if (it) "Активен" else "Не активен" },
                 "Предпусковой подогреватель" to state?.webastoActive?.let { if (it) "Включён" else "Выключен" }
             ))
+        }
+        if (tenetConnector != null) {
+            item {
+                TenetIovClimateControls(
+                    connector = tenetConnector,
+                    busy = tenetClimateBusy,
+                    onClimateAction = onTenetClimateAction
+                )
+            }
         }
         if (webastoAvailable) {
             item {

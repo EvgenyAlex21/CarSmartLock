@@ -2,6 +2,7 @@ package com.carsmartlock.data.source.tenet
 
 import com.carsmartlock.data.model.DoorState
 import com.carsmartlock.data.model.SourcedValue
+import com.carsmartlock.data.model.TireState
 import com.carsmartlock.data.model.VehicleSnapshot
 import com.carsmartlock.data.model.VehicleSource
 import java.time.Instant
@@ -447,14 +448,31 @@ data class TenetIovVehicleState(
             doorFlags.all { it == false } -> false
             else -> null
         }
+        val tireValues = linkedMapOf(
+            "front_left" to TireState(leftFrontTirePressureRaw.finiteOrNull()?.takeIf { it > 0.0 }, leftFrontTireTemperatureRaw.finiteOrNull(), leftFrontTireAlarm),
+            "front_right" to TireState(rightFrontTirePressureRaw.finiteOrNull()?.takeIf { it > 0.0 }, rightFrontTireTemperatureRaw.finiteOrNull(), rightFrontTireAlarm),
+            "rear_left" to TireState(leftRearTirePressureRaw.finiteOrNull()?.takeIf { it > 0.0 }, leftRearTireTemperatureRaw.finiteOrNull(), leftRearTireAlarm),
+            "rear_right" to TireState(rightRearTirePressureRaw.finiteOrNull()?.takeIf { it > 0.0 }, rightRearTireTemperatureRaw.finiteOrNull(), rightRearTireAlarm)
+        ).filterValues { it.pressureBar != null || it.temperatureCelsius != null || it.alarm != null }
+            .mapValues { (_, value) -> sourced(value)!! }
+
         return VehicleSnapshot(
             vin = vin,
             isOnline = sourced(isOnline),
             engineRunning = sourced(engineState),
-            latitude = sourced(lat),
-            longitude = sourced(lon),
+            speedKph = sourced(speedRaw.finiteOrNull()?.takeIf { it >= 0.0 }),
+            mileageKm = sourced(mileageRaw.finiteOrNull()?.takeIf { it >= 0.0 }),
+            fuelPercent = sourced(remainingFuelRaw.finiteOrNull()?.takeIf { it in 0.0..100.0 }),
+            rangeKm = sourced(remainingFuelRangeRaw.finiteOrNull()?.takeIf { it >= 0.0 }),
+            batteryPercent = sourced(remainingBatteryRaw.finiteOrNull()?.takeIf { it in 0.0..100.0 }),
+            averageFuelConsumptionLPer100Km = sourced(averageFuelConsumptionRaw.finiteOrNull()?.takeIf { it >= 0.0 }),
+            driverSetTemperatureCelsius = sourced(driverSetTemperatureRaw.finiteOrNull()),
+            passengerSetTemperatureCelsius = sourced(passengerSetTemperatureRaw.finiteOrNull()),
+            latitude = sourced(lat.finiteOrNull()?.takeIf { it in -90.0..90.0 }),
+            longitude = sourced(lon.finiteOrNull()?.takeIf { it in -180.0..180.0 }),
             doors = sourced(doorValue),
             doorsLocked = sourced(doorsUnlocked?.not()),
+            tires = tireValues,
             securityArmed = sourced(antiTheftMode),
             alarmTriggered = sourced(alarm),
             anyDoorOpen = sourced(anyDoorOpenValue),
@@ -466,11 +484,24 @@ data class TenetIovVehicleState(
 }
 
                                                                                             
+private fun Double?.finiteOrNull(): Double? = this?.takeIf { it.isFinite() }
+
 interface TenetIovSdkPort {
     val isInitialized: Boolean
+
+    /** VIN the SDK session was initialized for. Must be explicit; null is not a wildcard. */
+    val activeVin: String? get() = null
     suspend fun initialize(session: TenetIovSessionMaterial): String
     suspend fun getVehicleState(): TenetIovVehicleState
     fun listenToStateUpdates(listener: (TenetIovVehicleState) -> Unit): AutoCloseable
+
+    /**
+     * Must be backed by the selected VIN's real capabilities and the current account's
+     * authorization. The fail-closed default intentionally exposes no remote controls.
+     * Merely finding a method in a decompiled bridge is not capability evidence.
+     */
+    fun supports(action: TenetIovAction): Boolean = false
+
     suspend fun execute(action: TenetIovAction): TenetCommandResult
     fun setNewToken(token: TenetSecret)
     fun setNewTaskId(taskId: String): Boolean

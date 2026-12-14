@@ -11,6 +11,8 @@ import androidx.work.WorkerParameters
 import com.carsmartlock.data.history.StarLineHistoryDiff
 import com.carsmartlock.data.history.VehicleHistoryEvent
 import com.carsmartlock.data.history.VehicleHistoryStore
+import com.carsmartlock.data.model.VehicleIntegrationMode
+import com.carsmartlock.data.model.VehicleSource
 import com.carsmartlock.data.source.starline.StarLineHttpApiClient
 import com.carsmartlock.security.AndroidSecretVault
 import java.time.Instant
@@ -21,9 +23,16 @@ object VehicleFeatureBackgroundMonitor {
     private const val TELEMETRY_INTERVAL_MINUTES = 30L
     private const val DATE_ONLY_INTERVAL_HOURS = 12L
 
-    fun schedule(context: Context, reminders: List<VehicleReminder>, geofences: List<VehicleGeofence>) {
+    fun schedule(
+        context: Context,
+        reminders: List<VehicleReminder>,
+        geofences: List<VehicleGeofence>,
+        integrationMode: VehicleIntegrationMode = VehicleIntegrationMode.STARLINE
+    ) {
         val activeReminders = reminders.filterNot { it.archived || it.notified }
-        val needsTelemetry = geofences.isNotEmpty() || activeReminders.any { it.metric != ReminderMetric.DATE }
+        val starLineTelemetryEnabled = integrationMode.includes(VehicleSource.STARLINE)
+        val needsTelemetry = starLineTelemetryEnabled &&
+            (geofences.isNotEmpty() || activeReminders.any { it.metric != ReminderMetric.DATE })
         val hasDateReminders = activeReminders.any { it.metric == ReminderMetric.DATE }
         if (!needsTelemetry && !hasDateReminders) {
             WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
@@ -57,6 +66,11 @@ class VehicleFeatureMonitorWorker(
 
                                                                 
         processReminders(featureStore, historyStore, mileageKm = null, motorHours = null)
+
+        // Work may already be running when the user changes modes. Re-read the selected
+        // mode before any network operation so TENET-only never polls the StarLine API.
+        val integrationMode = VehicleIntegrationModeStore(context).read()
+        if (!integrationMode.includes(VehicleSource.STARLINE)) return Result.success()
 
         val activeReminders = featureStore.reminders().filterNot { it.archived || it.notified }
         val requiresTelemetry = featureStore.geofences().isNotEmpty() || activeReminders.any { it.metric != ReminderMetric.DATE }

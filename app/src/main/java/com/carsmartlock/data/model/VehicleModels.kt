@@ -7,6 +7,19 @@ enum class VehicleSource {
     STARLINE
 }
 
+/** Selected providers for this vehicle. TENET means OEM IOV only; it does not imply StarLine. */
+enum class VehicleIntegrationMode {
+    TENET,
+    STARLINE,
+    TENET_AND_STARLINE;
+
+    fun includes(source: VehicleSource): Boolean = when (this) {
+        TENET -> source == VehicleSource.TENET
+        STARLINE -> source == VehicleSource.STARLINE
+        TENET_AND_STARLINE -> true
+    }
+}
+
 enum class ConnectionStatus {
     NOT_CONFIGURED,
     NEEDS_APPROVAL,
@@ -65,6 +78,10 @@ data class VehicleSnapshot(
     val engineRpm: SourcedValue<Int>? = null,
     val motorHours: SourcedValue<Double>? = null,
     val batteryVoltage: SourcedValue<Double>? = null,
+    val batteryPercent: SourcedValue<Double>? = null,
+    val averageFuelConsumptionLPer100Km: SourcedValue<Double>? = null,
+    val driverSetTemperatureCelsius: SourcedValue<Double>? = null,
+    val passengerSetTemperatureCelsius: SourcedValue<Double>? = null,
     val latitude: SourcedValue<Double>? = null,
     val longitude: SourcedValue<Double>? = null,
     val doors: SourcedValue<DoorState>? = null,
