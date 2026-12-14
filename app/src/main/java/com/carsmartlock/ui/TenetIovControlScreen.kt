@@ -216,8 +216,8 @@ fun TenetIovSecurityScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("ОХРАНА · TENET IOV", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text("Состояние дверей, замков и защиты автомобиля", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                Text("ОХРАНА", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("Состояние защиты, кузова и датчиков", color = colors.onSurfaceVariant, fontSize = 12.sp)
             }
         }
         item {
@@ -297,8 +297,8 @@ fun TenetIovControlScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("УПРАВЛЕНИЕ · TENET IOV", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text("Команды штатной телематики", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                Text("УПРАВЛЕНИЕ", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("Охрана, двигатель и функции автомобиля", color = colors.onSurfaceVariant, fontSize = 12.sp)
             }
         }
         item {
@@ -717,8 +717,8 @@ private fun TenetClimateActionCard(
                 Icon(Icons.Outlined.Thermostat, null, tint = colors.primary)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Климат и подогревы", fontWeight = FontWeight.SemiBold)
-                    Text("Штатное управление TENET IOV", color = colors.onSurfaceVariant, fontSize = 10.sp)
+                    Text("Умный комфорт", fontWeight = FontWeight.SemiBold)
+                    Text("Климат, подогревы и вентиляция", color = colors.onSurfaceVariant, fontSize = 10.sp)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

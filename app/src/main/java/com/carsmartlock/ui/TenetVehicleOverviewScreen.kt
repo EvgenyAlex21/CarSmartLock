@@ -13,14 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalGasStation
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -53,9 +51,6 @@ fun TenetVehicleOverviewScreen(
     garageVerified: Boolean,
     sdkAdapterAvailable: Boolean,
     iovSessionReady: Boolean,
-    iovDataConsentGranted: Boolean,
-    onGrantIovDataConsent: () -> Unit,
-    onRevokeIovDataConsent: () -> Unit,
     refreshing: Boolean,
     snapshot: VehicleSnapshot?,
     fuelDisplayInLitres: Boolean,
@@ -82,22 +77,24 @@ fun TenetVehicleOverviewScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("ГАРАЖ · TENET T7", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                Text("Штатная телематика IOV", color = colors.onSurfaceVariant, fontSize = 12.sp)
-            }
-        }
-        item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF172936))
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 17.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
+                    Text(
+                        "МОЙ АВТОМОБИЛЬ",
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFFB2C7D2),
+                        fontSize = 10.sp,
+                        letterSpacing = 1.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("TENET T7", fontSize = 23.sp, fontWeight = FontWeight.Bold)
@@ -200,60 +197,31 @@ fun TenetVehicleOverviewScreen(
             }
         }
         item {
-            SectionTitle("Давление и температура шин", "Данные показываются отдельно для каждого колеса")
-        }
-        item {
-            TenetTireGrid(displaySnapshot)
-        }
-        item {
-            SectionTitle("Климат", "Температура установки и фактическая температура — разные показатели")
-        }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Thermostat, null, tint = colors.primary)
-                        Text("Температура в салоне", modifier = Modifier.weight(1f), fontSize = 13.sp)
-                        Text(
-                            displaySnapshot?.cabinTemperatureCelsius?.value?.let { "${formatNumber(it, 1)} °C" } ?: "Нет данных",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
-                        )
-                    }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Air, null, tint = colors.onSurfaceVariant)
-                        Text("Установка водителя", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        Text(
-                            displaySnapshot?.driverSetTemperatureCelsius?.value?.let { "${formatNumber(it, 1)} °C" } ?: "—",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Air, null, tint = colors.onSurfaceVariant)
-                        Text("Установка пассажира", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        Text(
-                            displaySnapshot?.passengerSetTemperatureCelsius?.value?.let { "${formatNumber(it, 1)} °C" } ?: "—",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "СОСТОЯНИЕ АВТОМОБИЛЯ",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = colors.onSurface
+                )
+                observedAt?.let {
                     Text(
-                        "Кнопки климат-контроля появятся только после подключения IOV SDK и подтверждения возможностей автомобиля.",
+                        "Последнее обновление: ${formatTimestamp(it)}${if (stale) " · устарело" else ""}",
                         color = colors.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                        fontSize = 10.sp
                     )
+                } ?: Text("Ожидается первая телеметрия TENET", color = colors.onSurfaceVariant, fontSize = 10.sp)
+                if (refreshing) {
+                    Text("Обновляем телеметрию…", color = colors.onSurfaceVariant, fontSize = 10.sp)
                 }
             }
         }
         item {
-            TenetIovDataConsentCard(
-                granted = iovDataConsentGranted,
-                onGrant = onGrantIovDataConsent,
-                onRevoke = onRevokeIovDataConsent
-            )
+            SectionTitle("Давление и температура шин", "Данные показываются отдельно для каждого колеса")
+        }
+        item {
+            TenetTireGrid(displaySnapshot)
         }
         item {
             Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
