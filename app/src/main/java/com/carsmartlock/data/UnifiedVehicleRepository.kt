@@ -45,6 +45,7 @@ class UnifiedVehicleRepository(
             engineTemperatureCelsius = aggregator.newest(tenetSnapshot.engineTemperatureCelsius, starLineSnapshot.engineTemperatureCelsius),
             driverSetTemperatureCelsius = aggregator.newest(tenetSnapshot.driverSetTemperatureCelsius, starLineSnapshot.driverSetTemperatureCelsius),
             passengerSetTemperatureCelsius = aggregator.newest(tenetSnapshot.passengerSetTemperatureCelsius, starLineSnapshot.passengerSetTemperatureCelsius),
+            steeringWheelHeating = aggregator.newest(tenetSnapshot.steeringWheelHeating, starLineSnapshot.steeringWheelHeating),
             batteryVoltage = aggregator.newest(tenetSnapshot.batteryVoltage, starLineSnapshot.batteryVoltage),
             latitude = aggregator.newest(tenetSnapshot.latitude, starLineSnapshot.latitude),
             longitude = aggregator.newest(tenetSnapshot.longitude, starLineSnapshot.longitude),

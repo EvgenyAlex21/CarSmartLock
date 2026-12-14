@@ -1303,11 +1303,17 @@ private fun CarSmartLockMainApp(
         if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE) return false
         val state = starLineState ?: return false
         val now = Instant.now().epochSecond
-        val observedAt = listOfNotNull(
-            state.stateUpdatedAtEpochSeconds,
-            state.commonUpdatedAtEpochSeconds
-        ).maxOrNull() ?: return false
-        if (now - observedAt !in 0..300) return false
+        val observedAt = state.stateUpdatedAtEpochSeconds?.takeIf { it in (now - 300)..(now + 30) }
+            ?: return false
+        val tenetObservedAt = when (command) {
+            VehicleCommand.START_ENGINE, VehicleCommand.STOP_ENGINE -> tenetIovSnapshot?.engineRunning
+            VehicleCommand.ARM_SECURITY, VehicleCommand.DISARM_SECURITY -> tenetIovSnapshot?.securityArmed
+            VehicleCommand.OPEN_TRUNK -> tenetIovSnapshot?.trunkOpen
+            else -> null
+        }?.takeIf { !it.isStale && it.observedAt.epochSecond in (now - 300)..(now + 30) }
+            ?.observedAt?.epochSecond
+        // A newer TENET observation wins; an older StarLine cache must not suppress it.
+        if (tenetObservedAt != null && tenetObservedAt > observedAt) return false
         return when (command) {
             VehicleCommand.START_ENGINE -> state.engineRunning == true || state.remoteStartActive == true
             VehicleCommand.STOP_ENGINE -> state.engineRunning == false && state.remoteStartActive != true
@@ -1322,11 +1328,16 @@ private fun CarSmartLockMainApp(
         if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE) return false
         val state = starLineState ?: return false
         val now = Instant.now().epochSecond
-        val observedAt = listOfNotNull(
-            state.stateUpdatedAtEpochSeconds,
-            state.commonUpdatedAtEpochSeconds
-        ).maxOrNull() ?: return false
-        if (now - observedAt !in 0..300) return false
+        val observedAt = state.stateUpdatedAtEpochSeconds?.takeIf { it in (now - 300)..(now + 30) }
+            ?: return false
+        val tenetObservedAt = when (action) {
+            is TenetIovAction.StartEngine, TenetIovAction.StopEngine -> tenetIovSnapshot?.engineRunning
+            TenetIovAction.EnableAntiTheft, TenetIovAction.DisableAntiTheft -> tenetIovSnapshot?.securityArmed
+            TenetIovAction.OpenPowerTrunkDoor, TenetIovAction.ClosePowerTrunkDoor -> tenetIovSnapshot?.trunkOpen
+            else -> null
+        }?.takeIf { !it.isStale && it.observedAt.epochSecond in (now - 300)..(now + 30) }
+            ?.observedAt?.epochSecond
+        if (tenetObservedAt != null && tenetObservedAt > observedAt) return false
         return when (action) {
             is TenetIovAction.StartEngine -> state.engineRunning == true || state.remoteStartActive == true
             TenetIovAction.StopEngine -> state.engineRunning == false && state.remoteStartActive != true
@@ -1343,15 +1354,24 @@ private fun CarSmartLockMainApp(
             !tenetConnector.isReady || !tenetVinMatchesStarLine
         ) return false
         val now = Instant.now().epochSecond
-        fun fresh(value: com.carsmartlock.data.model.SourcedValue<Boolean>?): Boolean? =
-            value?.takeIf {
-                !it.isStale && it.observedAt.epochSecond in (now - 300)..(now + 30)
-            }?.value
+        fun fresh(value: com.carsmartlock.data.model.SourcedValue<Boolean>?) = value?.takeIf {
+            !it.isStale && it.observedAt.epochSecond in (now - 300)..(now + 30)
+        }
+        val observation = when (command) {
+            StarLineCommand.START_ENGINE, StarLineCommand.STOP_ENGINE -> fresh(tenetIovSnapshot?.engineRunning)
+            StarLineCommand.ARM, StarLineCommand.ARM_QUIET,
+            StarLineCommand.DISARM, StarLineCommand.DISARM_QUIET -> fresh(tenetIovSnapshot?.securityArmed)
+            else -> null
+        } ?: return false
+        val starLineObservedAt = starLineState?.stateUpdatedAtEpochSeconds
+            ?.takeIf { it in (now - 300)..(now + 30) }
+        // A newer StarLine state wins; don't suppress its command with an older TENET sample.
+        if (starLineObservedAt != null && starLineObservedAt > observation.observedAt.epochSecond) return false
         return when (command) {
-            StarLineCommand.START_ENGINE -> fresh(tenetIovSnapshot?.engineRunning) == true
-            StarLineCommand.STOP_ENGINE -> fresh(tenetIovSnapshot?.engineRunning) == false
-            StarLineCommand.ARM, StarLineCommand.ARM_QUIET -> fresh(tenetIovSnapshot?.securityArmed) == true
-            StarLineCommand.DISARM, StarLineCommand.DISARM_QUIET -> fresh(tenetIovSnapshot?.securityArmed) == false
+            StarLineCommand.START_ENGINE -> observation.value
+            StarLineCommand.STOP_ENGINE -> !observation.value
+            StarLineCommand.ARM, StarLineCommand.ARM_QUIET -> observation.value
+            StarLineCommand.DISARM, StarLineCommand.DISARM_QUIET -> !observation.value
             else -> false
         }
     }
@@ -3134,7 +3154,9 @@ private fun CarSmartLockMainApp(
                         loading = starLineSettingsLoading || starLineComfortLoading,
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
-                        webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }),
+                        webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).any { it in setOf("webasto", "webasto_on", "webasto_off") },
+                        webastoEnableAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).any { it in setOf("webasto", "webasto_on") },
+                        webastoDisableAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).any { it in setOf("webasto", "webasto_off") },
                         onWebastoCommand = { command -> pendingSecurityCommand = command },
                         saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) },
@@ -3168,6 +3190,7 @@ private fun CarSmartLockMainApp(
                     },
                     onCommand = { pendingSecurityCommand = it },
                     onStartEngineForMinutes = { minutes -> executeStarLineTimedStart(minutes) },
+                    integrationMode = integrationMode,
                     tenetConnector = tenetConnector.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE },
                     tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified },
                     tenetCommandBusy = tenetIovCommandBusy,
@@ -3409,7 +3432,9 @@ private fun CarSmartLockMainApp(
                         loading = starLineSettingsLoading || starLineComfortLoading,
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
-                        webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }),
+                        webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).any { it in setOf("webasto", "webasto_on", "webasto_off") },
+                        webastoEnableAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).any { it in setOf("webasto", "webasto_on") },
+                        webastoDisableAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).any { it in setOf("webasto", "webasto_off") },
                         onWebastoCommand = { command -> pendingSecurityCommand = command },
                         saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) },
@@ -4417,6 +4442,7 @@ private fun StarLineControlScreen(
     onOpenSmartComfort: () -> Unit,
     onCommand: (StarLineCommand) -> Unit,
     onStartEngineForMinutes: (Int) -> Unit,
+    integrationMode: VehicleIntegrationMode,
     tenetConnector: TenetConnector? = null,
     tenetSnapshot: VehicleSnapshot? = null,
     tenetCommandBusy: Boolean = false,
@@ -4430,10 +4456,9 @@ private fun StarLineControlScreen(
 ) {
     val anyVehicleCommandBusy = commandBusy || tenetCommandBusy
     val nowEpochSeconds = Instant.now().epochSecond
-    val starLineStateObservedEpoch = listOfNotNull(
-        state?.stateUpdatedAtEpochSeconds,
-        state?.commonUpdatedAtEpochSeconds
-    ).maxOrNull()?.takeIf { it in (nowEpochSeconds - 300)..(nowEpochSeconds + 30) }
+    // The engine and alarm flags belong to the StarLine state payload, not common telemetry.
+    val starLineStateObservedEpoch = state?.stateUpdatedAtEpochSeconds
+        ?.takeIf { it in (nowEpochSeconds - 300)..(nowEpochSeconds + 30) }
     val starLineObservedAt = starLineStateObservedEpoch?.let(Instant::ofEpochSecond)
     val freshTenetEngine = tenetSnapshot?.engineRunning?.takeIf {
         !it.isStale && it.observedAt.epochSecond in (nowEpochSeconds - 300)..(nowEpochSeconds + 30)
@@ -4454,7 +4479,10 @@ private fun StarLineControlScreen(
         state?.isArmed?.takeIf { starLineObservedAt != null },
         starLineObservedAt
     ) ?: state?.isArmed
-    val engineRunningForUi = resolvedEngineState == true
+    // Use the newest fresh observation to choose Start vs Stop in the combined UI.
+    // A StarLine request is still revalidated against a fresh StarLine state by the API
+    // immediately before transmission; TENET commands are independently revalidated by IOV.
+    val engineRunningForCommands = resolvedEngineState
     val advertisedKeys = if (device?.isShared == true) emptySet() else buildSet {
         addAll(device?.supportedControlTypes.orEmpty())
         controls.forEach { add(it.key) }
@@ -4467,9 +4495,16 @@ private fun StarLineControlScreen(
 
     val startAvailable = StarLineCommandProtocol.supportsEngineStart(advertisedKeys)
     val stopAvailable = StarLineCommandProtocol.supportsEngineStop(advertisedKeys)
+    // When TENET has the newest engine observation and explicitly supports Stop,
+    // let that provider own the Stop button instead of hiding it behind an older
+    // StarLine state that may still say the engine is off.
+    val useTenetForStopEngine = integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE &&
+        tenetConnector?.isReady == true && freshTenetEngine != null &&
+        (starLineStateObservedEpoch == null || freshTenetEngine.observedAt.epochSecond > starLineStateObservedEpoch) &&
+        tenetConnector.supports(VehicleCommand.STOP_ENGINE)
     val starLineEquivalentTenetCommands = buildSet {
         if (startAvailable) add(VehicleCommand.START_ENGINE)
-        if (stopAvailable) add(VehicleCommand.STOP_ENGINE)
+        if (stopAvailable && !useTenetForStopEngine) add(VehicleCommand.STOP_ENGINE)
         if (armAvailable) add(VehicleCommand.ARM_SECURITY)
         if (disarmAvailable) add(VehicleCommand.DISARM_SECURITY)
         if (has("poke")) add(VehicleCommand.HORN_AND_LIGHTS)
@@ -4481,9 +4516,12 @@ private fun StarLineControlScreen(
     val stopBlockReason = movementForSafety?.let {
         StarLineCommandSafety.stopBlockReason(it)
     }
-    val stopCanRefreshGpsBeforeAttempt =
-        (state?.engineRunning == true || state?.remoteStartActive == true) &&
-            state?.isOnline != false
+    val tenetEngineObservationIsNewer = freshTenetEngine != null &&
+        (starLineStateObservedEpoch == null || freshTenetEngine.observedAt.epochSecond > starLineStateObservedEpoch)
+    val startCanRefreshStateBeforeAttempt = tenetEngineObservationIsNewer &&
+        freshTenetEngine?.value == false && state?.isOnline != false && movementForSafety?.isMoving != true
+    val stopCanRefreshGpsBeforeAttempt = engineRunningForCommands == true &&
+        state?.isOnline != false && movementForSafety?.isMoving != true
     var showTimedStartDialog by rememberSaveable(device?.id) { mutableStateOf(false) }
     var selectedTimedStartMinutes by rememberSaveable(device?.id) { mutableStateOf(10) }
 
@@ -4552,7 +4590,7 @@ private fun StarLineControlScreen(
                             )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        if (startAvailable || stopAvailable) {
+                        if (startAvailable || (stopAvailable && !useTenetForStopEngine)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (startAvailable) {
                                     Button(
@@ -4561,7 +4599,7 @@ private fun StarLineControlScreen(
                                             else onCommand(StarLineCommand.START_ENGINE)
                                         },
                                         enabled = !anyVehicleCommandBusy && !controlsLoading && state != null && state.isOnline != false &&
-                                            !engineRunningForUi && startBlockReason == null,
+                                            engineRunningForCommands == false && (startBlockReason == null || startCanRefreshStateBeforeAttempt),
                                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                         contentPadding = PaddingValues(vertical = 12.dp)
                                     ) {
@@ -4570,11 +4608,11 @@ private fun StarLineControlScreen(
                                         Text("Запустить", fontSize = 11.sp)
                                     }
                                 }
-                                if (stopAvailable) {
+                                if (stopAvailable && !useTenetForStopEngine) {
                                     OutlinedButton(
                                         onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
                                         enabled = !anyVehicleCommandBusy && !controlsLoading && state != null && state.isOnline != false &&
-                                            engineRunningForUi && (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
+                                            engineRunningForCommands == true && (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
                                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                         contentPadding = PaddingValues(vertical = 12.dp)
                                     ) {
@@ -4672,7 +4710,7 @@ private fun StarLineControlScreen(
                             if (has("motohours_reset")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.RESET_MOTOR_HOURS) },
-                                    enabled = !anyVehicleCommandBusy && !engineRunningForUi && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
+                                    enabled = !anyVehicleCommandBusy && engineRunningForCommands == false && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Сбросить счётчик моточасов (${state?.motorHours?.let { String.format(java.util.Locale.US, "%.1f ч", it) } ?: "— ч"})", fontSize = 11.sp) }
                                 if (!anyVehicleCommandBusy && (state?.engineRunning != false || state?.remoteStartActive == true || state?.motorHours == null)) {
@@ -4724,22 +4762,26 @@ private fun StarLineControlScreen(
                             Spacer(Modifier.weight(1f))
                             Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(16.dp))
                         }
-                        if (has("webasto")) {
+                        if (has("webasto") || has("webasto_on") || has("webasto_off")) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("Предпусковой подогреватель", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Text(when (state?.webastoActive) { true -> "Включён"; false -> "Выключен"; null -> "Состояние не получено" }, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (state?.webastoActive == true) {
+                                if (state?.webastoActive == true && (has("webasto") || has("webasto_off"))) {
                                     OutlinedButton(onClick = { onCommand(StarLineCommand.WEBASTO_DISABLE) }, enabled = !anyVehicleCommandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                } else if (state?.webastoActive == true) {
+                                    Text("Команда выключения не объявлена этим блоком.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 } else if (tenetClimateOwnsClimate) {
                                     Text(
                                         if (state?.webastoActive == false) "Климат передан TENET IOV; запуск через StarLine отключён." else "Нет подтверждения состояния; второй источник обогрева заблокирован.",
                                         fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                } else if (state?.webastoActive == false) {
+                                } else if (state?.webastoActive == false && (has("webasto") || has("webasto_on"))) {
                                     Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !anyVehicleCommandBusy && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                } else if (state?.webastoActive == false) {
+                                    Text("Команда включения не объявлена этим блоком.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 } else {
                                     Text("Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }

@@ -1239,6 +1239,8 @@ fun SmartComfortOverviewScreen(
     saving: Boolean,
     readOnly: Boolean = false,
     webastoAvailable: Boolean = false,
+    webastoEnableAvailable: Boolean = webastoAvailable,
+    webastoDisableAvailable: Boolean = webastoAvailable,
     onWebastoCommand: (com.carsmartlock.data.source.starline.StarLineCommand) -> Unit = {},
     error: String?,
     saveMessage: String? = null,
@@ -1315,11 +1317,17 @@ fun SmartComfortOverviewScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(when (state?.webastoActive) { true -> "Сейчас включён"; false -> "Сейчас выключен"; null -> "Состояние не получено" }, modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when (state?.webastoActive) {
-                                true -> OutlinedButton(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_DISABLE) }, enabled = !saving && !readOnly, shape = RoundedCornerShape(12.dp)) { Text("Выключить") }
+                                true -> if (webastoDisableAvailable) {
+                                    OutlinedButton(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_DISABLE) }, enabled = !saving && !readOnly, shape = RoundedCornerShape(12.dp)) { Text("Выключить") }
+                                } else {
+                                    Text("Команда выключения не объявлена этим блоком.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 false -> if (tenetClimateOwnsClimate) {
                                     Text("Запуск через StarLine отключён: климатом управляет TENET IOV.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                } else {
+                                } else if (webastoEnableAvailable) {
                                     Button(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_ENABLE) }, enabled = !saving && !readOnly && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить") }
+                                } else {
+                                    Text("Команда включения не объявлена этим блоком.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 null -> Text(
                                     if (tenetClimateOwnsClimate) "Состояние не подтверждено; второй источник климата заблокирован." else "Нет данных",

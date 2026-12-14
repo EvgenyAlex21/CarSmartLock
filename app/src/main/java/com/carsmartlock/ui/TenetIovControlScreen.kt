@@ -89,10 +89,10 @@ private fun resolveTenetUiVehicleFlags(
     starLineState: StarLineState?
 ): TenetUiVehicleFlags {
     val now = Instant.now().epochSecond
-    val starLineObservedEpoch = listOfNotNull(
-        starLineState?.stateUpdatedAtEpochSeconds,
-        starLineState?.commonUpdatedAtEpochSeconds
-    ).maxOrNull()?.takeIf { it in (now - 300)..(now + 30) }
+    // Engine, alarm and arming flags come from the StarLine state payload.
+    // Do not let a newer common/telemetry timestamp make an older state look fresh.
+    val starLineObservedEpoch = starLineState?.stateUpdatedAtEpochSeconds
+        ?.takeIf { it in (now - 300)..(now + 30) }
     val starLineObservedAt = starLineObservedEpoch?.let(Instant::ofEpochSecond)
     // Never use a stale StarLine cache as a live TENET mirror. A missing or old
     // observation must leave the field unknown instead of guessing its state.
@@ -143,6 +143,7 @@ fun TenetIovControlSection(
     val colors = MaterialTheme.colorScheme
     val iovReady = connector?.isReady == true
     val flags = resolveTenetUiVehicleFlags(snapshot, sharedStarLineState)
+    val tenetEngineStateForCommands = freshTenetObservation(snapshot?.engineRunning, Instant.now().epochSecond)?.value
     var showManualReviewDialog by remember { mutableStateOf(false) }
     val bodyActions = tenetBodyActions()
 
@@ -189,18 +190,39 @@ fun TenetIovControlSection(
                 )
             }
 
-            Text("Двигатель", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(VehicleCommand.START_ENGINE, VehicleCommand.STOP_ENGINE).forEach { command ->
-                    val available = iovReady && connector?.supports(command) == true
-                    val alreadySatisfied = commandAlreadySatisfied(command, flags)
-                    CommandButton(
-                        command = command,
-                        busy = busy,
-                        modifier = Modifier.weight(1f),
-                        onCommand = onCommand,
-                        available = available,
-                        alreadySatisfied = alreadySatisfied
+            val visibleTenetEngineCommands = listOf(
+                VehicleCommand.START_ENGINE,
+                VehicleCommand.STOP_ENGINE
+            ).filterNot { it in hiddenBasicCommands }
+            if (visibleTenetEngineCommands.isNotEmpty()) {
+                Text("Двигатель", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visibleTenetEngineCommands.forEach { command ->
+                        val engineStateAllowsCommand = when (command) {
+                            VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == false
+                            VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == true
+                            else -> false
+                        }
+                        val available = iovReady && connector?.supports(command) == true && engineStateAllowsCommand
+                        val alreadySatisfied = when (command) {
+                            VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == true
+                            VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == false
+                            else -> false
+                        }
+                        CommandButton(
+                            command = command,
+                            busy = busy,
+                            modifier = Modifier.weight(1f),
+                            onCommand = onCommand,
+                            available = available,
+                            alreadySatisfied = alreadySatisfied
+                        )
+                    }
+                }
+                if (iovReady && visibleTenetEngineCommands.any { connector?.supports(it) == true } && tenetEngineStateForCommands == null) {
+                    Text(
+                        "Состояние двигателя TENET ещё не подтверждено свежими данными. Команды запуска и остановки временно отключены.",
+                        color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp
                     )
                 }
             }
@@ -220,7 +242,7 @@ fun TenetIovControlSection(
                 VehicleCommand.UNLOCK_DOORS,
                 VehicleCommand.ARM_SECURITY,
                 VehicleCommand.DISARM_SECURITY
-            ).chunked(2).forEach { rowCommands ->
+            ).filterNot { it in hiddenBasicCommands }.chunked(2).forEach { rowCommands ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowCommands.forEach { command ->
                         CommandButton(
@@ -236,17 +258,21 @@ fun TenetIovControlSection(
             }
 
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-            Text("Поиск автомобиля", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(VehicleCommand.HORN_AND_LIGHTS).forEach { command ->
-                    CommandButton(
-                        command = command,
-                        busy = busy,
-                        modifier = Modifier.weight(1f),
-                        onCommand = onCommand,
-                        available = iovReady && connector?.supports(command) == true,
-                        alreadySatisfied = commandAlreadySatisfied(command, flags)
-                    )
+            val visibleTenetSearchCommands = listOf(VehicleCommand.HORN_AND_LIGHTS)
+                .filterNot { it in hiddenBasicCommands }
+            if (visibleTenetSearchCommands.isNotEmpty()) {
+                Text("Поиск автомобиля", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visibleTenetSearchCommands.forEach { command ->
+                        CommandButton(
+                            command = command,
+                            busy = busy,
+                            modifier = Modifier.weight(1f),
+                            onCommand = onCommand,
+                            available = iovReady && connector?.supports(command) == true,
+                            alreadySatisfied = commandAlreadySatisfied(command, flags)
+                        )
+                    }
                 }
             }
 
@@ -283,7 +309,7 @@ fun TenetIovControlSection(
 
             if (hiddenBasicCommands.isNotEmpty()) {
                 Text(
-                    "Совпадающие функции StarLine и TENET используют общий статус автомобиля. Если StarLine уже подтвердил целевое состояние, соответствующая команда TENET будет отмечена как выполненная и повторно не отправится.",
+                    "Команды, доступные через оба источника, показаны только у одного провайдера. Уникальные функции TENET остаются доступны отдельно.",
                     color = colors.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp
                 )
             }
@@ -402,6 +428,7 @@ fun TenetIovControlScreen(
     val colors = MaterialTheme.colorScheme
     val iovReady = connector?.isReady == true
     val flags = resolveTenetUiVehicleFlags(snapshot, null)
+    val tenetEngineStateForCommands = freshTenetObservation(snapshot?.engineRunning, Instant.now().epochSecond)?.value
     val engineCommands = listOf(VehicleCommand.START_ENGINE, VehicleCommand.STOP_ENGINE)
     val accessCommands = listOf(
         VehicleCommand.LOCK_DOORS,
@@ -437,13 +464,22 @@ fun TenetIovControlScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         engineCommands.forEach { command ->
+                            val engineStateAllowsCommand = when (command) {
+                                VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == false
+                                VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == true
+                                else -> false
+                            }
                             CommandButton(
                                 command = command,
                                 busy = busy,
                                 modifier = Modifier.weight(1f),
                                 onCommand = onCommand,
-                                available = iovReady && connector?.supports(command) == true,
-                                alreadySatisfied = commandAlreadySatisfied(command, flags)
+                                available = iovReady && connector?.supports(command) == true && engineStateAllowsCommand,
+                                alreadySatisfied = when (command) {
+                                    VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == true
+                                    VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == false
+                                    else -> false
+                                }
                             )
                         }
                     }
@@ -451,6 +487,8 @@ fun TenetIovControlScreen(
                         Text("Запуск и остановка станут доступны после активации IOV. До этого кнопки не отправляют запросы.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
                     } else if (engineCommands.none { connector?.supports(it) == true }) {
                         Text("Адаптер не подтвердил команды двигателя для этого VIN. Кнопки остаются недоступными.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
+                    } else if (tenetEngineStateForCommands == null) {
+                        Text("Состояние двигателя TENET ещё не подтверждено свежими данными. Команды запуска и остановки временно отключены.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp)
                     }
                 }
             }

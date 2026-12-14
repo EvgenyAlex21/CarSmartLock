@@ -17,7 +17,9 @@ object StarLineCommandProtocol {
     fun resolveArmCommand(targetArmed: Boolean, advertisedKeys: Set<String>): StarLineWireCommand? {
         return if (targetArmed) {
             when {
-                "arm_start" in advertisedKeys || "arm" in advertisedKeys ->
+                "arm_start" in advertisedKeys ->
+                    StarLineWireCommand(type = "arm_start", valueField = "arm_start", value = 1)
+                "arm" in advertisedKeys ->
                     StarLineWireCommand(type = "arm", valueField = "arm", value = 1)
                 else -> null
             }
@@ -41,12 +43,18 @@ object StarLineCommandProtocol {
        
     fun resolveEngineCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? =
         when (command) {
-            StarLineCommand.START_ENGINE -> if ("ign_start" in advertisedKeys || "ign" in advertisedKeys) {
-                StarLineWireCommand("ign_start", "ign_start", 1)
-            } else null
-            StarLineCommand.STOP_ENGINE -> if ("ign_stop" in advertisedKeys || "ign" in advertisedKeys) {
-                StarLineWireCommand("ign_stop", "ign_stop", 1)
-            } else null
+            StarLineCommand.START_ENGINE -> when {
+                "ign_start" in advertisedKeys -> StarLineWireCommand("ign_start", "ign_start", 1)
+                // Some units expose only the generic ignition parameter.
+                "ign" in advertisedKeys -> StarLineWireCommand("ign", "ign", 1)
+                else -> null
+            }
+            StarLineCommand.STOP_ENGINE -> when {
+                "ign_stop" in advertisedKeys -> StarLineWireCommand("ign_stop", "ign_stop", 1)
+                // For the generic `ign` parameter, zero means stop (one means start).
+                "ign" in advertisedKeys -> StarLineWireCommand("ign", "ign", 0)
+                else -> null
+            }
             else -> null
         }
 
@@ -97,8 +105,16 @@ object StarLineCommandProtocol {
             StarLineCommand.CALL_DEVICE -> Triple("call", 1, "call")
             StarLineCommand.RESET_MOTOR_HOURS -> Triple("motohours_reset", 1, "motohours_reset")
                                                                                              
-            StarLineCommand.WEBASTO_ENABLE -> Triple("webasto", 1, "webasto")
-            StarLineCommand.WEBASTO_DISABLE -> Triple("webasto", 0, "webasto")
+            StarLineCommand.WEBASTO_ENABLE -> when {
+                "webasto_on" in advertisedKeys -> Triple("webasto_on", 1, "webasto_on")
+                "webasto" in advertisedKeys -> Triple("webasto", 1, "webasto")
+                else -> null
+            }
+            StarLineCommand.WEBASTO_DISABLE -> when {
+                "webasto_off" in advertisedKeys -> Triple("webasto_off", 1, "webasto_off")
+                "webasto" in advertisedKeys -> Triple("webasto", 0, "webasto")
+                else -> null
+            }
             else -> null
         } ?: return null
 
@@ -122,7 +138,8 @@ object StarLineCommandProtocol {
         StarLineCommand.GET_SIM_BALANCE, StarLineCommand.GET_SIM_BALANCE_2 -> "getbalance"
         StarLineCommand.CALL_DEVICE -> "call"
         StarLineCommand.RESET_MOTOR_HOURS -> "motohours_reset"
-        StarLineCommand.WEBASTO_ENABLE, StarLineCommand.WEBASTO_DISABLE -> "webasto"
+        StarLineCommand.WEBASTO_ENABLE -> "webasto_on или webasto"
+        StarLineCommand.WEBASTO_DISABLE -> "webasto_off или webasto"
         else -> null
     }
 }

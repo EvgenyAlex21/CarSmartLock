@@ -468,6 +468,7 @@ data class TenetIovVehicleState(
             averageFuelConsumptionLPer100Km = sourced(averageFuelConsumptionRaw.finiteOrNull()?.takeIf { it >= 0.0 }),
             driverSetTemperatureCelsius = sourced(driverSetTemperatureRaw.finiteOrNull()),
             passengerSetTemperatureCelsius = sourced(passengerSetTemperatureRaw.finiteOrNull()),
+            steeringWheelHeating = sourced(steeringWheelHeating),
             latitude = sourced(lat.finiteOrNull()?.takeIf { it in -90.0..90.0 }),
             longitude = sourced(lon.finiteOrNull()?.takeIf { it in -180.0..180.0 }),
             doors = sourced(doorValue),

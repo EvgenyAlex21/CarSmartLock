@@ -3,6 +3,7 @@ package com.carsmartlock.data.source.starline
 object StarLineCommandSafety {
     fun startBlockReason(state: StarLineState): String? = when {
         state.isOnline == false -> "Запуск заблокирован: StarLine сообщил, что блок не в сети."
+        state.isMoving == true -> "Запуск заблокирован: автомобиль движется. Сначала безопасно остановись."
         state.engineRunning == true -> "Запуск заблокирован: двигатель уже работает."
         state.remoteStartActive == true -> "Запуск заблокирован: дистанционный запуск уже активен."
         else -> null
@@ -12,6 +13,7 @@ object StarLineCommandSafety {
         val engineActive = state.engineRunning == true || state.remoteStartActive == true
         return when {
             state.isOnline == false -> "Остановка заблокирована: StarLine сообщил, что блок не в сети."
+            state.isMoving == true -> "Остановка заблокирована: автомобиль движется. Сначала безопасно остановись."
             !engineActive -> "Остановка заблокирована: StarLine не подтвердил работающий двигатель или активный дистанционный запуск."
             else -> null
         }

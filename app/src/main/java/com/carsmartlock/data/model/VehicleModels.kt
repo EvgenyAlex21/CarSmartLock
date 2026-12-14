@@ -81,6 +81,7 @@ data class VehicleSnapshot(
     val averageFuelConsumptionLPer100Km: SourcedValue<Double>? = null,
     val driverSetTemperatureCelsius: SourcedValue<Double>? = null,
     val passengerSetTemperatureCelsius: SourcedValue<Double>? = null,
+    val steeringWheelHeating: SourcedValue<Boolean>? = null,
     val latitude: SourcedValue<Double>? = null,
     val longitude: SourcedValue<Double>? = null,
     val doors: SourcedValue<DoorState>? = null,
