@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import android.content.Context
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material.icons.outlined.AcUnit
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -439,32 +441,48 @@ fun TenetIovControlScreen(
 @Composable
 private fun TenetSmartComfortEntryCard(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    // Keep this entry card visually aligned with the StarLine climate card.
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surface)
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxWidth().padding(17.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Thermostat, null, tint = colors.primary)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("УПРАВЛЕНИЕ КЛИМАТОМ", fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.6.sp)
+                Icon(
+                    Icons.Outlined.Thermostat,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "Подогревы сидений, руля, стёкол и другие функции автомобиля",
+                        "УПРАВЛЕНИЕ КЛИМАТОМ",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp
+                    )
+                    Text(
+                        "Подогревы сидений, руля, стёкол и другие функции автомобиля (7 шт.)",
                         color = colors.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
                     )
                 }
             }
-            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.Thermostat, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Настроить подогревы и климат", modifier = Modifier.weight(1f))
-                Text("›", fontSize = 20.sp)
+            OutlinedButton(
+                onClick = onClick,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Outlined.Thermostat, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Настроить подогревы и климат", fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(16.dp))
             }
         }
     }
