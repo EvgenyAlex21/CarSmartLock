@@ -1,5 +1,6 @@
 package com.carsmartlock.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Air
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Info
@@ -34,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -82,45 +86,23 @@ fun TenetVehicleOverviewScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("ГАРАЖ · $modelName", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
-                Text("Штатная телематика IOV", color = colors.onSurfaceVariant, fontSize = 12.sp)
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surface)
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF1E3545), Color(0xFF14232F), Color(0xFF101923))))
+                    .padding(horizontal = 17.dp, vertical = 17.dp)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("МОЙ АВТОМОБИЛЬ", color = Color(0xFFB2C7D2), fontSize = 10.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.SemiBold)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(modelName, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(modelName, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             Text(
-                                garageVehicleDescription?.takeIf { it.isNotBlank() } ?: "Автомобиль в профиле",
-                                color = colors.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                garageVehicleDescription?.takeIf { it.isNotBlank() } ?: "Штатная телематика TENET",
+                                color = Color(0xFFB2C7D2), fontSize = 11.sp, lineHeight = 15.sp,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
                             )
                         }
-                        ConnectionPill(
-                            label = when {
-                                !sdkAdapterAvailable -> "SDK не установлен"
-                                !iovSessionReady -> "IOV не активирован"
-                                stale -> "Данные устарели"
-                                telemetryAvailable && !stale -> "Телематика онлайн"
-                                else -> "Нет данных"
-                            },
-                            positive = telemetryAvailable && !stale
-                        )
-                    }
-                    Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
                         TenetT7Visualization(
                             vehicleModelCode = modelCode,
                             vehicleDisplayName = modelName,
@@ -134,78 +116,104 @@ fun TenetVehicleOverviewScreen(
                             armed = visualSnapshot?.securityArmed?.value,
                             alarmTriggered = visualSnapshot?.alarmTriggered?.value,
                             engineRunning = visualSnapshot?.engineRunning?.value,
-                            modifier = Modifier.fillMaxWidth().height(260.dp)
+                            modifier = Modifier.size(190.dp, 150.dp)
                         )
                     }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
-                    val fuelPercent = displaySnapshot?.fuelPercent?.value
-                    val exactFuelLitres = displaySnapshot?.fuelLitres?.value
-                    val estimatedFuelLitres = fuelPercent?.let { percent ->
-                        fuelTankCapacityLitres?.takeIf { it > 0 }?.let { capacity -> percent.coerceIn(0.0, 100.0) * capacity / 100.0 }
-                    }
-                    val displayedPercent = fuelPercent ?: exactFuelLitres?.let { litres ->
-                        fuelTankCapacityLitres?.takeIf { it > 0 }?.let { capacity ->
-                            (litres / capacity * 100.0).takeIf { it in 0.0..100.0 }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        val armed = visualSnapshot?.securityArmed?.value
+                        val statusColor = when {
+                            visualSnapshot?.alarmTriggered?.value == true -> Color(0xFFFF6975)
+                            armed == true -> Color(0xFF72E6C2)
+                            armed == false -> Color(0xFFFFC56B)
+                            else -> Color(0xFFFFC56B)
                         }
-                    }
-                    val displayedFuel = if (fuelDisplayInLitres) {
-                        exactFuelLitres?.let { formatNumber(it, 1) }
-                            ?: estimatedFuelLitres?.let { "≈${formatNumber(it, 1)}" }
-                            ?: "—"
-                    } else displayedPercent?.let { formatNumber(it, 0) } ?: "—"
-                    val displayedFuelUnit = when {
-                        fuelDisplayInLitres && exactFuelLitres != null -> "л."
-                        fuelDisplayInLitres && estimatedFuelLitres != null -> "л. · расчёт"
-                        fuelDisplayInLitres -> "нет данных"
-                        displayedPercent != null -> if (fuelPercent != null) "%" else "% · расчёт"
-                        else -> "нет данных"
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("ТОПЛИВО", color = colors.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = onFuelUnitToggle) {
-                            Text(if (fuelDisplayInLitres) "Показать %" else "Показать литры", fontSize = 10.sp)
+                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(statusColor))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                when {
+                                    visualSnapshot?.alarmTriggered?.value == true -> "ТРЕВОГА · ПРОВЕРЬ АВТОМОБИЛЬ"
+                                    armed == true -> "ОХРАНА ВКЛЮЧЕНА"
+                                    armed == false -> "ОХРАНА СНЯТА"
+                                    telemetryAvailable && stale -> "СОСТОЯНИЕ УСТАРЕЛО"
+                                    else -> "ОЖИДАЕТСЯ ТЕЛЕМАТИКА TENET IOV"
+                                },
+                                color = statusColor, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
+                            )
+                            Text(
+                                when {
+                                    !sdkAdapterAvailable -> "IOV SDK-адаптер не установлен"
+                                    !iovSessionReady -> "Штатный канал IOV не активирован"
+                                    stale -> "Последние данные старше 5 минут"
+                                    !telemetryAvailable -> "IOV активен, ожидаем данные автомобиля"
+                                    else -> "Штатная телематика TENET · онлайн"
+                                },
+                                color = Color(0xFFB2C7D2), fontSize = 9.sp, maxLines = 1
+                            )
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        SnapshotMetric(
-                            title = "ОСТАТОК",
-                            value = displayedFuel,
-                            unit = displayedFuelUnit,
-                            icon = Icons.Outlined.LocalGasStation,
-                            modifier = Modifier.weight(1f)
-                        )
-                        SnapshotMetric(
-                            title = "ЗАПАС ХОДА",
-                            value = displaySnapshot?.rangeKm?.value?.let { formatNumber(it, 0) } ?: "—",
-                            unit = displaySnapshot?.rangeKm?.value?.let { "км" } ?: "нет данных",
-                            icon = Icons.Outlined.Speed,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        SnapshotMetric(
-                            title = "ПРОБЕГ",
-                            value = displaySnapshot?.mileageKm?.value?.let { formatNumber(it, 0) } ?: "—",
-                            unit = displaySnapshot?.mileageKm?.value?.let { "км" } ?: "нет данных",
-                            icon = Icons.Outlined.DirectionsCar,
-                            modifier = Modifier.weight(1f)
-                        )
-                        SnapshotMetric(
-                            title = "СРЕДНИЙ РАСХОД",
-                            value = displaySnapshot?.averageFuelConsumptionLPer100Km?.value?.let { formatNumber(it, 1) } ?: "—",
-                            unit = displaySnapshot?.averageFuelConsumptionLPer100Km?.value?.let { "л / 100 км" } ?: "нет данных",
-                            icon = Icons.Outlined.LocalGasStation,
-                            modifier = Modifier.weight(1f)
-                        )
+                        OutlinedButton(
+                            onClick = onOpenSettings,
+                            shape = RoundedCornerShape(13.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF74E7C3)),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text("Подключения", color = Color(0xFFBDF5E4), fontSize = 10.sp)
+                            Spacer(Modifier.size(4.dp))
+                            Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFFBDF5E4), modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }
         }
-        item {
-            SectionTitle("Давление и температура шин", "Данные показываются отдельно для каждого колеса")
-        }
-        item {
-            TenetTireGrid(displaySnapshot)
+        if (telemetryAvailable) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.surface)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("ТОПЛИВО", color = colors.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = onFuelUnitToggle) {
+                                Text(if (fuelDisplayInLitres) "Показать %" else "Показать литры", fontSize = 10.sp)
+                            }
+                        }
+                        val fuelPercent = displaySnapshot?.fuelPercent?.value
+                        val exactFuelLitres = displaySnapshot?.fuelLitres?.value
+                        val estimatedFuelLitres = fuelPercent?.let { percent ->
+                            fuelTankCapacityLitres?.takeIf { it > 0 }?.let { capacity -> percent.coerceIn(0.0, 100.0) * capacity / 100.0 }
+                        }
+                        val displayedPercent = fuelPercent ?: exactFuelLitres?.let { litres ->
+                            fuelTankCapacityLitres?.takeIf { it > 0 }?.let { capacity ->
+                                (litres / capacity * 100.0).takeIf { it in 0.0..100.0 }
+                            }
+                        }
+                        val displayedFuel = if (fuelDisplayInLitres) {
+                            exactFuelLitres?.let { formatNumber(it, 1) } ?: estimatedFuelLitres?.let { "≈${formatNumber(it, 1)}" } ?: "—"
+                        } else displayedPercent?.let { formatNumber(it, 0) } ?: "—"
+                        val displayedFuelUnit = when {
+                            fuelDisplayInLitres && exactFuelLitres != null -> "л."
+                            fuelDisplayInLitres && estimatedFuelLitres != null -> "л. · расчёт"
+                            fuelDisplayInLitres -> "нет данных"
+                            displayedPercent != null -> if (fuelPercent != null) "%" else "% · расчёт"
+                            else -> "нет данных"
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            SnapshotMetric("ОСТАТОК", displayedFuel, displayedFuelUnit, Icons.Outlined.LocalGasStation, Modifier.weight(1f))
+                            SnapshotMetric("ЗАПАС ХОДА", displaySnapshot?.rangeKm?.value?.let { formatNumber(it, 0) } ?: "—", displaySnapshot?.rangeKm?.value?.let { "км" } ?: "нет данных", Icons.Outlined.Speed, Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            SnapshotMetric("ПРОБЕГ", displaySnapshot?.mileageKm?.value?.let { formatNumber(it, 0) } ?: "—", displaySnapshot?.mileageKm?.value?.let { "км" } ?: "нет данных", Icons.Outlined.DirectionsCar, Modifier.weight(1f))
+                            SnapshotMetric("СРЕДНИЙ РАСХОД", displaySnapshot?.averageFuelConsumptionLPer100Km?.value?.let { formatNumber(it, 1) } ?: "—", displaySnapshot?.averageFuelConsumptionLPer100Km?.value?.let { "л / 100 км" } ?: "нет данных", Icons.Outlined.LocalGasStation, Modifier.weight(1f))
+                        }
+                        displaySnapshot?.updatedAt?.let { Text("Обновлено: ${formatTimestamp(it)}${if (stale) " · данные устарели" else ""}", color = colors.onSurfaceVariant, fontSize = 10.sp) }
+                    }
+                }
+            }
+            if (!stale) {
+                item { SectionTitle("Давление и температура шин", "Данные показываются отдельно для каждого колеса") }
+                item { TenetTireGrid(displaySnapshot) }
+            }
         }
         item {
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {

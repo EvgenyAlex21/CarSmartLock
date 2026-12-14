@@ -197,26 +197,32 @@ fun TenetIovControlSection(
             if (visibleTenetEngineCommands.isNotEmpty()) {
                 Text("Двигатель", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    visibleTenetEngineCommands.forEach { command ->
-                        val engineStateAllowsCommand = when (command) {
-                            VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == false
-                            VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == true
-                            else -> false
+                    // Keep the original two-column slots when a duplicate TENET command
+                    // is hidden because StarLine owns that action in combined mode.
+                    engineCommands.forEach { command ->
+                        if (command in hiddenBasicCommands) {
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            val engineStateAllowsCommand = when (command) {
+                                VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == false
+                                VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == true
+                                else -> false
+                            }
+                            val available = iovReady && connector?.supports(command) == true && engineStateAllowsCommand
+                            val alreadySatisfied = when (command) {
+                                VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == true
+                                VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == false
+                                else -> false
+                            }
+                            CommandButton(
+                                command = command,
+                                busy = busy,
+                                modifier = Modifier.weight(1f),
+                                onCommand = onCommand,
+                                available = available,
+                                alreadySatisfied = alreadySatisfied
+                            )
                         }
-                        val available = iovReady && connector?.supports(command) == true && engineStateAllowsCommand
-                        val alreadySatisfied = when (command) {
-                            VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == true
-                            VehicleCommand.STOP_ENGINE -> tenetEngineStateForCommands == false
-                            else -> false
-                        }
-                        CommandButton(
-                            command = command,
-                            busy = busy,
-                            modifier = Modifier.weight(1f),
-                            onCommand = onCommand,
-                            available = available,
-                            alreadySatisfied = alreadySatisfied
-                        )
                     }
                 }
                 if (iovReady && visibleTenetEngineCommands.any { connector?.supports(it) == true } && tenetEngineStateForCommands == null) {
@@ -242,17 +248,21 @@ fun TenetIovControlSection(
                 VehicleCommand.UNLOCK_DOORS,
                 VehicleCommand.ARM_SECURITY,
                 VehicleCommand.DISARM_SECURITY
-            ).filterNot { it in hiddenBasicCommands }.chunked(2).forEach { rowCommands ->
+            ).chunked(2).forEach { rowCommands ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     rowCommands.forEach { command ->
-                        CommandButton(
-                            command = command,
-                            busy = busy,
-                            modifier = Modifier.weight(1f),
-                            onCommand = onCommand,
-                            available = iovReady && connector?.supports(command) == true,
-                            alreadySatisfied = commandAlreadySatisfied(command, flags)
-                        )
+                        if (command in hiddenBasicCommands) {
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            CommandButton(
+                                command = command,
+                                busy = busy,
+                                modifier = Modifier.weight(1f),
+                                onCommand = onCommand,
+                                available = iovReady && connector?.supports(command) == true,
+                                alreadySatisfied = commandAlreadySatisfied(command, flags)
+                            )
+                        }
                     }
                 }
             }
@@ -852,14 +862,29 @@ private fun TenetIovBodyActionButton(
         enabled = enabled && !busy && !alreadySatisfied,
         modifier = modifier.heightIn(min = 54.dp)
     ) {
-        Text(
-            if (alreadySatisfied) "Уже выполнено" else item.title,
+        Column(
             modifier = Modifier.weight(1f),
-            fontSize = 10.sp,
-            lineHeight = 11.sp,
-            maxLines = 3,
-            textAlign = TextAlign.Center
-        )
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                item.title,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                maxLines = 3,
+                textAlign = TextAlign.Center
+            )
+            if (alreadySatisfied) {
+                Text(
+                    "Уже выполнено",
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
