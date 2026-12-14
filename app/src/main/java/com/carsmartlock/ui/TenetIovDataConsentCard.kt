@@ -47,7 +47,7 @@ fun TenetIovDataConsentCard(
     val uriHandler = LocalUriHandler.current
 
     Card(
-        shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
+        shape = RoundedCornerShape(if (compact) 14.dp else 22.dp),
         colors = CardDefaults.cardColors(containerColor = if (compact) colors.surface else colors.surface)
     ) {
         if (compact) {

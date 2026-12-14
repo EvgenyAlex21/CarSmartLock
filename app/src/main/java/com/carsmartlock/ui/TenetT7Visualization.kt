@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -46,10 +48,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.delay
 import java.time.Instant
-import com.carsmartlock.R
 
 @Composable
 fun TenetT7Visualization(
+    vehicleModelCode: String? = "T7",
+    vehicleDisplayName: String? = null,
     driverDoorOpen: Boolean? = null,
     passengerDoorOpen: Boolean? = null,
     rearLeftDoorOpen: Boolean? = null,
@@ -65,6 +68,18 @@ fun TenetT7Visualization(
     heaterActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val normalizedModelCode = vehicleModelCode?.trim()?.uppercase()
+        ?.takeIf { it.matches(Regex("T\\d{1,2}")) }
+    val vehicleName = vehicleDisplayName?.takeIf { it.isNotBlank() }
+        ?: normalizedModelCode?.let { "TENET $it" }
+        ?: "TENET"
+    val vehicleImageResource = remember(normalizedModelCode, context) {
+        normalizedModelCode?.let { code ->
+            context.resources.getIdentifier("tenet_${code.lowercase()}_user", "drawable", context.packageName)
+                .takeIf { it != 0 }
+        }
+    }
     val openElements = buildList {
         if (driverDoorOpen == true) add("водительская дверь")
         if (passengerDoorOpen == true) add("пассажирская дверь")
@@ -140,7 +155,7 @@ fun TenetT7Visualization(
         else -> "СОСТОЯНИЕ НЕПОЛНОЕ"
     }
     val description = buildString {
-        append("TENET T7. ").append(statusText)
+        append(vehicleName).append(". ").append(statusText)
         when (engineRunning) {
             true -> append(". Двигатель работает")
             false -> append(". Двигатель остановлен")
@@ -156,12 +171,31 @@ fun TenetT7Visualization(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(R.drawable.tenet_t7_user),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize().padding(top = 18.dp, bottom = 13.dp),
-            contentScale = ContentScale.Fit
-        )
+        if (vehicleImageResource != null) {
+            Image(
+                painter = painterResource(vehicleImageResource),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding(top = 18.dp, bottom = 13.dp),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            androidx.compose.foundation.layout.Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+            ) {
+                Icon(
+                    Icons.Outlined.DirectionsCar,
+                    contentDescription = null,
+                    tint = Color(0xFF8DA8B7),
+                    modifier = Modifier.width(110.dp).height(78.dp)
+                )
+                Text(
+                    normalizedModelCode ?: "TENET",
+                    color = Color(0xFFB2C7D2),
+                    fontSize = 11.sp
+                )
+            }
+        }
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height

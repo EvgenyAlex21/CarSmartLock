@@ -139,10 +139,10 @@ fun TenetIovControlSection(
     val bodyActions = tenetBodyActions()
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surface)
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Security, null, tint = colors.primary)
                 Spacer(Modifier.width(9.dp))
@@ -181,7 +181,7 @@ fun TenetIovControlSection(
                 )
             }
 
-            Text("Двигатель", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("Двигатель", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(VehicleCommand.START_ENGINE, VehicleCommand.STOP_ENGINE).forEach { command ->
                     val available = iovReady && connector?.supports(command) == true
@@ -198,7 +198,7 @@ fun TenetIovControlSection(
             }
 
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-            Text("Доступ и охрана", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("Доступ и охрана", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(
                 when (flags.securityArmed) {
                     true -> "Охрана включена"
@@ -228,7 +228,7 @@ fun TenetIovControlSection(
             }
 
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-            Text("Поиск автомобиля", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("Поиск автомобиля", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(VehicleCommand.HORN_AND_LIGHTS).forEach { command ->
                     CommandButton(
@@ -243,7 +243,7 @@ fun TenetIovControlSection(
             }
 
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-            Text("Окна, люк и электробагажник", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("Окна, люк и электробагажник", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(
                 "Багажник: ${when (flags.trunkOpen) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" }}",
                 color = colors.onSurfaceVariant,
@@ -325,12 +325,12 @@ fun TenetIovSecurityScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Security, null, tint = colors.primary)
                         Spacer(Modifier.width(9.dp))
-                        Text("Охрана автомобиля", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Охрана автомобиля", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Text(
                             when (flags.securityArmed) { true -> "Включена"; false -> "Выключена"; null -> "Нет данных" },
                             color = colors.onSurfaceVariant, fontSize = 11.sp
@@ -419,12 +419,12 @@ fun TenetIovControlScreen(
             )
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.PowerSettingsNew, null, tint = colors.primary)
                         Spacer(Modifier.width(9.dp))
-                        Text("Двигатель", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Двигатель", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Text(
                             when (flags.engineRunning) { true -> "Работает"; false -> "Остановлен"; null -> "Нет данных" },
                             color = colors.onSurfaceVariant, fontSize = 11.sp
@@ -451,12 +451,12 @@ fun TenetIovControlScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Security, null, tint = colors.primary)
                         Spacer(Modifier.width(9.dp))
-                        Text("Доступ и охрана", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Доступ и охрана", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
                         Text(
                             when (flags.securityArmed) { true -> "Под охраной"; false -> "Охрана снята"; null -> "Нет данных" },
                             color = colors.onSurfaceVariant,
@@ -503,9 +503,9 @@ fun TenetIovControlScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("Поиск автомобиля", fontWeight = FontWeight.SemiBold)
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Поиск автомобиля", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         quickCommands.forEach { command ->
                             CommandButton(
@@ -695,10 +695,15 @@ private fun OfficialIovActivationGuide() {
             fontSize = 11.sp,
             lineHeight = 16.sp
         )
-        TextButton(onClick = {
-            runCatching { uriHandler.openUri("https://tenet.ru/owners/tenet-app/") }
-        }) {
-            Text("Инструкция TENET по активации IOV")
+        TextButton(
+            onClick = { runCatching { uriHandler.openUri("https://tenet.ru/owners/tenet-app/") } },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "Инструкция TENET по активации IOV",
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -719,9 +724,9 @@ private fun TenetBodyControlCard(
     val colors = MaterialTheme.colorScheme
     val iovReady = connector?.isReady == true
     val actions = tenetBodyActions()
-    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("Окна, люк и багажник", fontWeight = FontWeight.SemiBold)
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+        Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Окна, люк и багажник", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(
                 "Багажник: ${when (snapshot?.trunkOpen?.value) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" }}",
                 color = colors.onSurfaceVariant,
@@ -995,7 +1000,7 @@ private fun TenetClimateActionCard(
             shape = RoundedCornerShape(22.dp),
             colors = CardDefaults.cardColors(containerColor = colors.surface),
         ) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Текущие параметры", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 currentParameters.forEach { (label, value) ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

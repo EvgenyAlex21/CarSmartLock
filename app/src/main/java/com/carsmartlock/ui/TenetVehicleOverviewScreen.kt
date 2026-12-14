@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,9 +54,6 @@ fun TenetVehicleOverviewScreen(
     garageVerified: Boolean,
     sdkAdapterAvailable: Boolean,
     iovSessionReady: Boolean,
-    iovDataConsentGranted: Boolean,
-    onGrantIovDataConsent: () -> Unit,
-    onRevokeIovDataConsent: () -> Unit,
     refreshing: Boolean,
     snapshot: VehicleSnapshot?,
     fuelDisplayInLitres: Boolean,
@@ -68,6 +66,8 @@ fun TenetVehicleOverviewScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
+    val modelCode = tenetModelCodeFromGarageDescription(garageVehicleDescription)
+    val modelName = tenetDisplayNameFromGarageDescription(garageVehicleDescription)
     val observedAt = snapshot?.updatedAt
     val stale = observedAt?.isBefore(Instant.now().minusSeconds(5 * 60L)) == true
     val telemetryAvailable = iovSessionReady && garageVerified && snapshot != null
@@ -83,14 +83,14 @@ fun TenetVehicleOverviewScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("ГАРАЖ · TENET T7", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                Text("ГАРАЖ · $modelName", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
                 Text("Штатная телематика IOV", color = colors.onSurfaceVariant, fontSize = 12.sp)
             }
         }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(28.dp),
                 colors = CardDefaults.cardColors(containerColor = colors.surface)
             ) {
                 Column(
@@ -100,7 +100,7 @@ fun TenetVehicleOverviewScreen(
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("TENET T7", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                            Text(modelName, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                             Text(
                                 garageVehicleDescription?.takeIf { it.isNotBlank() } ?: "Автомобиль в профиле",
                                 color = colors.onSurfaceVariant,
@@ -122,6 +122,8 @@ fun TenetVehicleOverviewScreen(
                     }
                     Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
                         TenetT7Visualization(
+                            vehicleModelCode = modelCode,
+                            vehicleDisplayName = modelName,
                             driverDoorOpen = visualSnapshot?.doors?.value?.frontLeftOpen,
                             passengerDoorOpen = visualSnapshot?.doors?.value?.frontRightOpen,
                             rearLeftDoorOpen = visualSnapshot?.doors?.value?.rearLeftOpen,
@@ -206,14 +208,7 @@ fun TenetVehicleOverviewScreen(
             TenetTireGrid(displaySnapshot)
         }
         item {
-            TenetIovDataConsentCard(
-                granted = iovDataConsentGranted,
-                onGrant = onGrantIovDataConsent,
-                onRevoke = onRevokeIovDataConsent
-            )
-        }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -261,10 +256,15 @@ fun TenetVehicleOverviewScreen(
                             fontSize = 11.sp,
                             lineHeight = 16.sp
                         )
-                        TextButton(onClick = {
-                            runCatching { uriHandler.openUri("https://tenet.ru/owners/tenet-app/") }
-                        }) {
-                            Text("Инструкция TENET по активации IOV")
+                        TextButton(
+                            onClick = { runCatching { uriHandler.openUri("https://tenet.ru/owners/tenet-app/") } },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Инструкция TENET по активации IOV",
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                     lastError?.takeIf { it.isNotBlank() }?.let {
@@ -350,7 +350,7 @@ private fun SnapshotMetric(
 @Composable
 private fun TireMetricCard(label: String, sourced: com.carsmartlock.data.model.SourcedValue<TireState>?, modifier: Modifier = Modifier) {
     val tire = sourced?.value
-    Card(modifier, shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(modifier, shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Speed, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
