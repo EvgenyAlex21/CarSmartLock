@@ -1305,32 +1305,6 @@ fun SmartComfortOverviewScreen(
                 "Предпусковой подогреватель" to state?.webastoActive?.let { if (it) "Включён" else "Выключен" }
             ))
         }
-        if (tenetConnector != null) {
-            item {
-                Text(
-                    if (starLineClimateTemperature != null) {
-                        "Два ползунка — StarLine и TENET — синхронизированы: изменение любого обновляет второй. При активной IOV-сессии фактическое состояние читается из TENET; для сохранения уставки StarLine нажми «Применить изменения»."
-                    } else {
-                        "StarLine не передал подтверждённую уставку eng_climate_cfg. Температура TENET хранится отдельно до получения реального значения; измеренная температура салона не подменяет заданную."
-                    },
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            item {
-                TenetIovClimateControls(
-                    connector = tenetConnector,
-                    snapshot = tenetSnapshot,
-                    busy = tenetClimateBusy,
-                    preferredTemperatureCelsius = starLineClimateTemperature,
-                    onTemperatureChanged = ::updateStarLineClimateTemperature,
-                    climatePreferencesScope = climatePreferencesScope,
-                    actuationBlockedReason = tenetClimateBlockedReason,
-                    onClimateAction = onTenetClimateAction
-                )
-            }
-        }
         if (webastoAvailable) {
             item {
                 Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
@@ -1433,6 +1407,41 @@ fun SmartComfortOverviewScreen(
                 Button(onClick = { confirmSave = true }, enabled = changed && !loading && !saving && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                     Text(if (saving) "Сохраняем…" else "Сохранить настройки комфорта")
                 }
+            }
+        }
+        if (tenetConnector != null) {
+            item {
+                Text(
+                    "ФУНКЦИИ TENET IOV",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            item {
+                Text(
+                    if (starLineClimateTemperature != null) {
+                        "Ниже расположены штатные функции TENET. Уставка StarLine и температура TENET синхронизируются; изменение ползунка TENET обновляет значение StarLine выше."
+                    } else {
+                        "Ниже расположены штатные функции TENET. Уставка TENET хранится отдельно, пока StarLine не передаст подтверждённое значение eng_climate_cfg."
+                    },
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            item {
+                TenetIovClimateControls(
+                    connector = tenetConnector,
+                    snapshot = tenetSnapshot,
+                    busy = tenetClimateBusy,
+                    preferredTemperatureCelsius = starLineClimateTemperature,
+                    onTemperatureChanged = ::updateStarLineClimateTemperature,
+                    climatePreferencesScope = climatePreferencesScope,
+                    actuationBlockedReason = tenetClimateBlockedReason,
+                    onClimateAction = onTenetClimateAction
+                )
             }
         }
     }

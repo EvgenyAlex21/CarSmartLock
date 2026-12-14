@@ -22,9 +22,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Thermostat
-import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
@@ -412,13 +410,6 @@ fun TenetIovControlScreen(
             }
         }
         item {
-            TenetIovDataConsentCard(
-                granted = iovDataConsentGranted,
-                onGrant = onGrantIovDataConsent,
-                onRevoke = onRevokeIovDataConsent
-            )
-        }
-        item {
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Column(Modifier.fillMaxWidth().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -529,6 +520,13 @@ fun TenetIovControlScreen(
         }
         item {
             TenetSmartComfortEntryCard(onClick = onOpenClimate)
+        }
+        item {
+            TenetIovDataConsentCard(
+                granted = iovDataConsentGranted,
+                onGrant = onGrantIovDataConsent,
+                onRevoke = onRevokeIovDataConsent
+            )
         }
         if (feedback != null) {
             item {
@@ -1102,8 +1100,6 @@ private fun TenetClimateActionCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Icon(if (coolingSelected) Icons.Outlined.AcUnit else Icons.Outlined.Whatshot, null)
-            Spacer(Modifier.width(7.dp))
             Text("Сохранить настройки комфорта")
         }
         if (connector?.isReady != true) {

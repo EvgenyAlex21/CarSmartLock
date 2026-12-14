@@ -5337,6 +5337,14 @@ private fun ProfileScreen(
                         onStarLine
                     ))
                 }
+                if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+                    add(SettingsNavItem(
+                        Icons.Outlined.DirectionsCar,
+                        "Подключение TENET",
+                        if (tenetAccountAuthenticated) "Аккаунт, гараж и проверка автомобиля" else "Вход в TENET ID и выбор автомобиля",
+                        onOpenTenetAccount
+                    ))
+                }
             }
             SettingsNavGroup(connectionItems)
         }
