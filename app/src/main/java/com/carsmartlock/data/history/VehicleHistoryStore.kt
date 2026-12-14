@@ -68,7 +68,15 @@ class VehicleHistoryStore(context: Context) {
                         id.startsWith("starline-timed-start-", ignoreCase = true)) &&
                         eventTitle.isNotBlank() && !eventTitle.startsWith("Запрос", ignoreCase = true)
                     )
-        return if (cameFromStarLine) "CarSmartLock · StarLine" else "CarSmartLock"
+        val cameFromTenet = normalized.contains("tenet", ignoreCase = true) ||
+            id.startsWith("tenet-command-", ignoreCase = true) ||
+            id.startsWith("tenet-iov-", ignoreCase = true)
+        return when {
+            cameFromStarLine && cameFromTenet -> "CarSmartLock · StarLine · TENET"
+            cameFromStarLine -> "CarSmartLock · StarLine"
+            cameFromTenet -> "CarSmartLock · TENET"
+            else -> "CarSmartLock"
+        }
     }
 
     @Synchronized

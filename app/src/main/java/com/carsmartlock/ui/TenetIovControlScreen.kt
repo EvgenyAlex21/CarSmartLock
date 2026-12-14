@@ -86,9 +86,14 @@ fun TenetIovControlSection(
         TenetIovBodyAction("Открыть окна", TenetIovAction.OpenWindows),
         TenetIovBodyAction("Закрыть окна", TenetIovAction.CloseWindows, requiresConfirmation = false),
         TenetIovBodyAction("Проветривание", TenetIovAction.VentilateWindows, requiresConfirmation = false),
-        TenetIovBodyAction("Открыть люк", TenetIovAction.OpenSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC)),
-        TenetIovBodyAction("Закрыть люк", TenetIovAction.CloseSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC), requiresConfirmation = false),
-        TenetIovBodyAction("Закрыть багажник", TenetIovAction.ClosePowerTrunkDoor, requiresConfirmation = false)
+        TenetIovBodyAction("Разблокировать багажник", TenetIovAction.UnlockTrunkDoor),
+        TenetIovBodyAction("Открыть электробагажник", TenetIovAction.OpenPowerTrunkDoor),
+        TenetIovBodyAction("Закрыть электробагажник", TenetIovAction.ClosePowerTrunkDoor, requiresConfirmation = false),
+        TenetIovBodyAction("Открыть электролюк", TenetIovAction.OpenSunroof(com.carsmartlock.data.source.tenet.SunroofKind.ELECTRIC)),
+        TenetIovBodyAction("Закрыть электролюк", TenetIovAction.CloseSunroof(com.carsmartlock.data.source.tenet.SunroofKind.ELECTRIC), requiresConfirmation = false),
+        TenetIovBodyAction("Открыть панорамную крышу", TenetIovAction.OpenSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC)),
+        TenetIovBodyAction("Закрыть панорамную крышу", TenetIovAction.CloseSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC), requiresConfirmation = false),
+        TenetIovBodyAction("Приподнять люк", TenetIovAction.TiltSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC))
     ).filter { connector?.supports(it.action) == true }
 
     Card(
@@ -397,9 +402,14 @@ private fun TenetBodyControlCard(
         TenetIovBodyAction("Открыть окна", TenetIovAction.OpenWindows),
         TenetIovBodyAction("Закрыть окна", TenetIovAction.CloseWindows, requiresConfirmation = false),
         TenetIovBodyAction("Проветривание", TenetIovAction.VentilateWindows, requiresConfirmation = false),
-        TenetIovBodyAction("Открыть люк", TenetIovAction.OpenSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC)),
-        TenetIovBodyAction("Закрыть люк", TenetIovAction.CloseSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC), requiresConfirmation = false),
-        TenetIovBodyAction("Закрыть багажник", TenetIovAction.ClosePowerTrunkDoor, requiresConfirmation = false)
+        TenetIovBodyAction("Разблокировать багажник", TenetIovAction.UnlockTrunkDoor),
+        TenetIovBodyAction("Открыть электробагажник", TenetIovAction.OpenPowerTrunkDoor),
+        TenetIovBodyAction("Закрыть электробагажник", TenetIovAction.ClosePowerTrunkDoor, requiresConfirmation = false),
+        TenetIovBodyAction("Открыть электролюк", TenetIovAction.OpenSunroof(com.carsmartlock.data.source.tenet.SunroofKind.ELECTRIC)),
+        TenetIovBodyAction("Закрыть электролюк", TenetIovAction.CloseSunroof(com.carsmartlock.data.source.tenet.SunroofKind.ELECTRIC), requiresConfirmation = false),
+        TenetIovBodyAction("Открыть панорамную крышу", TenetIovAction.OpenSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC)),
+        TenetIovBodyAction("Закрыть панорамную крышу", TenetIovAction.CloseSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC), requiresConfirmation = false),
+        TenetIovBodyAction("Приподнять люк", TenetIovAction.TiltSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC))
     )
     val available = actions.filter { connector?.supports(it.action) == true }
     Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
@@ -554,6 +564,16 @@ private fun TenetClimateActionCard(
     var passengerSeat by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("passenger_seat", false)) }
     var driverVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("driver_ventilation", false)) }
     var passengerVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("passenger_ventilation", false)) }
+
+    // When the StarLine slider changes, mirror the same target into the TENET slider
+    // and persist it locally. The reverse direction is propagated by onTemperatureChanged.
+    LaunchedEffect(preferredTemperatureCelsius, draftPreferences) {
+        preferredTemperatureCelsius
+            ?.takeIf { it.isFinite() && it in 16f..32f }
+            ?.let { mirrored ->
+                draftPreferences.edit().putFloat("temperature_celsius", mirrored).commit()
+            }
+    }
 
     var draftSaveFailed by remember(draftPreferences) { mutableStateOf(false) }
     fun saveBooleanPreference(key: String, value: Boolean) {

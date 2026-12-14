@@ -1240,6 +1240,22 @@ private fun CarSmartLockMainApp(
     }
 
 
+    fun appendTenetIovHistory(title: String, detail: String, commandId: String?) {
+        val eventId = "tenet-command-${commandId?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()}"
+        val sourceLabel = if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+            "CarSmartLock · StarLine · TENET"
+        } else {
+            "CarSmartLock · TENET"
+        }
+        historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
+            id = eventId,
+            occurredAtEpochSeconds = java.time.Instant.now().epochSecond,
+            source = sourceLabel,
+            title = title,
+            detail = detail
+        )))
+    }
+
     fun executeTenetIovCommand(command: VehicleCommand) {
         if (integrationMode == VehicleIntegrationMode.STARLINE) return
         if (tenetIovCommandBusy) return
@@ -1262,6 +1278,20 @@ private fun CarSmartLockMainApp(
                             "Команда подтверждена состоянием автомобиля через TENET IOV."
                         } else {
                             "TENET IOV принял запрос, но итоговое состояние пока не подтверждено. Не отправляй команду повторно."
+                        }
+                        if (result.confirmed) {
+                            val title = when (command) {
+                                VehicleCommand.START_ENGINE -> "Запуск двигателя"
+                                VehicleCommand.STOP_ENGINE -> "Остановка двигателя"
+                                VehicleCommand.LOCK_DOORS -> "Закрытие дверей"
+                                VehicleCommand.UNLOCK_DOORS -> "Открытие дверей"
+                                VehicleCommand.ARM_SECURITY -> "Охрана включена"
+                                VehicleCommand.DISARM_SECURITY -> "Охрана выключена"
+                                VehicleCommand.OPEN_TRUNK -> "Открытие багажника"
+                                VehicleCommand.HORN_AND_LIGHTS -> "Звуковой сигнал и световая вспышка"
+                                else -> "Команда автомобиля"
+                            }
+                            appendTenetIovHistory(title, "Команда подтверждена состоянием автомобиля через TENET IOV.", result.commandId)
                         }
                         try {
                             val freshState = withContext(Dispatchers.IO) {
@@ -1322,6 +1352,26 @@ private fun CarSmartLockMainApp(
                             "Климатическая команда подтверждена состоянием автомобиля через TENET IOV."
                         } else {
                             "TENET IOV принял климатическую команду, но итоговое состояние не подтверждено. Не отправляй её повторно."
+                        }
+                        if (result.confirmed) {
+                            val title = when (action) {
+                                is TenetIovAction.StartEngine -> "Запуск двигателя"
+                                TenetIovAction.StopEngine -> "Остановка двигателя"
+                                TenetIovAction.LockDoors -> "Закрытие дверей"
+                                TenetIovAction.UnlockDoors -> "Открытие дверей"
+                                TenetIovAction.UnlockTrunkDoor, TenetIovAction.OpenPowerTrunkDoor -> "Открытие багажника"
+                                TenetIovAction.ClosePowerTrunkDoor -> "Закрытие электробагажника"
+                                TenetIovAction.OpenWindows -> "Открытие окон"
+                                TenetIovAction.CloseWindows -> "Закрытие окон"
+                                TenetIovAction.VentilateWindows -> "Проветривание салона"
+                                is TenetIovAction.OpenSunroof -> "Открытие люка"
+                                is TenetIovAction.CloseSunroof -> "Закрытие люка"
+                                is TenetIovAction.TiltSunroof -> "Приподнимание люка"
+                                is TenetIovAction.OnePressHeating, is TenetIovAction.OnePressCooling,
+                                is TenetIovAction.ControlClimate, is TenetIovAction.ControlSeatsClimate -> "Настройка климата и подогревов"
+                                else -> "Команда TENET IOV"
+                            }
+                            appendTenetIovHistory(title, "Команда подтверждена состоянием автомобиля через TENET IOV.", result.commandId)
                         }
                     }
                     is com.carsmartlock.data.model.CommandExecution.Rejected -> {
