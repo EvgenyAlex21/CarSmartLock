@@ -1308,6 +1308,120 @@ private fun CarSmartLockMainApp(
         }
     }
 
+    fun notifyFromStateHistoryEvents(events: List<VehicleHistoryEvent>) {
+        if (events.isEmpty()) return
+        events.forEach { event ->
+            val text = "${event.title} ${event.detail}".lowercase()
+            val category = when {
+                listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "hijack").any(text::contains) &&
+                    ("датчик" in text || "флаг" in text || "тревог" in text || "паник" in text) -> LocalNotificationCategory.ALARM
+                "антиограб" in text && listOf("включ", "актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_ON
+                "антиограб" in text && listOf("выключ", "снят", "не актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_OFF
+                ("охран" in text || text.contains("arm")) && listOf("включ", "постав").any(text::contains) -> LocalNotificationCategory.ARM
+                ("охран" in text || text.contains("disarm") || text.contains("снят")) && listOf("выключ", "снят").any(text::contains) -> LocalNotificationCategory.DISARM
+                ("двигател" in text || "автозапуск" in text || "зажиган" in text) &&
+                    listOf("работа", "запущ", "актив", "включен").any(text::contains) -> LocalNotificationCategory.ENGINE_START
+                ("двигател" in text || "автозапуск" in text) &&
+                    listOf("не работа", "останов", "выключ", "не актив").any(text::contains) -> LocalNotificationCategory.ENGINE_OFF
+                listOf("двер", "капот", "багаж", "замок", "кузов").any(text::contains) -> LocalNotificationCategory.GENERAL
+                "напряжен" in text || "аккумулятор" in text || "низк" in text -> LocalNotificationCategory.GENERAL
+                else -> null
+            } ?: return@forEach
+            LocalVehicleNotificationManager.notify(
+                appContext,
+                localFeaturesStore,
+                category,
+                (event.id + event.occurredAtEpochSeconds).hashCode(),
+                event.title,
+                event.detail.ifBlank { event.source }
+            )
+        }
+    }
+
+    fun processLocalVehicleFeatures(state: StarLineState?) {
+        val activeReminders = localReminders.filterNot { it.archived }
+        val earlyReminders = activeReminders.filter { reminder ->
+            !reminder.notified && !reminder.earlyNotified &&
+                !localFeaturesStore.isReminderDue(reminder, state?.mileageKm, state?.motorHours) &&
+                localFeaturesStore.isReminderEarly(reminder, state?.mileageKm, state?.motorHours)
+        }
+        earlyReminders.forEach { reminder ->
+            historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
+                id = "local-reminder-early-${reminder.id}",
+                occurredAtEpochSeconds = Instant.now().epochSecond,
+                source = "CarSmartLock",
+                title = "Скоро срок: ${reminder.title}",
+                detail = "Досрочное предупреждение для порога ${reminder.target}."
+            )))
+            val category = if (reminder.metric == ReminderMetric.DATE) LocalNotificationCategory.REMINDERS else LocalNotificationCategory.SMART_REMINDERS
+            val disabled = !localFeaturesStore.notificationEnabled(category)
+            val delivered = LocalVehicleNotificationManager.notify(
+                appContext, localFeaturesStore, category,
+                ("early-${reminder.id}").hashCode(), "Скоро срок обслуживания", reminder.title
+            )
+            if (disabled || delivered) localReminders = localFeaturesStore.markReminderEarlyNotified(reminder.id)
+        }
+        val dueReminders = activeReminders.filter { reminder ->
+            !reminder.notified && localFeaturesStore.isReminderDue(reminder, state?.mileageKm, state?.motorHours)
+        }
+        dueReminders.forEach { reminder ->
+            if (historyEvents.none { it.id == "local-reminder-${reminder.id}" }) {
+                historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
+                    id = "local-reminder-${reminder.id}",
+                    occurredAtEpochSeconds = Instant.now().epochSecond,
+                    source = "CarSmartLock",
+                    title = "Срок напоминания: ${reminder.title}",
+                    detail = when (reminder.metric) {
+                        ReminderMetric.DATE -> "Наступила дата ${reminder.target}."
+                        ReminderMetric.MILEAGE -> "Достигнут порог пробега ${reminder.target} км."
+                        ReminderMetric.MOTOR_HOURS -> "Достигнут порог моточасов ${reminder.target}."
+                    }
+                )))
+            }
+            val reminderCategory = if (reminder.metric == ReminderMetric.DATE) {
+                LocalNotificationCategory.REMINDERS
+            } else {
+                LocalNotificationCategory.SMART_REMINDERS
+            }
+            val categoryDisabled = !localFeaturesStore.notificationEnabled(reminderCategory)
+            val notificationDelivered = LocalVehicleNotificationManager.notify(
+                appContext, localFeaturesStore, reminderCategory,
+                reminder.id.hashCode(), "Напоминание автомобиля", reminder.title
+            )
+
+            if (categoryDisabled || notificationDelivered) {
+                localReminders = localFeaturesStore.markReminderNotified(reminder.id)
+            }
+        }
+
+        val lat = state?.latitude
+        val lon = state?.longitude
+        val positionAt = state?.positionUpdatedAtEpochSeconds
+        if (lat != null && lon != null && positionAt != null) {
+            val transitions = localFeaturesStore.evaluateGeofences(lat, lon, positionAt)
+            transitions.forEach { transition ->
+                val verb = if (transition.entered) "Вход" else "Выход"
+                historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
+                    id = "geofence-${transition.geofenceId}-${transition.positionAtEpochSeconds}-${transition.entered}",
+                    occurredAtEpochSeconds = transition.positionAtEpochSeconds,
+                    source = "CarSmartLock",
+                    title = "$verb: ${transition.geofenceName}",
+                    detail = "Переход геозоны определён по новой GPS-точке StarLine."
+                )))
+                if (transition.shouldNotify) {
+                    LocalVehicleNotificationManager.notify(
+                        appContext, localFeaturesStore, LocalNotificationCategory.GEOFENCES,
+                        (transition.geofenceId + transition.positionAtEpochSeconds).hashCode(),
+                        "Геозона CarSmartLock", "$verb: ${transition.geofenceName}"
+                    )
+                }
+            }
+            localGeofences = localFeaturesStore.geofences()
+        }
+        if (dueReminders.isNotEmpty() || earlyReminders.isNotEmpty()) localReminders = localFeaturesStore.reminders()
+    }
+
+
     suspend fun refreshStarLineStateAfterTenetConfirmation() {
         if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE) return
         val selectedDevice = starLineDevice ?: return
@@ -1769,119 +1883,6 @@ private fun CarSmartLockMainApp(
         localNotificationSettings = LocalNotificationCategory.entries.associateWith(localFeaturesStore::notificationEnabled)
     }
 
-
-    fun notifyFromStateHistoryEvents(events: List<VehicleHistoryEvent>) {
-        if (events.isEmpty()) return
-        events.forEach { event ->
-            val text = "${event.title} ${event.detail}".lowercase()
-            val category = when {
-                listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "hijack").any(text::contains) &&
-                    ("датчик" in text || "флаг" in text || "тревог" in text || "паник" in text) -> LocalNotificationCategory.ALARM
-                "антиограб" in text && listOf("включ", "актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_ON
-                "антиограб" in text && listOf("выключ", "снят", "не актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_OFF
-                ("охран" in text || text.contains("arm")) && listOf("включ", "постав").any(text::contains) -> LocalNotificationCategory.ARM
-                ("охран" in text || text.contains("disarm") || text.contains("снят")) && listOf("выключ", "снят").any(text::contains) -> LocalNotificationCategory.DISARM
-                ("двигател" in text || "автозапуск" in text || "зажиган" in text) &&
-                    listOf("работа", "запущ", "актив", "включен").any(text::contains) -> LocalNotificationCategory.ENGINE_START
-                ("двигател" in text || "автозапуск" in text) &&
-                    listOf("не работа", "останов", "выключ", "не актив").any(text::contains) -> LocalNotificationCategory.ENGINE_OFF
-                listOf("двер", "капот", "багаж", "замок", "кузов").any(text::contains) -> LocalNotificationCategory.GENERAL
-                "напряжен" in text || "аккумулятор" in text || "низк" in text -> LocalNotificationCategory.GENERAL
-                else -> null
-            } ?: return@forEach
-            LocalVehicleNotificationManager.notify(
-                appContext,
-                localFeaturesStore,
-                category,
-                (event.id + event.occurredAtEpochSeconds).hashCode(),
-                event.title,
-                event.detail.ifBlank { event.source }
-            )
-        }
-    }
-
-    fun processLocalVehicleFeatures(state: StarLineState?) {
-        val activeReminders = localReminders.filterNot { it.archived }
-        val earlyReminders = activeReminders.filter { reminder ->
-            !reminder.notified && !reminder.earlyNotified &&
-                !localFeaturesStore.isReminderDue(reminder, state?.mileageKm, state?.motorHours) &&
-                localFeaturesStore.isReminderEarly(reminder, state?.mileageKm, state?.motorHours)
-        }
-        earlyReminders.forEach { reminder ->
-            historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
-                id = "local-reminder-early-${reminder.id}",
-                occurredAtEpochSeconds = Instant.now().epochSecond,
-                source = "CarSmartLock",
-                title = "Скоро срок: ${reminder.title}",
-                detail = "Досрочное предупреждение для порога ${reminder.target}."
-            )))
-            val category = if (reminder.metric == ReminderMetric.DATE) LocalNotificationCategory.REMINDERS else LocalNotificationCategory.SMART_REMINDERS
-            val disabled = !localFeaturesStore.notificationEnabled(category)
-            val delivered = LocalVehicleNotificationManager.notify(
-                appContext, localFeaturesStore, category,
-                ("early-${reminder.id}").hashCode(), "Скоро срок обслуживания", reminder.title
-            )
-            if (disabled || delivered) localReminders = localFeaturesStore.markReminderEarlyNotified(reminder.id)
-        }
-        val dueReminders = activeReminders.filter { reminder ->
-            !reminder.notified && localFeaturesStore.isReminderDue(reminder, state?.mileageKm, state?.motorHours)
-        }
-        dueReminders.forEach { reminder ->
-            if (historyEvents.none { it.id == "local-reminder-${reminder.id}" }) {
-                historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
-                    id = "local-reminder-${reminder.id}",
-                    occurredAtEpochSeconds = Instant.now().epochSecond,
-                    source = "CarSmartLock",
-                    title = "Срок напоминания: ${reminder.title}",
-                    detail = when (reminder.metric) {
-                        ReminderMetric.DATE -> "Наступила дата ${reminder.target}."
-                        ReminderMetric.MILEAGE -> "Достигнут порог пробега ${reminder.target} км."
-                        ReminderMetric.MOTOR_HOURS -> "Достигнут порог моточасов ${reminder.target}."
-                    }
-                )))
-            }
-            val reminderCategory = if (reminder.metric == ReminderMetric.DATE) {
-                LocalNotificationCategory.REMINDERS
-            } else {
-                LocalNotificationCategory.SMART_REMINDERS
-            }
-            val categoryDisabled = !localFeaturesStore.notificationEnabled(reminderCategory)
-            val notificationDelivered = LocalVehicleNotificationManager.notify(
-                appContext, localFeaturesStore, reminderCategory,
-                reminder.id.hashCode(), "Напоминание автомобиля", reminder.title
-            )
-
-            if (categoryDisabled || notificationDelivered) {
-                localReminders = localFeaturesStore.markReminderNotified(reminder.id)
-            }
-        }
-
-        val lat = state?.latitude
-        val lon = state?.longitude
-        val positionAt = state?.positionUpdatedAtEpochSeconds
-        if (lat != null && lon != null && positionAt != null) {
-            val transitions = localFeaturesStore.evaluateGeofences(lat, lon, positionAt)
-            transitions.forEach { transition ->
-                val verb = if (transition.entered) "Вход" else "Выход"
-                historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
-                    id = "geofence-${transition.geofenceId}-${transition.positionAtEpochSeconds}-${transition.entered}",
-                    occurredAtEpochSeconds = transition.positionAtEpochSeconds,
-                    source = "CarSmartLock",
-                    title = "$verb: ${transition.geofenceName}",
-                    detail = "Переход геозоны определён по новой GPS-точке StarLine."
-                )))
-                if (transition.shouldNotify) {
-                    LocalVehicleNotificationManager.notify(
-                        appContext, localFeaturesStore, LocalNotificationCategory.GEOFENCES,
-                        (transition.geofenceId + transition.positionAtEpochSeconds).hashCode(),
-                        "Геозона CarSmartLock", "$verb: ${transition.geofenceName}"
-                    )
-                }
-            }
-            localGeofences = localFeaturesStore.geofences()
-        }
-        if (dueReminders.isNotEmpty() || earlyReminders.isNotEmpty()) localReminders = localFeaturesStore.reminders()
-    }
 
     fun refreshStarLineHistoryAutomatically(deviceId: String) {
         if (deviceId.isBlank() || historyCloudLoading || starLineDevice?.id != deviceId) return
@@ -2886,6 +2887,9 @@ private fun CarSmartLockMainApp(
                         garageVerified = tenetGarageVerified,
                         sdkAdapterAvailable = tenetIovDiscovery?.available == true,
                         iovSessionReady = tenetConnector.isReady,
+                        iovDataConsentGranted = tenetIovDataConsentGranted,
+                        onGrantIovDataConsent = ::grantTenetIovConsent,
+                        onRevokeIovDataConsent = ::revokeTenetIovConsent,
                         refreshing = tenetIovRefreshing,
                         snapshot = tenetIovSnapshot.takeIf { tenetConnector.isReady && tenetGarageVerified },
                         fuelDisplayInLitres = fuelDisplayInLitres,
