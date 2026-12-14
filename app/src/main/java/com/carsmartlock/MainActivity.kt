@@ -1251,9 +1251,102 @@ private fun CarSmartLockMainApp(
         )))
     }
 
+    fun starLineRecentlyConfirmsTenetTarget(command: VehicleCommand): Boolean {
+        if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE) return false
+        val state = starLineState ?: return false
+        val now = Instant.now().epochSecond
+        val observedAt = listOfNotNull(
+            state.stateUpdatedAtEpochSeconds,
+            state.commonUpdatedAtEpochSeconds
+        ).maxOrNull() ?: return false
+        if (now - observedAt !in 0..300) return false
+        return when (command) {
+            VehicleCommand.START_ENGINE -> state.engineRunning == true || state.remoteStartActive == true
+            VehicleCommand.STOP_ENGINE -> state.engineRunning == false && state.remoteStartActive != true
+            VehicleCommand.ARM_SECURITY -> state.isArmed == true
+            VehicleCommand.DISARM_SECURITY -> state.isArmed == false
+            VehicleCommand.OPEN_TRUNK -> state.trunkOpen == true
+            else -> false
+        }
+    }
+
+    fun starLineAlreadyConfirmsTenetAction(action: TenetIovAction): Boolean {
+        if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE) return false
+        val state = starLineState ?: return false
+        val now = Instant.now().epochSecond
+        val observedAt = listOfNotNull(
+            state.stateUpdatedAtEpochSeconds,
+            state.commonUpdatedAtEpochSeconds
+        ).maxOrNull() ?: return false
+        if (now - observedAt !in 0..300) return false
+        return when (action) {
+            is TenetIovAction.StartEngine -> state.engineRunning == true || state.remoteStartActive == true
+            TenetIovAction.StopEngine -> state.engineRunning == false && state.remoteStartActive != true
+            TenetIovAction.EnableAntiTheft -> state.isArmed == true
+            TenetIovAction.DisableAntiTheft -> state.isArmed == false
+            TenetIovAction.OpenPowerTrunkDoor -> state.trunkOpen == true
+            TenetIovAction.ClosePowerTrunkDoor -> state.trunkOpen == false
+            else -> false
+        }
+    }
+
+    fun tenetRecentlyConfirmsStarLineTarget(command: StarLineCommand): Boolean {
+        if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE ||
+            !tenetConnector.isReady || !tenetVinMatchesStarLine
+        ) return false
+        val now = Instant.now().epochSecond
+        fun fresh(value: com.carsmartlock.data.model.SourcedValue<Boolean>?): Boolean? =
+            value?.takeIf {
+                !it.isStale && it.observedAt.epochSecond in (now - 300)..(now + 30)
+            }?.value
+        return when (command) {
+            StarLineCommand.START_ENGINE -> fresh(tenetIovSnapshot?.engineRunning) == true
+            StarLineCommand.STOP_ENGINE -> fresh(tenetIovSnapshot?.engineRunning) == false
+            StarLineCommand.ARM, StarLineCommand.ARM_QUIET -> fresh(tenetIovSnapshot?.securityArmed) == true
+            StarLineCommand.DISARM, StarLineCommand.DISARM_QUIET -> fresh(tenetIovSnapshot?.securityArmed) == false
+            else -> false
+        }
+    }
+
+    suspend fun refreshStarLineStateAfterTenetConfirmation() {
+        if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE) return
+        val selectedDevice = starLineDevice ?: return
+        try {
+            val updated = withContext(Dispatchers.IO) {
+                starLineApi.loadState(selectedDevice.id, forceFresh = true)
+            }
+            if (starLineDevice?.id != selectedDevice.id) return
+            val previous = starLineState.takeIf { starLineDevice?.id == selectedDevice.id }
+            val events = StarLineHistoryDiff.between(
+                previous,
+                updated,
+                sourceLabel = "CarSmartLock · StarLine"
+            )
+            historyEvents = historyStore.append(events)
+            notifyFromStateHistoryEvents(events)
+            starLineState = updated
+            processLocalVehicleFeatures(updated)
+            starLineApi.observeRemoteStartOwnershipFromState(selectedDevice.id, updated)
+            engineStartUiConfirmed = updated.engineRunning == true || updated.remoteStartActive == true
+            if (updated.engineRunning == false && updated.remoteStartActive != true) {
+                engineRuntimeEndsAtEpochSeconds = null
+            }
+            starLineLastRefreshAtEpochSeconds = Instant.now().epochSecond
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // TENET command confirmation remains valid even when StarLine's
+            // parallel status refresh is temporarily unavailable.
+        }
+    }
+
     fun executeTenetIovCommand(command: VehicleCommand) {
         if (integrationMode == VehicleIntegrationMode.STARLINE) return
         if (tenetIovCommandBusy) return
+        if (starLineRecentlyConfirmsTenetTarget(command)) {
+            tenetIovCommandFeedback = "StarLine уже подтвердил это состояние автомобиля. Повторная команда TENET не отправлена."
+            return
+        }
         if (!tenetConnector.supports(command)) {
             tenetIovCommandFeedback = "TENET IOV не подтвердил поддержку этой команды. Ничего не отправлено."
             return
@@ -1265,6 +1358,7 @@ private fun CarSmartLockMainApp(
         tenetIovCommandBusy = true
         tenetIovCommandFeedback = null
         scope.launch {
+            var confirmedForSharedStateSync = false
             try {
                 val result = withContext(Dispatchers.IO) { tenetConnector.execute(command) }
                 when (result) {
@@ -1275,6 +1369,7 @@ private fun CarSmartLockMainApp(
                             "TENET IOV принял запрос, но итоговое состояние пока не подтверждено. Не отправляй команду повторно."
                         }
                         if (result.confirmed) {
+                            confirmedForSharedStateSync = true
                             val title = when (command) {
                                 VehicleCommand.START_ENGINE -> "Запуск двигателя"
                                 VehicleCommand.STOP_ENGINE -> "Остановка двигателя"
@@ -1295,6 +1390,9 @@ private fun CarSmartLockMainApp(
                             updateTenetIovSnapshot(freshState)
                         } catch (_: Exception) {
                         }
+                        if (confirmedForSharedStateSync) {
+                            refreshStarLineStateAfterTenetConfirmation()
+                        }
                     }
                     is com.carsmartlock.data.model.CommandExecution.Rejected -> {
                         tenetIovCommandFeedback = result.reason
@@ -1314,6 +1412,10 @@ private fun CarSmartLockMainApp(
 
     fun executeTenetIovAction(action: TenetIovAction) {
         if (integrationMode == VehicleIntegrationMode.STARLINE || tenetIovCommandBusy) return
+        if (starLineAlreadyConfirmsTenetAction(action)) {
+            tenetIovCommandFeedback = "StarLine уже подтвердил это состояние автомобиля. Повторная команда TENET не отправлена."
+            return
+        }
         if (action is TenetIovAction.OnePressHeating || action is TenetIovAction.OnePressCooling || action is TenetIovAction.ControlClimate || action is TenetIovAction.ControlSeatsClimate) {
             if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady) {
                 val hasUnconfirmedWebasto = starLineWebastoSupported && starLineState?.webastoActive != false
@@ -1339,6 +1441,7 @@ private fun CarSmartLockMainApp(
         tenetIovCommandBusy = true
         tenetIovCommandFeedback = null
         scope.launch {
+            var confirmedForSharedStateSync = false
             try {
                 when (val result = withContext(Dispatchers.IO) { tenetConnector.executeAction(action) }) {
                     is com.carsmartlock.data.model.CommandExecution.Accepted -> {
@@ -1348,6 +1451,7 @@ private fun CarSmartLockMainApp(
                             "TENET IOV принял климатическую команду, но итоговое состояние не подтверждено. Не отправляй её повторно."
                         }
                         if (result.confirmed) {
+                            confirmedForSharedStateSync = true
                             val title = when (action) {
                                 is TenetIovAction.StartEngine -> "Запуск двигателя"
                                 TenetIovAction.StopEngine -> "Остановка двигателя"
@@ -1378,6 +1482,9 @@ private fun CarSmartLockMainApp(
                     }
                     updateTenetIovSnapshot(freshState)
                 } catch (_: Exception) {
+                }
+                if (confirmedForSharedStateSync) {
+                    refreshStarLineStateAfterTenetConfirmation()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2457,7 +2564,26 @@ private fun CarSmartLockMainApp(
         }
     }
 
+    suspend fun refreshTenetStateAfterStarLineConfirmation() {
+        if (integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE || !tenetConnector.isReady) return
+        try {
+            val freshTenetState = withContext(Dispatchers.IO) {
+                tenetConnector.refreshIovState()
+            }
+            updateTenetIovSnapshot(freshTenetState)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // StarLine's confirmed result is retained; TENET will refresh on its
+            // normal telemetry cycle if the parallel read is temporarily unavailable.
+        }
+    }
+
     fun executeStarLineTimedStart(minutes: Int) {
+        if (tenetRecentlyConfirmsStarLineTarget(StarLineCommand.START_ENGINE)) {
+            securityCommandMessage = "TENET IOV уже подтвердил работающий двигатель. Повторный запуск через StarLine не отправлен."
+            return
+        }
         if (securityCommandBusy) return
         val device = starLineDevice ?: return
         if (!remoteVehicleOperationGuard.compareAndSet(false, true)) {
@@ -2519,6 +2645,9 @@ private fun CarSmartLockMainApp(
                         detail = if (result.confirmed) "Состояние двигателя подтверждено повторным чтением StarLine." else "StarLine принял запрос; физическое выполнение пока не подтверждено. Повторно не отправлять."
                     )))
                 }
+                if (result.confirmed) {
+                    refreshTenetStateAfterStarLineConfirmation()
+                }
 
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -2533,6 +2662,10 @@ private fun CarSmartLockMainApp(
     }
 
     fun executeStarLineCommand(command: StarLineCommand) {
+        if (tenetRecentlyConfirmsStarLineTarget(command)) {
+            securityCommandMessage = "TENET IOV уже подтвердил целевое состояние автомобиля. Повторная команда StarLine не отправлена."
+            return
+        }
         if (command == StarLineCommand.WEBASTO_ENABLE && tenetClimateOwnsClimate) {
             securityCommandMessage = "Для этого автомобиля климат в объединённом режиме передан TENET IOV. Запуск Webasto через StarLine отключён, чтобы не было двух источников управления; выключение уже активного Webasto остаётся доступным."
             return
@@ -2676,9 +2809,14 @@ private fun CarSmartLockMainApp(
                         ))
                     )
                 }
+                if (result.confirmed) {
+                    refreshTenetStateAfterStarLineConfirmation()
+                }
                 if (command !in setOf(StarLineCommand.START_ENGINE, StarLineCommand.STOP_ENGINE)) {
                     snackbarHostState.showSnackbar(toFriendlyCommandMessage(result.message ?: "Результат команды пока не подтверждён."))
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 val message = failure.message ?: "Ошибка при отправке команды StarLine."
                 securityCommandMessage = message
@@ -2748,9 +2886,6 @@ private fun CarSmartLockMainApp(
                         garageVerified = tenetGarageVerified,
                         sdkAdapterAvailable = tenetIovDiscovery?.available == true,
                         iovSessionReady = tenetConnector.isReady,
-                        iovDataConsentGranted = tenetIovDataConsentGranted,
-                        onGrantIovDataConsent = ::grantTenetIovConsent,
-                        onRevokeIovDataConsent = ::revokeTenetIovConsent,
                         refreshing = tenetIovRefreshing,
                         snapshot = tenetIovSnapshot.takeIf { tenetConnector.isReady && tenetGarageVerified },
                         fuelDisplayInLitres = fuelDisplayInLitres,
@@ -4103,7 +4238,32 @@ private fun StarLineControlScreen(
     includeTenetClimateControls: Boolean = true,
     tenetClimateOwnsClimate: Boolean = false
 ) {
-    val resolvedEngineState = resolveEngineRunningState(state, engineRunningConfirmed)
+    val anyVehicleCommandBusy = commandBusy || tenetCommandBusy
+    val nowEpochSeconds = Instant.now().epochSecond
+    val starLineStateObservedEpoch = listOfNotNull(
+        state?.stateUpdatedAtEpochSeconds,
+        state?.commonUpdatedAtEpochSeconds
+    ).maxOrNull()?.takeIf { it in (nowEpochSeconds - 300)..(nowEpochSeconds + 30) }
+    val starLineObservedAt = starLineStateObservedEpoch?.let(Instant::ofEpochSecond)
+    val freshTenetEngine = tenetSnapshot?.engineRunning?.takeIf {
+        !it.isStale && it.observedAt.epochSecond in (nowEpochSeconds - 300)..(nowEpochSeconds + 30)
+    }
+    val freshTenetSecurity = tenetSnapshot?.securityArmed?.takeIf {
+        !it.isStale && it.observedAt.epochSecond in (nowEpochSeconds - 300)..(nowEpochSeconds + 30)
+    }
+    val freshStarLineEngine = state?.takeIf { starLineObservedAt != null }?.let {
+        it.engineRunning ?: resolveEngineRunningState(it, engineRunningConfirmed)
+    }
+    val resolvedEngineState = preferNewestTelemetryValue(
+        freshTenetEngine,
+        freshStarLineEngine,
+        starLineObservedAt
+    ) ?: resolveEngineRunningState(state, engineRunningConfirmed)
+    val armedStateForUi = preferNewestTelemetryValue(
+        freshTenetSecurity,
+        state?.isArmed?.takeIf { starLineObservedAt != null },
+        starLineObservedAt
+    ) ?: state?.isArmed
     val engineRunningForUi = resolvedEngineState == true
     val advertisedKeys = if (device?.isShared == true) emptySet() else buildSet {
         addAll(device?.supportedControlTypes.orEmpty())
@@ -4186,7 +4346,7 @@ private fun StarLineControlScreen(
                             Column(Modifier.weight(1f)) {
                                 Text("ОХРАНА", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                                 Text(
-                                    when (state?.isArmed) {
+                                    when (armedStateForUi) {
                                         true -> "Автомобиль под охраной"
                                         false -> "Охрана выключена"
                                         null -> "Состояние охраны не получено"
@@ -4210,7 +4370,7 @@ private fun StarLineControlScreen(
                                             if (has("ign_start_nn")) showTimedStartDialog = true
                                             else onCommand(StarLineCommand.START_ENGINE)
                                         },
-                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
+                                        enabled = !anyVehicleCommandBusy && !controlsLoading && state != null && state.isOnline != false &&
                                             !engineRunningForUi && startBlockReason == null,
                                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                         contentPadding = PaddingValues(vertical = 12.dp)
@@ -4223,8 +4383,8 @@ private fun StarLineControlScreen(
                                 if (stopAvailable) {
                                     OutlinedButton(
                                         onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
-                                        enabled = !commandBusy && !controlsLoading && state != null && state.isOnline != false &&
-                                            (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
+                                        enabled = !anyVehicleCommandBusy && !controlsLoading && state != null && state.isOnline != false &&
+                                            engineRunningForUi && (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
                                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
                                         contentPadding = PaddingValues(vertical = 12.dp)
                                     ) {
@@ -4238,7 +4398,7 @@ private fun StarLineControlScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onCommand(StarLineCommand.ARM) },
-                                enabled = !commandBusy && state != null && state.isOnline != false && state.isArmed == false && armAvailable,
+                                enabled = !anyVehicleCommandBusy && state != null && state.isOnline != false && armedStateForUi == false && armAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp),
                                 contentPadding = PaddingValues(vertical = 12.dp)
@@ -4249,7 +4409,7 @@ private fun StarLineControlScreen(
                             }
                             OutlinedButton(
                                 onClick = { onCommand(StarLineCommand.DISARM) },
-                                enabled = !commandBusy && state != null && state.isOnline != false && state.isArmed == true && disarmAvailable,
+                                enabled = !anyVehicleCommandBusy && state != null && state.isOnline != false && armedStateForUi == true && disarmAvailable,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(13.dp),
                                 contentPadding = PaddingValues(vertical = 12.dp)
@@ -4264,7 +4424,7 @@ private fun StarLineControlScreen(
                                 if (quietArmAvailable) {
                                     OutlinedButton(
                                         onClick = { onCommand(StarLineCommand.ARM_QUIET) },
-                                        enabled = !commandBusy && state != null && StarLineCommandSafety.armQuietBlockReason(state) == null,
+                                        enabled = !anyVehicleCommandBusy && state != null && StarLineCommandSafety.armQuietBlockReason(state) == null,
                                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(vertical = 10.dp)
                                     ) { Text("Поставить тихо", fontSize = 10.sp) }
@@ -4272,7 +4432,7 @@ private fun StarLineControlScreen(
                                 if (quietDisarmAvailable) {
                                     OutlinedButton(
                                         onClick = { onCommand(StarLineCommand.DISARM_QUIET) },
-                                        enabled = !commandBusy && state != null && StarLineCommandSafety.disarmQuietBlockReason(state) == null,
+                                        enabled = !anyVehicleCommandBusy && state != null && StarLineCommandSafety.disarmQuietBlockReason(state) == null,
                                         modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
                                         contentPadding = PaddingValues(vertical = 10.dp)
                                     ) { Text("Снять тихо", fontSize = 10.sp) }
@@ -4299,40 +4459,40 @@ private fun StarLineControlScreen(
                             Text("БЫСТРЫЕ ДЕЙСТВИЯ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
                             if (has("poke") || has("update_position")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (has("poke")) ActionCommandButton("Сигнал", !commandBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.HORN_AND_LIGHTS) }
-                                    if (has("update_position")) ActionCommandButton("Обновить GPS", !commandBusy && !quickTelemetryBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.UPDATE_POSITION) }
+                                    if (has("poke")) ActionCommandButton("Сигнал", !anyVehicleCommandBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.HORN_AND_LIGHTS) }
+                                    if (has("update_position")) ActionCommandButton("Обновить GPS", !anyVehicleCommandBusy && !quickTelemetryBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.UPDATE_POSITION) }
                                 }
                             }
                             if (has("getbalance") || has("disarm_trunk")) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (has("getbalance")) ActionCommandButton("Баланс SIM", !commandBusy && !quickTelemetryBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.GET_SIM_BALANCE) }
-                                    if (has("disarm_trunk")) ActionCommandButton("Снять охрану багажника", !commandBusy && state?.isArmed == true, Modifier.weight(1f)) { onCommand(StarLineCommand.DISARM_TRUNK) }
+                                    if (has("getbalance")) ActionCommandButton("Баланс SIM", !anyVehicleCommandBusy && !quickTelemetryBusy && state != null && state.isOnline != false, Modifier.weight(1f)) { onCommand(StarLineCommand.GET_SIM_BALANCE) }
+                                    if (has("disarm_trunk")) ActionCommandButton("Снять охрану багажника", !anyVehicleCommandBusy && armedStateForUi == true, Modifier.weight(1f)) { onCommand(StarLineCommand.DISARM_TRUNK) }
                                 }
                             }
                             if (has("call")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.CALL_DEVICE) },
-                                    enabled = !commandBusy && state != null,
+                                    enabled = !anyVehicleCommandBusy && state != null,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Позвонить на устройство", fontSize = 11.sp) }
-                                if (!commandBusy && state == null) {
+                                if (!anyVehicleCommandBusy && state == null) {
                                     Text("Звонок станет доступен после первого успешного чтения StarLine.", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (has("motohours_reset")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.RESET_MOTOR_HOURS) },
-                                    enabled = !commandBusy && !engineRunningForUi && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
+                                    enabled = !anyVehicleCommandBusy && !engineRunningForUi && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Сбросить счётчик моточасов (${state?.motorHours?.let { String.format(java.util.Locale.US, "%.1f ч", it) } ?: "— ч"})", fontSize = 11.sp) }
-                                if (!commandBusy && (state?.engineRunning != false || state?.remoteStartActive == true || state?.motorHours == null)) {
+                                if (!anyVehicleCommandBusy && (state?.engineRunning != false || state?.remoteStartActive == true || state?.motorHours == null)) {
                                     Text("Сброс доступен при выключенном двигателе и полученном значении моточасов.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             if (has("panic")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.PANIC) },
-                                    enabled = !commandBusy && state != null && state.isOnline != false,
+                                    enabled = !anyVehicleCommandBusy && state != null && state.isOnline != false,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Тревожный сигнал на 15 секунд", fontSize = 11.sp) }
                             }
@@ -4382,14 +4542,14 @@ private fun StarLineControlScreen(
                                     Text(when (state?.webastoActive) { true -> "Включён"; false -> "Выключен"; null -> "Состояние не получено" }, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (state?.webastoActive == true) {
-                                    OutlinedButton(onClick = { onCommand(StarLineCommand.WEBASTO_DISABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                    OutlinedButton(onClick = { onCommand(StarLineCommand.WEBASTO_DISABLE) }, enabled = !anyVehicleCommandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
                                 } else if (tenetClimateOwnsClimate) {
                                     Text(
                                         if (state?.webastoActive == false) "Климат передан TENET IOV; запуск через StarLine отключён." else "Нет подтверждения состояния; второй источник обогрева заблокирован.",
                                         fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else if (state?.webastoActive == false) {
-                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !commandBusy && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !anyVehicleCommandBusy && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
                                 } else {
                                     Text("Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -4410,9 +4570,9 @@ private fun StarLineControlScreen(
                                         Text(if (state?.valetMode == true) "Включён" else if (state?.valetMode == false) "Выключен" else "Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (state?.valetMode == true) {
-                                        OutlinedButton(onClick = { onCommand(StarLineCommand.SERVICE_MODE_DISABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                        OutlinedButton(onClick = { onCommand(StarLineCommand.SERVICE_MODE_DISABLE) }, enabled = !anyVehicleCommandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
                                     } else {
-                                        Button(onClick = { onCommand(StarLineCommand.SERVICE_MODE_ENABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                        Button(onClick = { onCommand(StarLineCommand.SERVICE_MODE_ENABLE) }, enabled = !anyVehicleCommandBusy, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
                                     }
                                 }
                             }
@@ -4424,9 +4584,9 @@ private fun StarLineControlScreen(
                                         Text(if (state?.handsFreeMode == true) "Включены" else if (state?.handsFreeMode == false) "Выключены" else "Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (state?.handsFreeMode == true) {
-                                        OutlinedButton(onClick = { onCommand(StarLineCommand.HANDS_FREE_DISABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                        OutlinedButton(onClick = { onCommand(StarLineCommand.HANDS_FREE_DISABLE) }, enabled = !anyVehicleCommandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
                                     } else {
-                                        Button(onClick = { onCommand(StarLineCommand.HANDS_FREE_ENABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                        Button(onClick = { onCommand(StarLineCommand.HANDS_FREE_ENABLE) }, enabled = !anyVehicleCommandBusy, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
                                     }
                                 }
                             }
@@ -4434,14 +4594,14 @@ private fun StarLineControlScreen(
                     }
                 }
             }
-            if (controlsLoading || commandBusy || quickTelemetryBusy) {
+            if (controlsLoading || anyVehicleCommandBusy || quickTelemetryBusy) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             when {
-                                commandBusy -> "Выполняем команду автомобиля и проверяем результат…"
+                                anyVehicleCommandBusy -> "Выполняем команду автомобиля и проверяем результат…"
                                 quickTelemetryBusy -> "Обновляем GPS / баланс SIM. Управление двигателем остаётся доступным…"
                                 else -> "Обновляем возможности StarLine…"
                             },
@@ -4461,20 +4621,21 @@ private fun StarLineControlScreen(
                 TenetIovControlSection(
                     connector = tenetConnector,
                     snapshot = tenetSnapshot,
-                    busy = tenetCommandBusy,
+                    busy = anyVehicleCommandBusy,
                     feedback = tenetCommandFeedback,
                     onCommand = onTenetCommand,
                     onClimateAction = onTenetClimateAction,
                     onAcknowledgeUnresolved = onTenetAcknowledgeUnresolved,
                     hiddenBasicCommands = starLineEquivalentTenetCommands,
-                    includeClimateControls = includeTenetClimateControls
+                    includeClimateControls = includeTenetClimateControls,
+                    sharedStarLineState = state
                 )
             }
         }
         }
     if (showTimedStartDialog) {
         AlertDialog(
-            onDismissRequest = { if (!commandBusy) showTimedStartDialog = false },
+            onDismissRequest = { if (!anyVehicleCommandBusy) showTimedStartDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text("Запуск двигателя на время") },
             text = {
@@ -4484,14 +4645,14 @@ private fun StarLineControlScreen(
                     Text("Для StarLine минимальная продолжительность дистанционного запуска по документации StarLine — 10 минут.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(10, 15, 20).forEach { value ->
-                            OutlinedButton(onClick = { selectedTimedStartMinutes = value }, enabled = !commandBusy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
+                            OutlinedButton(onClick = { selectedTimedStartMinutes = value }, enabled = !anyVehicleCommandBusy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)) {
                                 Text(if (selectedTimedStartMinutes == value) "✓ $value" else "$value", fontSize = 10.sp)
                             }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(30, 45, 60).forEach { value ->
-                            OutlinedButton(onClick = { selectedTimedStartMinutes = value }, enabled = !commandBusy, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                            OutlinedButton(onClick = { selectedTimedStartMinutes = value }, enabled = !anyVehicleCommandBusy, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                                 Text(if (selectedTimedStartMinutes == value) "✓ $value" else "$value", fontSize = 10.sp)
                             }
                         }
@@ -4503,10 +4664,10 @@ private fun StarLineControlScreen(
                 Button(onClick = {
                     showTimedStartDialog = false
                     onStartEngineForMinutes(selectedTimedStartMinutes)
-                }, enabled = !commandBusy && state != null && startBlockReason == null) { Text("Запустить на $selectedTimedStartMinutes мин.") }
+                }, enabled = !anyVehicleCommandBusy && state != null && startBlockReason == null) { Text("Запустить на $selectedTimedStartMinutes мин.") }
             },
             dismissButton = {
-                TextButton(onClick = { showTimedStartDialog = false }, enabled = !commandBusy) { Text("Отмена") }
+                TextButton(onClick = { showTimedStartDialog = false }, enabled = !anyVehicleCommandBusy) { Text("Отмена") }
             }
         )
     }

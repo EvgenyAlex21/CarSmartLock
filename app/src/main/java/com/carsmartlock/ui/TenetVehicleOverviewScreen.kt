@@ -206,49 +206,6 @@ fun TenetVehicleOverviewScreen(
             TenetTireGrid(displaySnapshot)
         }
         item {
-            SectionTitle("Климат", "Температура установки и фактическая температура — разные показатели")
-        }
-        item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Thermostat, null, tint = colors.primary)
-                        Text("Температура в салоне", modifier = Modifier.weight(1f), fontSize = 13.sp)
-                        Text(
-                            displaySnapshot?.cabinTemperatureCelsius?.value?.let { "${formatNumber(it, 1)} °C" } ?: "Нет данных",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
-                        )
-                    }
-                    HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Air, null, tint = colors.onSurfaceVariant)
-                        Text("Установка водителя", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        Text(
-                            displaySnapshot?.driverSetTemperatureCelsius?.value?.let { "${formatNumber(it, 1)} °C" } ?: "—",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Air, null, tint = colors.onSurfaceVariant)
-                        Text("Установка пассажира", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        Text(
-                            displaySnapshot?.passengerSetTemperatureCelsius?.value?.let { "${formatNumber(it, 1)} °C" } ?: "—",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Text(
-                        "Кнопки климат-контроля появятся только после подключения IOV SDK и подтверждения возможностей автомобиля.",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
-        }
-        item {
             TenetIovDataConsentCard(
                 granted = iovDataConsentGranted,
                 onGrant = onGrantIovDataConsent,
