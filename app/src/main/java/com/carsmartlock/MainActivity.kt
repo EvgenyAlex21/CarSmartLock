@@ -156,6 +156,7 @@ import com.carsmartlock.data.source.starline.isClimateActuatorSetting
 import com.carsmartlock.data.source.starline.StarLineControl
 import com.carsmartlock.ui.AutoClearTransientMessage
 import com.carsmartlock.ui.TenetIovControlScreen
+import com.carsmartlock.ui.TENET_CLIMATE_CONTROL_OPTION_LABELS
 import com.carsmartlock.ui.TenetIovClimateScreen
 import com.carsmartlock.ui.TenetIovSecurityScreen
 import com.carsmartlock.ui.TenetIovDataConsentCard
@@ -2943,10 +2944,7 @@ private fun CarSmartLockMainApp(
                         onCommand = ::executeTenetIovCommand,
                         onClimateAction = ::executeTenetIovAction,
                         onAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
-                        iovDataConsentGranted = tenetIovDataConsentGranted,
                         climatePreferencesScope = tenetClimatePreferencesScope,
-                        onGrantIovDataConsent = ::grantTenetIovConsent,
-                        onRevokeIovDataConsent = ::revokeTenetIovConsent,
                         onOpenAccount = { tenetSetupVisible = true },
                         onOpenSettings = {
                             selectedTab = RootTab.PROFILE
@@ -4256,6 +4254,8 @@ private fun StarLineControlScreen(
     tenetClimateOwnsClimate: Boolean = false
 ) {
     val anyVehicleCommandBusy = commandBusy || tenetCommandBusy
+    val combinedComfortOptionCount = smartComfortOptions.distinctBy { it.id }.size +
+        if (tenetConnector != null && includeTenetClimateControls) TENET_CLIMATE_CONTROL_OPTION_LABELS.size else 0
     val nowEpochSeconds = Instant.now().epochSecond
     val starLineStateObservedEpoch = listOfNotNull(
         state?.stateUpdatedAtEpochSeconds,
@@ -4526,7 +4526,7 @@ private fun StarLineControlScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("УПРАВЛЕНИЕ КЛИМАТОМ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                                 Text(
-                                    "Подогревы сидений, руля, стёкол и другие функции автомобиля (${smartComfortOptions.size} шт.)",
+                                    "Подогревы сидений, руля, стёкол и другие функции автомобиля ($combinedComfortOptionCount шт.)",
                                     fontSize = 10.sp,
                                     lineHeight = 14.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -5455,7 +5455,7 @@ private fun AppSettingsScreen(
                     Button(onClick = onOpenTenetAccount, modifier = Modifier.fillMaxWidth()) {
                         Text(if (tenetAccountAuthenticated) "Управление аккаунтом TENET" else "Подключить аккаунт TENET")
                     }
-                    if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+                    if (integrationMode != VehicleIntegrationMode.STARLINE) {
                         TenetIovDataConsentCard(
                             granted = tenetIovDataConsentGranted,
                             onGrant = onGrantTenetConsent,

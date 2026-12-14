@@ -117,6 +117,18 @@ private fun commandAlreadySatisfied(command: VehicleCommand, flags: TenetUiVehic
 }
 
 
+/** Visible TENET climate controls counted in the Smart Comfort entry and detail screen. */
+val TENET_CLIMATE_CONTROL_OPTION_LABELS = listOf(
+    "Подогрев сиденья водителя",
+    "Подогрев сиденья пассажира",
+    "Подогрев руля",
+    "Обогрев лобового стекла",
+    "Обогрев заднего стекла",
+    "Вентиляция сиденья водителя",
+    "Вентиляция сиденья пассажира"
+)
+
+
 @Composable
 fun TenetIovControlSection(
     connector: TenetConnector?,
@@ -377,10 +389,7 @@ fun TenetIovControlScreen(
     onCommand: (VehicleCommand) -> Unit,
     onClimateAction: (TenetIovAction) -> Unit = {},
     onAcknowledgeUnresolved: () -> Unit = {},
-    iovDataConsentGranted: Boolean = false,
     climatePreferencesScope: String? = null,
-    onGrantIovDataConsent: () -> Unit = {},
-    onRevokeIovDataConsent: () -> Unit = {},
     onOpenAccount: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenClimate: () -> Unit = {}
@@ -521,13 +530,6 @@ fun TenetIovControlScreen(
         item {
             TenetSmartComfortEntryCard(onClick = onOpenClimate)
         }
-        item {
-            TenetIovDataConsentCard(
-                granted = iovDataConsentGranted,
-                onGrant = onGrantIovDataConsent,
-                onRevoke = onRevokeIovDataConsent
-            )
-        }
         if (feedback != null) {
             item {
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
@@ -598,7 +600,7 @@ private fun TenetSmartComfortEntryCard(onClick: () -> Unit) {
                         letterSpacing = 0.8.sp
                     )
                     Text(
-                        "Подогревы сидений, руля, стёкол и другие функции автомобиля (7 шт.)",
+                        "Подогревы сидений, руля, стёкол и другие функции автомобиля (${TENET_CLIMATE_CONTROL_OPTION_LABELS.size} шт.)",
                         color = colors.onSurfaceVariant,
                         fontSize = 10.sp,
                         lineHeight = 14.sp
@@ -1011,7 +1013,7 @@ private fun TenetClimateActionCard(
 
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Опции устройства (7 шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = colors.onSurfaceVariant)
+            Text("Опции устройства (${TENET_CLIMATE_CONTROL_OPTION_LABELS.size} шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = colors.onSurfaceVariant)
         }
         ClimateOptionCard("Подогрев сиденья водителя", "Сиденья", driverSeat, canEditDraft) { value -> driverSeat = value; saveBooleanPreference("driver_seat", value) }
         ClimateOptionCard("Подогрев сиденья пассажира", "Сиденья", passengerSeat, canEditDraft) { value -> passengerSeat = value; saveBooleanPreference("passenger_seat", value) }
