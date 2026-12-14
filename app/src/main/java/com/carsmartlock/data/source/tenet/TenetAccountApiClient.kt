@@ -12,16 +12,6 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
-   
-                                       
-  
-                                                                                  
-                                                                                     
-                                                                                            
-  
-                                                                                      
-                                                                                      
-   
 class TenetAccountApiClient(
     private val vault: AndroidSecretVault,
     private val http: OkHttpClient = OkHttpClient.Builder()
@@ -35,84 +25,6 @@ class TenetAccountApiClient(
         .followSslRedirects(false)
         .build()
 ) {
-    suspend fun loginAndFindVehicle(
-        login: String,
-        password: CharArray,
-        vin: String
-    ): TenetAccountConnectResult = withContext(Dispatchers.IO) {
-        try {
-            require(login.isNotBlank()) { "Укажи логин TENET." }
-            require(password.isNotEmpty()) { "Укажи пароль TENET." }
-            require(VIN_PATTERN.matches(vin.trim().uppercase())) { "VIN должен содержать 17 допустимых символов." }
-
-                                                                                         
-                                                                                         
-            val passwordValue = String(password)
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host(GATEWAY_HOST)
-                .addPathSegments("garage/v1/Auth/LoginByPassword")
-                .addQueryParameter("l", login.trim())
-                .addQueryParameter("p", passwordValue)
-                .build()
-
-            val request = Request.Builder()
-                .url(url)
-                .get()
-                .header("Accept", "application/json")
-                .header("Cache-Control", "no-store")
-                .header("Pragma", "no-cache")
-                .build()
-
-            val loginJson = executeJson(request, "Не удалось войти в аккаунт TENET")
-            val accessToken = loginJson.optString("AccessToken").takeUnless { it.isBlank() || it == "null" }
-                ?: throw TenetAccountApiException(
-                    loginJson.optString("InfoMessage").ifBlank { "TENET не вернул AccessToken." }
-                )
-            val normalizedVin = vin.trim().uppercase()
-            val refreshToken = loginJson.optString("RefreshToken").takeUnless { it.isBlank() || it == "null" }
-            val userId = loginJson.optLong("UserId").takeIf { it > 0L }
-
-                                                                             
-            vault.put(KEY_ACCESS_TOKEN, accessToken)
-            if (refreshToken != null) vault.put(KEY_REFRESH_TOKEN, refreshToken) else vault.remove(KEY_REFRESH_TOKEN)
-            userId?.let { vault.put(KEY_USER_ID, it.toString()) } ?: vault.remove(KEY_USER_ID)
-            vault.put(KEY_LOGIN_AT_EPOCH_SECONDS, (System.currentTimeMillis() / 1000L).toString())
-                                                                                        
-                                                               
-            vault.put(KEY_LAST_VIN, normalizedVin)
-
-            val cars = try {
-                loadCarsWithToken(accessToken)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                                                                                           
-                return@withContext TenetAccountConnectResult(
-                    authenticated = true,
-                    userId = userId,
-                    vehicleCount = null,
-                    matchedVehicle = null,
-                    message = "Аккаунт TENET авторизован, токен сохранён. Список автомобилей пока недоступен: ${safeMessage(failure)} VIN ещё не подтверждён. Можно повторить только проверку гаража без повторного входа."
-                )
-            }
-            val matched = cars.firstOrNull { it.vin.equals(normalizedVin, ignoreCase = true) }
-            TenetAccountConnectResult(
-                authenticated = true,
-                userId = userId,
-                vehicleCount = cars.size,
-                matchedVehicle = matched,
-                message = if (matched != null) {
-                    "Вход выполнен. Автомобиль с указанным VIN найден в гараже TENET. IOV-сессия CarSmartLock ещё не создана."
-                } else {
-                    "Вход выполнен, но автомобиль с указанным VIN не найден в гараже этого аккаунта. Проверь VIN и права доступа."
-                }
-            )
-        } finally {
-            password.fill('\u0000')
-        }
-    }
-
     suspend fun restoreSession(): TenetAccountSessionStatus = withContext(Dispatchers.IO) {
         val token = vault.get(KEY_ACCESS_TOKEN)
         if (token.isNullOrBlank()) return@withContext TenetAccountSessionStatus(false, null, null)
@@ -123,16 +35,57 @@ class TenetAccountApiClient(
         )
     }
 
+    suspend fun completeOAuthLogin(
+        tokens: TenetOAuthTokens,
+        vin: String
+    ): TenetAccountConnectResult = withContext(Dispatchers.IO) {
+        require(VIN_PATTERN.matches(vin.trim().uppercase())) { "VIN должен содержать 17 допустимых символов." }
+        val normalizedVin = vin.trim().uppercase()
+
+        vault.put(KEY_ACCESS_TOKEN, tokens.accessToken)
+        if (tokens.refreshToken != null) vault.put(KEY_REFRESH_TOKEN, tokens.refreshToken)
+        else vault.remove(KEY_REFRESH_TOKEN)
+        // TENET ID's subject is not the numeric UserId from the retired password endpoint.
+        vault.remove(KEY_USER_ID)
+        vault.put(KEY_LOGIN_AT_EPOCH_SECONDS, (System.currentTimeMillis() / 1000L).toString())
+        vault.put(KEY_LAST_VIN, normalizedVin)
+
+        val cars = try {
+            loadCarsWithToken(tokens.accessToken)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            return@withContext TenetAccountConnectResult(
+                authenticated = true,
+                userId = null,
+                vehicleCount = null,
+                matchedVehicle = null,
+                message = "Вход через TENET ID выполнен. Список автомобилей пока недоступен: ${safeMessage(failure)} VIN ещё не подтверждён. Можно повторить проверку гаража."
+            )
+        }
+
+        val matched = cars.firstOrNull { it.vin.equals(normalizedVin, ignoreCase = true) }
+        TenetAccountConnectResult(
+            authenticated = true,
+            userId = null,
+            vehicleCount = cars.size,
+            matchedVehicle = matched,
+            message = if (matched != null) {
+                "Вход через TENET ID выполнен. Автомобиль с указанным VIN найден в гараже TENET."
+            } else {
+                "Вход через TENET ID выполнен, но автомобиль с указанным VIN не найден в гараже. Проверь VIN и привязку автомобиля."
+            }
+        )
+    }
+
+    fun savedVin(): String? = vault.get(KEY_LAST_VIN)?.takeIf { VIN_PATTERN.matches(it) }
+
     suspend fun loadCars(): List<TenetGarageCar> = withContext(Dispatchers.IO) {
         val token = vault.get(KEY_ACCESS_TOKEN)
             ?: throw TenetAccountApiException("Сначала войди в аккаунт TENET.")
         loadCarsWithToken(token)
     }
 
-       
-                                                                                
-                                                 
-       
     suspend fun retryGarageCheck(): TenetAccountConnectResult = withContext(Dispatchers.IO) {
         val token = vault.get(KEY_ACCESS_TOKEN)
             ?: throw TenetAccountApiException("Сначала войди в аккаунт TENET.")
@@ -225,11 +178,7 @@ class TenetAccountApiClient(
             }
         }
     }
-
-       
-                                                                           
-                                                                                     
-       
+                                                                                                                                                          
     private fun probeClientInfo(accessToken: String): TenetEndpointProbe {
         val url = HttpUrl.Builder()
             .scheme("https")
@@ -278,22 +227,13 @@ class TenetAccountApiClient(
         ?.trim()
         ?.takeIf { it.length in 1..64 && it.all { char -> char.isLetterOrDigit() || char in ", :._+-" } }
 
-    private fun executeJson(request: Request, fallback: String): JSONObject {
-        val body = executeBody(request, fallback)
-        return try {
-            JSONObject(body)
-        } catch (_: Exception) {
-            throw TenetAccountApiException("TENET вернул ответ, который не является JSON-объектом.")
-        }
-    }
-
     private fun executeBody(request: Request, fallback: String): String {
         try {
             http.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val message = when (response.code) {
-                        400, 401 -> "Проверь логин и пароль TENET (HTTP ${response.code})."
+                        400, 401 -> "Проверь действительность сессии TENET ID (HTTP ${response.code})."
                         403 -> "TENET отказал в доступе для этого аккаунта (HTTP 403)."
                         429 -> "TENET временно ограничил запросы. Попробуй позже."
                         503 -> "$fallback: TENET Gateway сообщил ServiceUnavailable (HTTP 503). Это недоступность сервиса обработки данных, а не подтверждение ошибки пароля или VIN. Повтори запрос позже."

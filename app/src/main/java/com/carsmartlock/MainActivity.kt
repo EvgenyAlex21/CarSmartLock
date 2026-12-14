@@ -174,9 +174,13 @@ import com.carsmartlock.data.source.starline.StarLineTrack
 import com.carsmartlock.data.history.StarLineHistoryDiff
 import com.carsmartlock.data.history.VehicleHistoryEvent
 import com.carsmartlock.data.history.VehicleHistoryStore
+import com.carsmartlock.data.source.tenet.TenetAccountApiClient
+import com.carsmartlock.data.source.tenet.TenetOAuthClient
 import com.carsmartlock.security.AndroidSecretVault
 import com.carsmartlock.security.AppLockManager
 import com.carsmartlock.ui.StarLineSetupDialog
+import com.carsmartlock.ui.TenetAccountSetupDialog
+import com.carsmartlock.ui.TenetOAuthWebViewDialog
 import com.carsmartlock.ui.VehicleMapView
 import com.carsmartlock.ui.TenetT7Visualization
 import com.carsmartlock.ui.formatSimBalance
@@ -836,6 +840,7 @@ private fun CarSmartLockMainApp(
     var profileToolRoute by rememberSaveable { mutableStateOf<ProfileToolRoute?>(null) }
     var profileToolParentRoute by rememberSaveable { mutableStateOf<ProfileToolRoute?>(null) }
     var starLineSetupVisible by rememberSaveable { mutableStateOf(false) }
+    var tenetSetupVisible by rememberSaveable { mutableStateOf(false) }
     var showStarLineOnboarding by rememberSaveable { mutableStateOf(false) }
     var starLineDevice by remember { mutableStateOf<StarLineDevice?>(null) }
     var starLineState by remember { mutableStateOf<StarLineState?>(null) }
@@ -947,6 +952,14 @@ private fun CarSmartLockMainApp(
         }
     }
     val secretVault = remember(appContext) { AndroidSecretVault(appContext) }
+    val tenetAccountApi = remember(secretVault) { TenetAccountApiClient(secretVault) }
+    val tenetOAuthClient = remember(secretVault) { TenetOAuthClient(secretVault) }
+    var tenetOAuthAuthUri by remember { mutableStateOf<Uri?>(null) }
+    var tenetAccountAuthenticated by remember { mutableStateOf(false) }
+    var tenetAccountUserId by remember { mutableStateOf<Long?>(null) }
+    var tenetSavedVin by remember { mutableStateOf("") }
+    var tenetAccountBusy by remember { mutableStateOf(false) }
+    var tenetAccountStatusMessage by remember { mutableStateOf<String?>(null) }
     val autoGpsCooldownVaultKey = remember(starLineDevice?.id) { starLineDevice?.id?.let(::buildAutoGpsCooldownVaultKey) }
     var lastAutomaticGpsRequestAtEpochSeconds by remember(secretVault, autoGpsCooldownVaultKey) {
         mutableStateOf(runCatching { autoGpsCooldownVaultKey?.let(secretVault::get)?.toLongOrNull() ?: 0L }.getOrDefault(0L))
@@ -979,6 +992,103 @@ private fun CarSmartLockMainApp(
     var historyEvents by remember(historyStore) { mutableStateOf(historyStore.readAll()) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(tenetAccountApi) {
+        try {
+            val session = tenetAccountApi.restoreSession()
+            tenetAccountAuthenticated = session.authenticated
+            tenetAccountUserId = session.userId
+            if (session.authenticated) {
+                tenetSavedVin = tenetAccountApi.savedVin().orEmpty()
+                tenetAccountStatusMessage = if (tenetSavedVin.isBlank()) {
+                    "Аккаунт TENET авторизован. Для проверки гаража укажи VIN."
+                } else {
+                    "Аккаунт TENET ID авторизован. При необходимости можно повторно проверить VIN в гараже."
+                }
+            }
+        } catch (failure: Exception) {
+            tenetAccountAuthenticated = false
+            tenetAccountStatusMessage = failure.message ?: "Не удалось восстановить сессию TENET ID."
+        }
+    }
+
+    fun startTenetOAuthLogin(vin: String) {
+        tenetAccountStatusMessage = null
+        try {
+            tenetOAuthAuthUri = tenetOAuthClient.beginAuthorization(vin)
+        } catch (failure: Exception) {
+            tenetAccountStatusMessage = failure.message ?: "Не удалось начать вход TENET ID."
+        }
+    }
+
+    fun cancelTenetOAuthLogin() {
+        tenetOAuthAuthUri = null
+        tenetOAuthClient.cancelAuthorization()
+    }
+
+    fun completeTenetOAuthLogin(redirectUri: Uri) {
+        tenetOAuthAuthUri = null
+        tenetAccountBusy = true
+        tenetAccountStatusMessage = "Завершаем вход TENET ID…"
+        scope.launch {
+            try {
+                val tokens = tenetOAuthClient.completeAuthorization(redirectUri)
+                val vinToCheck = tenetOAuthClient.consumePendingVin()?.takeIf { it.isNotBlank() }
+                    ?: tenetSavedVin.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("VIN для проверки гаража не сохранён. Укажи VIN и начни вход заново.")
+                val result = tenetAccountApi.completeOAuthLogin(tokens, vinToCheck)
+                tenetAccountAuthenticated = result.authenticated
+                tenetAccountUserId = result.userId
+                tenetSavedVin = vinToCheck.trim().uppercase()
+                tenetAccountStatusMessage = result.message
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                tenetAccountStatusMessage = failure.message ?: "Не удалось завершить вход TENET ID."
+            } finally {
+                tenetAccountBusy = false
+            }
+        }
+    }
+
+    fun retryTenetGarageCheck() {
+        tenetAccountBusy = true
+        tenetAccountStatusMessage = "Проверяем VIN в гараже TENET…"
+        scope.launch {
+            try {
+                val result = tenetAccountApi.retryGarageCheck()
+                tenetAccountAuthenticated = result.authenticated
+                tenetAccountUserId = result.userId
+                tenetAccountStatusMessage = result.message
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                tenetAccountStatusMessage = failure.message ?: "Не удалось проверить гараж TENET."
+            } finally {
+                tenetAccountBusy = false
+            }
+        }
+    }
+
+    fun disconnectTenetAccount() {
+        tenetOAuthClient.cancelAuthorization()
+        tenetOAuthAuthUri = null
+        tenetAccountBusy = true
+        scope.launch {
+            try {
+                tenetAccountApi.logout()
+                tenetAccountAuthenticated = false
+                tenetAccountUserId = null
+                tenetSavedVin = ""
+                tenetAccountStatusMessage = "Аккаунт TENET отключён на этом устройстве."
+            } catch (failure: Exception) {
+                tenetAccountStatusMessage = failure.message ?: "Не удалось отключить аккаунт TENET."
+            } finally {
+                tenetAccountBusy = false
+            }
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, appContext) {
         val permissionObserver = LifecycleEventObserver { _, event ->
@@ -2119,6 +2229,8 @@ private fun CarSmartLockMainApp(
                     ProfileToolRoute.APP_SETTINGS -> AppSettingsScreen(
                         deviceName = starLineDevice?.name,
                         connected = starLineDevice != null,
+                        tenetAccountAuthenticated = tenetAccountAuthenticated,
+                        onOpenTenetAccount = { tenetSetupVisible = true },
                         biometricEnabled = biometricEnabled,
                         onManageAppLock = onManageAppLock,
                         onBiometricSettingChanged = onBiometricSettingChanged,
@@ -2400,6 +2512,28 @@ private fun CarSmartLockMainApp(
                 starLineRefreshMessage = null
                 starLineLastRefreshAtEpochSeconds = null
             }
+        )
+    }
+
+    if (tenetSetupVisible) {
+        TenetAccountSetupDialog(
+            accountAuthenticated = tenetAccountAuthenticated,
+            accountUserId = tenetAccountUserId,
+            initialVin = tenetSavedVin,
+            isBusy = tenetAccountBusy,
+            statusMessage = tenetAccountStatusMessage,
+            onOAuthLogin = ::startTenetOAuthLogin,
+            onRetryGarage = ::retryTenetGarageCheck,
+            onLogout = ::disconnectTenetAccount,
+            onDismiss = { if (!tenetAccountBusy) tenetSetupVisible = false }
+        )
+    }
+
+    tenetOAuthAuthUri?.let { authUri ->
+        TenetOAuthWebViewDialog(
+            authUri = authUri,
+            onRedirect = ::completeTenetOAuthLogin,
+            onDismiss = ::cancelTenetOAuthLogin
         )
     }
 
@@ -2924,7 +3058,7 @@ private fun LocationCard(
                     when (moving) {
                         true -> "Движется"
                         false -> "Стоит"
-                        null -> if (positionFresh) "Статус движения не передан" else "GPS устарел — запроси координаты"
+                        null -> if (positionFresh) "Статус движения не передан" else "GPS устарел"
                     },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp
@@ -3965,6 +4099,8 @@ private fun ProfileScreen(
 private fun AppSettingsScreen(
     deviceName: String?,
     connected: Boolean,
+    tenetAccountAuthenticated: Boolean,
+    onOpenTenetAccount: () -> Unit,
     biometricEnabled: Boolean,
     onManageAppLock: () -> Unit,
     onBiometricSettingChanged: (Boolean) -> Unit,
@@ -4001,13 +4137,19 @@ private fun AppSettingsScreen(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("TENET IOV", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        SettingsStatusPill("Подключение отложено", cs.tertiary)
+                        SettingsStatusPill(
+                            if (tenetAccountAuthenticated) "Аккаунт авторизован" else "Подключение отложено",
+                            if (tenetAccountAuthenticated) cs.primary else cs.tertiary
+                        )
                     }
                 }
                 Text(
-                    "Удалённые команды TENET T7 пока не включены: для них нужны разрешённый SDK/API и отдельная действующая IOV-сессия. Обычный вход в аккаунт TENET сам по себе не подтверждает доступ к командам.",
+                    "Удалённые команды TENET пока не включены: для них нужны разрешённый SDK/API и отдельная действующая IOV-сессия.",
                     fontSize = 13.sp, lineHeight = 18.sp, color = cs.onSurfaceVariant
                 )
+                Button(onClick = onOpenTenetAccount, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (tenetAccountAuthenticated) "Управление аккаунтом TENET" else "Подключить аккаунт TENET")
+                }
             }
         }
         item { SettingsSectionTitle("Безопасность приложения") }
