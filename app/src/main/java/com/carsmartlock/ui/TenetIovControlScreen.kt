@@ -102,7 +102,7 @@ fun TenetIovControlSection(
 
     Card(
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = colors.surface)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +223,7 @@ fun TenetIovSecurityScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Security, null, tint = colors.primary)
@@ -312,7 +312,7 @@ fun TenetIovControlScreen(
             )
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.PowerSettingsNew, null, tint = colors.primary)
@@ -334,7 +334,7 @@ fun TenetIovControlScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Security, null, tint = colors.primary)
@@ -372,7 +372,7 @@ fun TenetIovControlScreen(
         }
         if (extraCommands.isNotEmpty()) {
             item {
-                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Text("Быстрые действия", fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -390,14 +390,14 @@ fun TenetIovControlScreen(
         }
         if (feedback != null) {
             item {
-                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer)) {
-                    Text(feedback, modifier = Modifier.padding(13.dp), color = colors.onSecondaryContainer, fontSize = 12.sp, lineHeight = 17.sp)
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+                    Text(feedback, modifier = Modifier.padding(13.dp), color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
                 }
             }
         }
         if (connector == null || !connector.isReady) {
             item {
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("IOV ещё не подключён", fontWeight = FontWeight.SemiBold)
                         Text("Вход в аккаунт TENET сам по себе не создаёт телематическую сессию. Пока нет действующей IOV-сессии, кнопки команд не показываются.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
@@ -536,12 +536,12 @@ fun TenetIovClimateScreen(
             item {
                 Card(
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer)
+                    colors = CardDefaults.cardColors(containerColor = colors.surface)
                 ) {
                     Text(
                         message,
                         modifier = Modifier.padding(13.dp),
-                        color = colors.onSecondaryContainer,
+                        color = colors.onSurfaceVariant,
                         fontSize = 12.sp,
                         lineHeight = 17.sp
                     )
@@ -596,7 +596,7 @@ private fun TenetBodyControlCard(
         TenetIovBodyAction("Приподнять люк", TenetIovAction.TiltSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC))
     )
     val available = actions.filter { connector?.supports(it.action) == true }
-    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Окна, люк и багажник", fontWeight = FontWeight.SemiBold)
             if (connector?.isReady != true) {
@@ -828,7 +828,7 @@ private fun TenetClimateActionCard(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Текущие параметры", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -853,7 +853,7 @@ private fun TenetClimateActionCard(
 
         Card(
             shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
         ) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -959,7 +959,7 @@ private fun ClimateOptionCard(
     val colors = MaterialTheme.colorScheme
     Card(
         shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),

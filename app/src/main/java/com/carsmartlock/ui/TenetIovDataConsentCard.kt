@@ -48,7 +48,7 @@ fun TenetIovDataConsentCard(
 
     Card(
         shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
-        colors = CardDefaults.cardColors(containerColor = if (compact) colors.surfaceContainerHigh else colors.surfaceContainerLow)
+        colors = CardDefaults.cardColors(containerColor = if (compact) colors.surface else colors.surface)
     ) {
         if (compact) {
             Row(
@@ -109,7 +109,7 @@ fun TenetIovDataConsentCard(
                     .fillMaxWidth()
                     .heightIn(max = maxDialogHeight),
                 shape = RoundedCornerShape(24.dp),
-                color = colors.surfaceContainerHigh,
+                color = colors.surface,
                 tonalElevation = 6.dp
             ) {
                 Column(
