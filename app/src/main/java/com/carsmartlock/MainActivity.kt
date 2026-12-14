@@ -137,8 +137,6 @@ import com.carsmartlock.data.source.tenet.TenetConnector
 import com.carsmartlock.data.source.tenet.EncryptedTenetPendingCommandStore
 import com.carsmartlock.data.source.tenet.TenetIovVehicleState
 import com.carsmartlock.data.source.tenet.TenetIovAction
-import com.carsmartlock.data.source.tenet.OnePressHeatingSettings
-import com.carsmartlock.data.source.tenet.OnePressCoolingSettings
 import com.carsmartlock.data.source.tenet.IovClimateLevel
 import com.carsmartlock.data.source.tenet.TenetGarageCar
 import com.carsmartlock.security.AppPinPolicy
@@ -153,10 +151,11 @@ import com.carsmartlock.data.source.starline.StarLineCommandSafety
 import com.carsmartlock.data.source.starline.StarLineCommandProtocol
 import com.carsmartlock.data.source.starline.StarLinePositionFreshness
 import com.carsmartlock.data.source.starline.isClimateActuatorSetting
+import com.carsmartlock.data.source.starline.countedStarLineComfortOptionCount
 import com.carsmartlock.data.source.starline.StarLineControl
 import com.carsmartlock.ui.AutoClearTransientMessage
 import com.carsmartlock.ui.TenetIovControlScreen
-import com.carsmartlock.ui.TENET_CLIMATE_CONTROL_OPTION_LABELS
+import com.carsmartlock.ui.TENET_CLIMATE_OPTION_COUNT
 import com.carsmartlock.ui.TenetIovClimateScreen
 import com.carsmartlock.ui.TenetIovSecurityScreen
 import com.carsmartlock.ui.TenetIovDataConsentCard
@@ -197,6 +196,7 @@ import com.carsmartlock.data.source.starline.StarLinePushConfig
 import com.carsmartlock.data.source.starline.StarLineObdReport
 import com.carsmartlock.data.source.starline.StarLineTrack
 import com.carsmartlock.data.history.StarLineHistoryDiff
+import com.carsmartlock.data.history.TenetIovHistoryDiff
 import com.carsmartlock.data.history.VehicleHistoryEvent
 import com.carsmartlock.data.history.VehicleHistoryStore
 import com.carsmartlock.security.AndroidSecretVault
@@ -246,7 +246,7 @@ private const val AUTO_STATE_REFRESH_INTERVAL_MS = 20_000L
 private const val AUTO_GPS_STALE_AFTER_SECONDS = 300L
 private const val AUTO_GPS_REQUEST_INTERVAL_SECONDS = 600L
 private const val AUTO_GPS_LAST_REQUEST_VAULT_PREFIX = "starline.auto_gps_last_request."
-private const val AUTO_HISTORY_SYNC_INTERVAL_SECONDS = 3_600L
+private const val AUTO_HISTORY_SYNC_INTERVAL_SECONDS = 300L
 private const val AUTO_HISTORY_WINDOW_SECONDS = 7L * 24L * 60L * 60L
 private const val AUTO_HISTORY_SYNC_ATTEMPT_VAULT_PREFIX = "starline.auto_history_last_attempt."
 private const val AUTO_HISTORY_SYNC_SUCCESS_VAULT_PREFIX = "starline.auto_history_last_success."
@@ -1040,6 +1040,7 @@ private fun CarSmartLockMainApp(
         mutableStateOf(runCatching { secretVault.get("tenet_iov_data_consent_v1")?.startsWith("accepted_v1:") == true }.getOrDefault(false))
     }
     val tenetPendingCommandStore = remember(secretVault) { EncryptedTenetPendingCommandStore(secretVault) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val historyStore = remember(appContext) { VehicleHistoryStore(appContext) }
     val localFeaturesStore = remember(appContext) { LocalVehicleFeaturesStore(appContext) }
     var localReminders by remember(localFeaturesStore) { mutableStateOf(localFeaturesStore.reminders()) }
@@ -1047,10 +1048,22 @@ private fun CarSmartLockMainApp(
     var localVehicleProfile by remember(localFeaturesStore) { mutableStateOf<LocalVehicleProfile?>(null) }
     var localNotificationSettings by remember(localFeaturesStore) { mutableStateOf(LocalNotificationCategory.entries.associateWith(localFeaturesStore::notificationEnabled)) }
     var historyEvents by remember(historyStore) { mutableStateOf(historyStore.readAll()) }
+    var historyResumeTick by remember { mutableStateOf(0) }
+    DisposableEffect(lifecycleOwner, historyStore) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                historyEvents = historyStore.readAll()
+                historyResumeTick += 1
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var tenetIovDiscovery by remember(appContext) { mutableStateOf<TenetIovSdkDiscovery?>(null) }
     var tenetIovSnapshot by remember(appContext) { mutableStateOf<VehicleSnapshot?>(null) }
+    var tenetIovLastHistoryState by remember(appContext) { mutableStateOf<TenetIovVehicleState?>(null) }
     var tenetIovError by remember(appContext) { mutableStateOf<String?>(null) }
     var tenetIovRefreshing by remember(appContext) { mutableStateOf(false) }
     var tenetIovCommandBusy by remember { mutableStateOf(false) }
@@ -1084,42 +1097,21 @@ private fun CarSmartLockMainApp(
         .takeIf { starLineComfortDeviceId == starLineDevice?.id }
         .orEmpty()
         .filter { it.isClimateActuatorSetting() && it.enabled }
-    val tenetHeatingProbeSettings = OnePressHeatingSettings(
-        temperatureRaw = 22.0,
-        durationRaw = 10.0,
-        autoConditioner = true,
-        enableAirConditioner = null,
-        enableSteeringWheelHeating = false,
-        enableWindshieldHeating = false,
-        rearDefrost = false,
-        driverSeatHeating = IovClimateLevel.OFF,
-        passengerSeatHeating = IovClimateLevel.OFF,
-        leftSeatHeating = IovClimateLevel.OFF,
-        rightSeatHeating = IovClimateLevel.OFF
+    val tenetClimateControlProbe = TenetIovAction.ControlClimate(
+        com.carsmartlock.data.source.tenet.ClimateSettings(
+            enabled = true,
+            temperatureRaw = 22.0,
+            durationRaw = 10.0,
+            autoConditioner = true,
+            windshieldHeating = false,
+            rearDefrost = false
+        )
     )
-    val tenetCoolingProbeSettings = OnePressCoolingSettings(
-        temperatureRaw = 22.0,
-        durationRaw = 10.0,
-        autoConditioner = true,
-        enableAirConditioner = true,
-        driverSeatVentilation = IovClimateLevel.OFF,
-        passengerSeatVentilation = IovClimateLevel.OFF,
-        leftSeatVentilation = IovClimateLevel.OFF,
-        rightSeatVentilation = IovClimateLevel.OFF
-    )
-    val tenetClimateCapabilityProbes = buildList {
-        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings))
-        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(enableSteeringWheelHeating = true)))
-        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(enableWindshieldHeating = true)))
-        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(rearDefrost = true)))
-        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(driverSeatHeating = IovClimateLevel.COMMON)))
-        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(passengerSeatHeating = IovClimateLevel.COMMON)))
-        add(TenetIovAction.OnePressCooling(tenetCoolingProbeSettings))
-        add(TenetIovAction.OnePressCooling(tenetCoolingProbeSettings.copy(driverSeatVentilation = IovClimateLevel.COMMON)))
-        add(TenetIovAction.OnePressCooling(tenetCoolingProbeSettings.copy(passengerSeatVentilation = IovClimateLevel.COMMON)))
-    }
+    // The UI's combined climate submission uses ControlClimate (and a separate
+    // steering-wheel action). Do not claim TENET owns all climate actuators just
+    // because some legacy OnePress action happens to be advertised.
     val tenetClimateOwnsClimate = integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE &&
-        tenetConnector.isReady && tenetClimateCapabilityProbes.any(tenetConnector::supports)
+        tenetConnector.isReady && tenetConnector.supports(tenetClimateControlProbe)
     val starLineClimateCatalogReady = starLineDevice?.id?.let { deviceId ->
         starLineComfortDeviceId == deviceId && starLineControlsDeviceId == deviceId &&
             !starLineComfortLoading && !starLineControlsLoading &&
@@ -1151,8 +1143,43 @@ private fun CarSmartLockMainApp(
     } else null
     AutoClearTransientMessage(tenetIovCommandFeedback) { tenetIovCommandFeedback = null }
 
+    fun notifyFromStateHistoryEvents(events: List<VehicleHistoryEvent>) {
+        if (events.isEmpty()) return
+        events.forEach { event ->
+            val text = "${event.title} ${event.detail}".lowercase()
+            if ("флаг сброшен" in text || "тревога сброшена" in text || "предупреждение tpms снято" in text) return@forEach
+            val category = when {
+                ("датчик" in text && ("флаг" in text || "сработ" in text)) ||
+                    ("флаг" in text && listOf("антиограб", "hijack", "движен", "дополнительн", "удар", "наклон").any(text::contains)) ||
+                    (listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "hijack", "tpms").any(text::contains) &&
+                        ("датчик" in text || "флаг" in text || "тревог" in text || "паник" in text || "tpms" in text)) -> LocalNotificationCategory.ALARM
+                "антиограб" in text && listOf("включ", "актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_ON
+                "антиограб" in text && listOf("выключ", "снят", "не актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_OFF
+                ("охран" in text || text.contains("arm")) && listOf("включ", "постав").any(text::contains) -> LocalNotificationCategory.ARM
+                ("охран" in text || text.contains("disarm") || text.contains("снят")) && listOf("выключ", "снят").any(text::contains) -> LocalNotificationCategory.DISARM
+                ("двигател" in text || "автозапуск" in text || "зажиган" in text) &&
+                    listOf("работа", "запущ", "актив", "включен").any(text::contains) -> LocalNotificationCategory.ENGINE_START
+                ("двигател" in text || "автозапуск" in text) &&
+                    listOf("не работа", "останов", "выключ", "не актив").any(text::contains) -> LocalNotificationCategory.ENGINE_OFF
+                listOf("двер", "капот", "багаж", "замок", "кузов").any(text::contains) -> LocalNotificationCategory.GENERAL
+                "напряжен" in text || "аккумулятор" in text || "низк" in text -> LocalNotificationCategory.GENERAL
+                else -> null
+            } ?: return@forEach
+            LocalVehicleNotificationManager.notify(
+                appContext,
+                localFeaturesStore,
+                category,
+                (event.id + event.occurredAtEpochSeconds).hashCode(),
+                event.title,
+                event.detail.ifBlank { event.source }
+            )
+        }
+    }
+
+
     fun updateTenetIovSnapshot(state: TenetIovVehicleState) {
         if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && !tenetVinMatchesStarLine) {
+            tenetIovLastHistoryState = null
             tenetIovSnapshot = null
             tenetIovError = if (starLineExpectedVin == null || tenetExpectedVin == null) {
                 "Для объединения телематики нужен подтверждённый VIN и в TENET, и в StarLine. Данные не объединены."
@@ -1168,16 +1195,34 @@ private fun CarSmartLockMainApp(
         ).distinct()
         val actualVin = state.vin?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
         if (expectedVins.size > 1 || (actualVin != null && expectedVins.any { it != actualVin })) {
+            tenetIovLastHistoryState = null
             tenetIovSnapshot = null
             tenetIovError = "VIN TENET и StarLine не совпадают либо IOV вернул другой автомобиль. Данные не объединены."
             return
         }
+        val tenetHistorySource = if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+            "CarSmartLock · StarLine · TENET"
+        } else {
+            "CarSmartLock · TENET"
+        }
+        val tenetEvents = TenetIovHistoryDiff.between(
+            tenetIovLastHistoryState,
+            state,
+            sourceLabel = tenetHistorySource
+        )
+        if (tenetEvents.isNotEmpty()) {
+            historyEvents = historyStore.append(tenetEvents)
+            notifyFromStateHistoryEvents(tenetEvents)
+        }
+        tenetIovLastHistoryState = state
         tenetIovSnapshot = state.toVehicleSnapshot()
         tenetIovError = null
     }
 
     fun refreshTenetIovAdapter() {
         if (!tenetIovDataConsentGranted) {
+            tenetIovLastHistoryState = null
+            tenetIovSnapshot = null
             tenetIovDiscovery = null
             tenetIovSnapshot = null
             tenetIovError = "Для проверки IOV сначала требуется отдельное согласие на обработку телематических данных."
@@ -1308,36 +1353,6 @@ private fun CarSmartLockMainApp(
             StarLineCommand.ARM, StarLineCommand.ARM_QUIET -> fresh(tenetIovSnapshot?.securityArmed) == true
             StarLineCommand.DISARM, StarLineCommand.DISARM_QUIET -> fresh(tenetIovSnapshot?.securityArmed) == false
             else -> false
-        }
-    }
-
-    fun notifyFromStateHistoryEvents(events: List<VehicleHistoryEvent>) {
-        if (events.isEmpty()) return
-        events.forEach { event ->
-            val text = "${event.title} ${event.detail}".lowercase()
-            val category = when {
-                listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "hijack").any(text::contains) &&
-                    ("датчик" in text || "флаг" in text || "тревог" in text || "паник" in text) -> LocalNotificationCategory.ALARM
-                "антиограб" in text && listOf("включ", "актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_ON
-                "антиограб" in text && listOf("выключ", "снят", "не актив").any(text::contains) -> LocalNotificationCategory.ANTI_HIJACK_OFF
-                ("охран" in text || text.contains("arm")) && listOf("включ", "постав").any(text::contains) -> LocalNotificationCategory.ARM
-                ("охран" in text || text.contains("disarm") || text.contains("снят")) && listOf("выключ", "снят").any(text::contains) -> LocalNotificationCategory.DISARM
-                ("двигател" in text || "автозапуск" in text || "зажиган" in text) &&
-                    listOf("работа", "запущ", "актив", "включен").any(text::contains) -> LocalNotificationCategory.ENGINE_START
-                ("двигател" in text || "автозапуск" in text) &&
-                    listOf("не работа", "останов", "выключ", "не актив").any(text::contains) -> LocalNotificationCategory.ENGINE_OFF
-                listOf("двер", "капот", "багаж", "замок", "кузов").any(text::contains) -> LocalNotificationCategory.GENERAL
-                "напряжен" in text || "аккумулятор" in text || "низк" in text -> LocalNotificationCategory.GENERAL
-                else -> null
-            } ?: return@forEach
-            LocalVehicleNotificationManager.notify(
-                appContext,
-                localFeaturesStore,
-                category,
-                (event.id + event.occurredAtEpochSeconds).hashCode(),
-                event.title,
-                event.detail.ifBlank { event.source }
-            )
         }
     }
 
@@ -1527,6 +1542,154 @@ private fun CarSmartLockMainApp(
         }
     }
 
+    fun executeTenetIovClimatePlan(actions: List<TenetIovAction>) {
+        if (integrationMode == VehicleIntegrationMode.STARLINE || tenetIovCommandBusy) return
+        if (actions.isEmpty()) {
+            tenetIovCommandFeedback = "Не выбраны параметры климатической команды. Ничего не отправлено."
+            return
+        }
+        if (!tenetConnector.isReady || actions.any { !tenetConnector.supports(it) }) {
+            tenetIovCommandFeedback = "TENET IOV не подтвердил поддержку всех выбранных функций для этого VIN. Ничего не отправлено."
+            return
+        }
+        if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+            val hasUnconfirmedWebasto = starLineWebastoSupported && starLineState?.webastoActive != false
+            if (hasUnconfirmedWebasto || !starLineClimateCatalogReady || activeStarLineClimateOptions.isNotEmpty()) {
+                tenetIovCommandFeedback = tenetClimateBlockedReason
+                    ?: "Климат StarLine ещё не отключён или его состояние не подтверждено. Команда TENET не отправлена."
+                return
+            }
+            if (starLineDevice?.isShared == true) {
+                tenetIovCommandFeedback = "Сохранение общей уставки StarLine недоступно для устройства, полученного через общий доступ. Команда TENET не отправлена."
+                return
+            }
+        }
+        if (starLineSettingsSaving || starLineSettingsLoading) {
+            tenetIovCommandFeedback = "StarLine сейчас загружает или сохраняет настройки. Дождись завершения перед отправкой команды TENET."
+            return
+        }
+        if (!remoteVehicleOperationGuard.compareAndSet(false, true)) {
+            tenetIovCommandFeedback = "Уже выполняется другая команда автомобиля через StarLine или TENET. Дождись её результата."
+            return
+        }
+
+        tenetIovCommandBusy = true
+        tenetIovCommandFeedback = null
+        scope.launch {
+            var starLineSaveStarted = false
+            val confirmedActions = mutableListOf<TenetIovAction>()
+            val commandIds = mutableListOf<String>()
+            try {
+                // In the combined mode the TENET comfort save also persists and verifies
+                // the shared temperature setpoint in StarLine before any IOV command is sent.
+                if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+                    val climateAction = actions.filterIsInstance<TenetIovAction.ControlClimate>().singleOrNull()
+                        ?: throw IllegalStateException("В объединённом режиме не найден общий параметр ControlClimate. Команда не отправлена.")
+                    val device = starLineDevice
+                        ?: throw IllegalStateException("Не выбрано устройство StarLine. Общая температура не сохранена; команда TENET не отправлена.")
+                    val currentOptions = starLineComfortDetails.takeIf {
+                        starLineComfortDeviceId == device.id && starLineControlsDeviceId == device.id
+                    } ?: throw IllegalStateException("Каталог Smart Comfort StarLine ещё не подтверждён. Команда TENET не отправлена.")
+                    val temperatureOption = currentOptions.firstOrNull { it.id == "eng_climate_cfg" }
+                        ?: throw IllegalStateException("StarLine не передал опцию общей температуры eng_climate_cfg. Синхронное сохранение невозможно; команда TENET не отправлена.")
+                    val modifier = temperatureOption.modifier
+                        ?: throw IllegalStateException("У StarLine отсутствует подтверждённый диапазон общей температуры. Команда TENET не отправлена.")
+                    val targetTemperature = climateAction.settings.temperatureRaw.toInt()
+                    val minimum = modifier.min ?: 16
+                    val maximum = modifier.max ?: 32
+                    if (targetTemperature !in maxOf(minimum, 16)..minOf(maximum, 32)) {
+                        throw IllegalStateException("Общая температура $targetTemperature °C не входит в диапазон StarLine/TENET. Команда не отправлена.")
+                    }
+                    if (modifier.value != targetTemperature) {
+                        val updatedOptions = currentOptions.map { option ->
+                            if (option.id == "eng_climate_cfg" && option.modifier != null) {
+                                option.copy(modifier = option.modifier.copy(value = targetTemperature))
+                            } else option
+                        }
+                        starLineSettingsSaving = true
+                        starLineSaveStarted = true
+                        val saved = withContext(Dispatchers.IO) {
+                            starLineApi.saveSmartComfortOptions(device.id, updatedOptions)
+                        }
+                        val verified = if (saved.any { it.id == "eng_climate_cfg" }) saved else {
+                            withContext(Dispatchers.IO) { starLineApi.loadSmartComfortOptions(device.id) }
+                        }
+                        val verifiedTemperature = verified.firstOrNull { it.id == "eng_climate_cfg" }?.modifier?.value
+                        if (verifiedTemperature != targetTemperature) {
+                            throw IllegalStateException("StarLine не подтвердил сохранение общей температуры $targetTemperature °C. Команда TENET не отправлена.")
+                        }
+                        if (starLineDevice?.id != device.id) {
+                            throw IllegalStateException("Выбранное устройство StarLine изменилось во время сохранения. Команда TENET отменена.")
+                        }
+                        starLineComfortDetails = verified
+                        starLineComfortOptions = verified.mapNotNull { it.name }.distinct()
+                        starLineComfortDeviceId = device.id
+                        starLineComfortSavedMessage = "Общая температура $targetTemperature °C сохранена и подтверждена StarLine."
+                        starLineComfortError = null
+                        starLineSettingsError = null
+                    }
+                }
+
+                for ((index, action) in actions.withIndex()) {
+                    val result = withContext(Dispatchers.IO) { tenetConnector.executeAction(action) }
+                    when (result) {
+                        is com.carsmartlock.data.model.CommandExecution.Accepted -> {
+                            if (!result.confirmed) {
+                                tenetIovCommandFeedback = if (confirmedActions.isEmpty()) {
+                                    "TENET IOV принял запрос, но состояние автомобиля пока не подтверждено. Остальные части команды не отправлены. Не повторяй запрос вручную до проверки состояния."
+                                } else {
+                                    "Часть настроек комфорта подтверждена, но следующая операция не подтверждена. Проверь фактическое состояние автомобиля перед повторной отправкой."
+                                }
+                                break
+                            }
+                            confirmedActions += action
+                            result.commandId?.takeIf { it.isNotBlank() }?.let(commandIds::add)
+                        }
+                        is com.carsmartlock.data.model.CommandExecution.Rejected -> {
+                            tenetIovCommandFeedback = if (confirmedActions.isEmpty()) {
+                                result.reason
+                            } else {
+                                "Часть настроек комфорта уже подтверждена; следующая операция отклонена: ${result.reason}"
+                            }
+                            break
+                        }
+                    }
+                }
+
+                if (confirmedActions.size == actions.size) {
+                    tenetIovCommandFeedback = "Настройки комфорта сохранены и подтверждены состоянием автомобиля через TENET IOV${if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) " и общей уставкой StarLine" else ""}."
+                    appendTenetIovHistory(
+                        "Настройки комфорта сохранены",
+                        "Климат, температура, подогревы и вентиляция подтверждены TENET IOV.",
+                        commandIds.joinToString("+").takeIf { it.isNotBlank() }
+                    )
+                }
+
+                if (confirmedActions.isNotEmpty()) {
+                    try {
+                        val freshState = withContext(Dispatchers.IO) { tenetConnector.refreshIovState() }
+                        updateTenetIovSnapshot(freshState)
+                    } catch (_: Exception) {
+                        tenetIovCommandFeedback = tenetIovCommandFeedback
+                            ?: "Команды подтверждены, но повторное чтение состояния TENET временно недоступно."
+                    }
+                    if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+                        refreshStarLineStateAfterTenetConfirmation()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                tenetIovCommandFeedback = failure.message?.take(240)
+                    ?: "Не удалось сохранить настройки комфорта. Команды не отправлены либо выполнены частично."
+            } finally {
+                if (starLineSaveStarted) starLineSettingsSaving = false
+                tenetIovCommandBusy = false
+                remoteVehicleOperationGuard.set(false)
+            }
+        }
+    }
+
     fun executeTenetIovAction(action: TenetIovAction) {
         if (integrationMode == VehicleIntegrationMode.STARLINE || tenetIovCommandBusy) return
         if (starLineAlreadyConfirmsTenetAction(action)) {
@@ -1645,10 +1808,12 @@ private fun CarSmartLockMainApp(
     LaunchedEffect(integrationMode, tenetIovDataConsentGranted, tenetIovDiscovery?.port, tenetGarageVehicle?.vin, tenetSavedVin, starLineDevice?.vin) {
         val port = tenetIovDiscovery?.port
         if (integrationMode == VehicleIntegrationMode.STARLINE || !tenetIovDataConsentGranted) {
+            tenetIovLastHistoryState = null
             tenetIovSnapshot = null
             return@LaunchedEffect
         }
         if (port == null || !tenetConnector.isReady) {
+            tenetIovLastHistoryState = null
             tenetIovSnapshot = null
             if (port?.isInitialized == true && tenetExpectedVin.isNullOrBlank()) {
                 tenetIovError = "Сначала выбери автомобиль и проверь его VIN в гараже TENET."
@@ -1679,7 +1844,6 @@ private fun CarSmartLockMainApp(
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, appContext) {
         val permissionObserver = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -1888,7 +2052,7 @@ private fun CarSmartLockMainApp(
 
 
     fun refreshStarLineHistoryAutomatically(deviceId: String) {
-        if (deviceId.isBlank() || historyCloudLoading || starLineDevice?.id != deviceId) return
+        if (integrationMode == VehicleIntegrationMode.TENET || deviceId.isBlank() || historyCloudLoading || starLineDevice?.id != deviceId) return
         val now = Instant.now().epochSecond
         val lastAttempt = historyCloudLastAttemptAt ?: 0L
         if (now - lastAttempt < AUTO_HISTORY_SYNC_INTERVAL_SECONDS) return
@@ -2158,6 +2322,12 @@ private fun CarSmartLockMainApp(
                 }
                 delay(AUTO_HISTORY_SYNC_INTERVAL_SECONDS * 1_000L)
             }
+        }
+    }
+
+    LaunchedEffect(selectedTab, integrationMode, starLineDevice?.id, historyResumeTick) {
+        if (selectedTab == RootTab.HISTORY && integrationMode != VehicleIntegrationMode.TENET) {
+            starLineDevice?.id?.let { deviceId -> refreshStarLineHistoryAutomatically(deviceId) }
         }
     }
 
@@ -2932,7 +3102,7 @@ private fun CarSmartLockMainApp(
                         busy = tenetIovCommandBusy,
                         climatePreferencesScope = tenetClimatePreferencesScope,
                         feedback = tenetIovCommandFeedback,
-                        onClimateAction = ::executeTenetIovAction,
+                        onClimatePlan = ::executeTenetIovClimatePlan,
                         onBack = { profileToolRoute = null; profileToolParentRoute = null }
                     )
                 } else if (integrationMode == VehicleIntegrationMode.TENET) {
@@ -2944,7 +3114,10 @@ private fun CarSmartLockMainApp(
                         onCommand = ::executeTenetIovCommand,
                         onClimateAction = ::executeTenetIovAction,
                         onAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
+                        iovDataConsentGranted = tenetIovDataConsentGranted,
                         climatePreferencesScope = tenetClimatePreferencesScope,
+                        onGrantIovDataConsent = ::grantTenetIovConsent,
+                        onRevokeIovDataConsent = ::revokeTenetIovConsent,
                         onOpenAccount = { tenetSetupVisible = true },
                         onOpenSettings = {
                             selectedTab = RootTab.PROFILE
@@ -2971,7 +3144,7 @@ private fun CarSmartLockMainApp(
                         climatePreferencesScope = tenetClimatePreferencesScope,
                         tenetClimateOwnsClimate = tenetClimateOwnsClimate,
                         tenetClimateBlockedReason = tenetClimateBlockedReason,
-                        onTenetClimateAction = ::executeTenetIovAction
+                        onTenetClimatePlan = ::executeTenetIovClimatePlan
                     )
                 } else StarLineControlScreen(
                     onConnect = { starLineSetupVisible = true },
@@ -3002,6 +3175,7 @@ private fun CarSmartLockMainApp(
                     tenetClimateOwnsClimate = tenetClimateOwnsClimate,
                     onTenetCommand = ::executeTenetIovCommand,
                     onTenetClimateAction = ::executeTenetIovAction,
+                    onTenetClimatePlan = ::executeTenetIovClimatePlan,
                     onTenetAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
                     includeTenetClimateControls = false
                 )
@@ -3245,7 +3419,7 @@ private fun CarSmartLockMainApp(
                         climatePreferencesScope = tenetClimatePreferencesScope,
                         tenetClimateOwnsClimate = tenetClimateOwnsClimate,
                         tenetClimateBlockedReason = tenetClimateBlockedReason,
-                        onTenetClimateAction = ::executeTenetIovAction
+                        onTenetClimatePlan = ::executeTenetIovClimatePlan
                     )
                     ProfileToolRoute.TENET_SMART_COMFORT -> TenetIovClimateScreen(
                         connector = tenetConnector.takeIf { tenetGarageVerified },
@@ -3253,7 +3427,7 @@ private fun CarSmartLockMainApp(
                         busy = tenetIovCommandBusy,
                         climatePreferencesScope = tenetClimatePreferencesScope,
                         feedback = tenetIovCommandFeedback,
-                        onClimateAction = ::executeTenetIovAction,
+                        onClimatePlan = ::executeTenetIovClimatePlan,
                         onBack = { profileToolRoute = null; profileToolParentRoute = null }
                     )
                     ProfileToolRoute.OBD -> StarLineObdScreen(
@@ -4249,13 +4423,12 @@ private fun StarLineControlScreen(
     tenetCommandFeedback: String? = null,
     onTenetCommand: (VehicleCommand) -> Unit = {},
     onTenetClimateAction: (TenetIovAction) -> Unit = {},
+    onTenetClimatePlan: (List<TenetIovAction>) -> Unit = {},
     onTenetAcknowledgeUnresolved: () -> Unit = {},
     includeTenetClimateControls: Boolean = true,
     tenetClimateOwnsClimate: Boolean = false
 ) {
     val anyVehicleCommandBusy = commandBusy || tenetCommandBusy
-    val combinedComfortOptionCount = smartComfortOptions.distinctBy { it.id }.size +
-        if (tenetConnector != null && includeTenetClimateControls) TENET_CLIMATE_CONTROL_OPTION_LABELS.size else 0
     val nowEpochSeconds = Instant.now().epochSecond
     val starLineStateObservedEpoch = listOfNotNull(
         state?.stateUpdatedAtEpochSeconds,
@@ -4526,7 +4699,7 @@ private fun StarLineControlScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("УПРАВЛЕНИЕ КЛИМАТОМ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                                 Text(
-                                    "Подогревы сидений, руля, стёкол и другие функции автомобиля ($combinedComfortOptionCount шт.)",
+                                    "Подогревы сидений, руля, стёкол и другие функции автомобиля (${smartComfortOptions.countedStarLineComfortOptionCount() + if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) TENET_CLIMATE_OPTION_COUNT else 0} шт.)",
                                     fontSize = 10.sp,
                                     lineHeight = 14.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -4642,6 +4815,7 @@ private fun StarLineControlScreen(
                     feedback = tenetCommandFeedback,
                     onCommand = onTenetCommand,
                     onClimateAction = onTenetClimateAction,
+                    onClimatePlan = onTenetClimatePlan,
                     onAcknowledgeUnresolved = onTenetAcknowledgeUnresolved,
                     hiddenBasicCommands = starLineEquivalentTenetCommands,
                     includeClimateControls = includeTenetClimateControls,
@@ -4729,10 +4903,10 @@ private fun toFriendlyCommandMessage(message: String): String = when {
 private fun isSecurityHistoryEvent(event: VehicleHistoryEvent): Boolean {
     val text = "${event.title} ${event.detail} ${event.source}".lowercase()
     return listOf(
-        "тревог", "удар", "наклон", "антиограб", "паник", "взлом", "проник",
-        "двер", "капот", "багаж", "замок", "охран", "arm", "disarm",
-        "alarm", "shock", "tilt", "hijack", "door", "hood", "trunk"
-    ).any(text::contains)
+        "тревог", "удар", "наклон", "антиограб", "паник", "взлом", "проник", "движен", "дополнительн",
+        "двер", "капот", "багаж", "замок", "охран", "зажиган", "тормоз", "arm", "disarm",
+        "alarm", "shock", "tilt", "hijack", "door", "hood", "trunk", "ignition"
+    ).any(text::contains) || ("флаг" in text && ("датчик" in text || "движен" in text || "дополнительн" in text))
 }
 
 @Composable
@@ -4747,6 +4921,8 @@ private fun SecurityScreen(
 ) {
     val eventSensorFlags = state?.alarmFlags?.let { flags ->
         listOfNotNull(
+            flags.additionalHigh?.takeIf { it }?.let { "Дополнительный датчик · высокий уровень" },
+            flags.additionalLow?.takeIf { it }?.let { "Дополнительный датчик · низкий уровень" },
             flags.door?.takeIf { it }?.let { "Датчик двери" },
             flags.hood?.takeIf { it }?.let { "Датчик капота" },
             flags.trunk?.takeIf { it }?.let { "Датчик багажника" },
@@ -4754,7 +4930,10 @@ private fun SecurityScreen(
             flags.shockLow?.takeIf { it }?.let { "Удар" },
             flags.tilt?.takeIf { it }?.let { "Наклон" },
             flags.hijack?.takeIf { it }?.let { "Антиограбление" },
-            flags.moving?.takeIf { it }?.let { "Движение" }
+            flags.moving?.takeIf { it }?.let { "Движение" },
+            flags.ignition?.takeIf { it }?.let { "Зажигание" },
+            flags.hbrakeFlag?.takeIf { it }?.let { "Ручной тормоз" },
+            flags.pbrakeFlag?.takeIf { it }?.let { "Стояночный тормоз" }
         )
     }.orEmpty()
     val recentSecurityEvents = events.asSequence()
@@ -4945,7 +5124,8 @@ private fun SecurityScreen(
                         } else {
                             recentSecurityEvents.forEach { event ->
                                 val eventText = "${event.title} ${event.detail}".lowercase()
-                                val severe = listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "антиограб", "shock", "tilt", "hijack").any(eventText::contains)
+                                val eventCleared = "флаг сброшен" in eventText || "тревога сброшена" in eventText || "предупреждение tpms снято" in eventText
+                                val severe = !eventCleared && (listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "антиограб", "дополнительн", "shock", "tilt", "hijack", "tpms").any(eventText::contains) || ("флаг" in eventText && ("датчик" in eventText || "движен" in eventText)))
                                 val routine = listOf("включена", "выключена", "снята", "подтверждено").any(eventText::contains)
                                 val eventTint = when {
                                     severe -> MaterialTheme.colorScheme.error
@@ -5023,7 +5203,7 @@ private fun HistoryScreen(
         }
         val text = "${event.title} ${event.detail} ${event.source}".lowercase()
         val inCategory = when (selectedCategory) {
-            "security" -> listOf("охран", "тревог", "arm", "disarm", "антиограб", "удар", "наклон", "паник").any(text::contains)
+            "security" -> listOf("охран", "тревог", "arm", "disarm", "антиограб", "удар", "наклон", "паник", "движен", "дополнительн").any(text::contains) || ("флаг" in text && ("датчик" in text || "движен" in text || "дополнительн" in text))
             "engine" -> listOf("двигател", "запуск", "останов", "зажиган", "мотор", "engine", "webasto").any(text::contains)
             "body" -> listOf("двер", "капот", "багаж", "замок", "стекл", "кузов").any(text::contains)
             "location" -> listOf("координат", "gps", "позици", "геозон", "маршрут", "местополож").any(text::contains)
@@ -5143,7 +5323,8 @@ private fun HistoryScreen(
         } else {
             items(filteredEvents, key = { it.id }) { event ->
                 val text = "${event.title} ${event.detail} ${event.source}".lowercase()
-                val critical = listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "антиограб", "anti-hijack", "shock", "tilt", "hijack").any(text::contains)
+                val alarmCleared = "флаг сброшен" in text || "тревога сброшена" in text || "предупреждение tpms снято" in text
+                val critical = !alarmCleared && (listOf("тревог", "удар", "наклон", "паник", "взлом", "проник", "антиограб", "anti-hijack", "shock", "tilt", "hijack", "tpms", "дополнительн").any(text::contains) || ("флаг" in text && ("датчик" in text || "движен" in text)))
                 val warning = !critical && listOf("открыт", "открыта", "открыты", "низк", "напряжен", "ошиб", "не в сети", "сбой").any(text::contains)
                 val positive = !critical && !warning && listOf("включен", "включена", "запущен", "закрыт", "закрыты", "подтвержден").any(text::contains)
                 val accent = when {
@@ -5455,7 +5636,7 @@ private fun AppSettingsScreen(
                     Button(onClick = onOpenTenetAccount, modifier = Modifier.fillMaxWidth()) {
                         Text(if (tenetAccountAuthenticated) "Управление аккаунтом TENET" else "Подключить аккаунт TENET")
                     }
-                    if (integrationMode != VehicleIntegrationMode.STARLINE) {
+                    if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
                         TenetIovDataConsentCard(
                             granted = tenetIovDataConsentGranted,
                             onGrant = onGrantTenetConsent,

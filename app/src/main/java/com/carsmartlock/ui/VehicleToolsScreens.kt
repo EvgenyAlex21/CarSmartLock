@@ -80,6 +80,7 @@ import com.carsmartlock.data.source.starline.StarLineRemoteStartTimer
 import com.carsmartlock.data.source.starline.StarLineSensorSettings
 import com.carsmartlock.data.source.starline.StarLineSmartComfortOption
 import com.carsmartlock.data.source.starline.isClimateActuatorSetting
+import com.carsmartlock.data.source.starline.countedStarLineComfortOptionCount
 import com.carsmartlock.data.source.starline.StarLinePushConfig
 import com.carsmartlock.data.source.starline.StarLineSettingsPresentation
 import com.carsmartlock.data.source.tenet.TenetConnector
@@ -1247,7 +1248,7 @@ fun SmartComfortOverviewScreen(
     climatePreferencesScope: String? = null,
     tenetClimateOwnsClimate: Boolean = false,
     tenetClimateBlockedReason: String? = null,
-    onTenetClimateAction: (TenetIovAction) -> Unit = {}
+    onTenetClimatePlan: (List<TenetIovAction>) -> Unit = {}
 ) {
     var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
     var confirmSave by remember { mutableStateOf(false) }
@@ -1332,7 +1333,8 @@ fun SmartComfortOverviewScreen(
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Опции устройства (${comfortOptions.size} шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val totalComfortOptions = comfortOptions.countedStarLineComfortOptionCount() + if (tenetConnector != null) TENET_CLIMATE_OPTION_COUNT else 0
+                Text("Опции устройства ($totalComfortOptions шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (loading) androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
             }
         }
@@ -1440,7 +1442,7 @@ fun SmartComfortOverviewScreen(
                     onTemperatureChanged = ::updateStarLineClimateTemperature,
                     climatePreferencesScope = climatePreferencesScope,
                     actuationBlockedReason = tenetClimateBlockedReason,
-                    onClimateAction = onTenetClimateAction
+                    onClimatePlan = onTenetClimatePlan
                 )
             }
         }

@@ -10,6 +10,7 @@ import com.carsmartlock.data.model.VehicleSource
 import com.carsmartlock.data.source.ConnectorNotReadyException
 import com.carsmartlock.data.source.VehicleConnector
 import java.time.Instant
+import java.util.Locale
 
                                                                
 interface StarLineOpenApiClient {
@@ -177,6 +178,20 @@ data class StarLineSmartComfortOption(
     val enabled: Boolean,
     val modifier: StarLineComfortModifier? = null
 )
+
+private val STARLINE_COUNTED_COMFORT_OPTION_IDS = setOf(
+    "eng_seat_heater",
+    "eng_seat_cooler",
+    "eng_steering_wheel_heater",
+    "eng_window_mirror_heater",
+    "eng_climate_cfg",
+    "eng_climate_cfg_auto"
+)
+
+/** Counts only the six named StarLine comfort options used by the app UI. */
+fun List<StarLineSmartComfortOption>.countedStarLineComfortOptionCount(): Int =
+    distinctBy { it.id.lowercase(Locale.ROOT) }
+        .count { it.id.lowercase(Locale.ROOT) in STARLINE_COUNTED_COMFORT_OPTION_IDS }
 
 fun StarLineSmartComfortOption.isClimateActuatorSetting(): Boolean {
     if (id.equals("eng_climate_cfg", ignoreCase = true)) return false

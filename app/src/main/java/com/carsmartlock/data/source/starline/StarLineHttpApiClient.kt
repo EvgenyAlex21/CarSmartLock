@@ -271,7 +271,14 @@ class StarLineHttpApiClient(
                 val timestamp = firstLong(item, "timestamp", "ts", "time") ?: continue
                 val groupId = firstInt(item, "groupId", "group_id")
                 val type = firstInt(item, "type", "code", "event_type")
-                val description = if (groupId != null && type != null) descriptions[groupId to type] else null
+                val dictionaryDescription = if (groupId != null && type != null) descriptions[groupId to type] else null
+                val rawDescription = firstString(
+                    item,
+                    "description", "desc", "title", "name", "event_name", "eventName",
+                    "text", "message", "label", "event_description", "eventDescription"
+                )
+                val description = dictionaryDescription?.takeIf { it.isNotBlank() }
+                    ?: rawDescription?.takeIf { it.isNotBlank() }
                 add(
                     StarLineRemoteEvent(
                         occurredAtEpochSeconds = timestamp,

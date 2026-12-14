@@ -61,6 +61,15 @@ import com.carsmartlock.data.source.tenet.OnePressCoolingSettings
 import com.carsmartlock.data.source.tenet.IovClimateLevel
 import java.time.Instant
 
+/** Includes two front seats and the two rear outboard seats, with heat and ventilation. */
+private val TENET_CLIMATE_OPTION_KEYS = setOf(
+    "driver_seat", "passenger_seat", "rear_left_seat", "rear_right_seat",
+    "steering_wheel", "windshield", "rear_glass",
+    "driver_ventilation", "passenger_ventilation", "rear_left_ventilation", "rear_right_ventilation",
+    "temperature_and_runtime"
+)
+val TENET_CLIMATE_OPTION_COUNT: Int get() = TENET_CLIMATE_OPTION_KEYS.size
+
 private fun <T> freshTenetObservation(value: SourcedValue<T>?, nowEpochSeconds: Long): SourcedValue<T>? =
     value?.takeIf {
         !it.isStale && it.observedAt.epochSecond in (nowEpochSeconds - 300)..(nowEpochSeconds + 30)
@@ -117,18 +126,6 @@ private fun commandAlreadySatisfied(command: VehicleCommand, flags: TenetUiVehic
 }
 
 
-/** Visible TENET climate controls counted in the Smart Comfort entry and detail screen. */
-val TENET_CLIMATE_CONTROL_OPTION_LABELS = listOf(
-    "Подогрев сиденья водителя",
-    "Подогрев сиденья пассажира",
-    "Подогрев руля",
-    "Обогрев лобового стекла",
-    "Обогрев заднего стекла",
-    "Вентиляция сиденья водителя",
-    "Вентиляция сиденья пассажира"
-)
-
-
 @Composable
 fun TenetIovControlSection(
     connector: TenetConnector?,
@@ -137,6 +134,7 @@ fun TenetIovControlSection(
     feedback: String?,
     onCommand: (VehicleCommand) -> Unit,
     onClimateAction: (TenetIovAction) -> Unit = {},
+    onClimatePlan: (List<TenetIovAction>) -> Unit = {},
     onAcknowledgeUnresolved: () -> Unit = {},
     hiddenBasicCommands: Set<VehicleCommand> = emptySet(),
     includeClimateControls: Boolean = true,
@@ -187,7 +185,7 @@ fun TenetIovControlSection(
                     connector = connector,
                     snapshot = snapshot,
                     busy = busy,
-                    onClimateAction = onClimateAction
+                    onClimatePlan = onClimatePlan
                 )
             }
 
@@ -348,6 +346,10 @@ fun TenetIovSecurityScreen(
                     }
                     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
                     SecurityStatusRow("Центральный замок", when (flags.doorsLocked) { true -> "Закрыт"; false -> "Открыт"; null -> "Нет данных" })
+                    SecurityStatusRow("Тревога", when (snapshot?.alarmTriggered?.value) { true -> "СРАБОТАЛА"; false -> "Нет тревоги"; null -> "Нет данных" })
+                    if (snapshot?.alarmTriggered?.value == true) {
+                        Text("TENET IOV передал активный флаг тревоги. Событие также появится в истории после получения подтверждённого изменения состояния.", color = colors.error, fontSize = 11.sp, lineHeight = 16.sp)
+                    }
                     SecurityStatusRow("Двери", when (flags.anyDoorOpen) { true -> "Есть открытые"; false -> "Закрыты"; null -> "Нет данных" })
                     SecurityStatusRow("Капот", when (flags.hoodOpen) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" })
                     SecurityStatusRow("Багажник", when (flags.trunkOpen) { true -> "Открыт"; false -> "Закрыт"; null -> "Нет данных" })
@@ -389,7 +391,10 @@ fun TenetIovControlScreen(
     onCommand: (VehicleCommand) -> Unit,
     onClimateAction: (TenetIovAction) -> Unit = {},
     onAcknowledgeUnresolved: () -> Unit = {},
+    iovDataConsentGranted: Boolean = false,
     climatePreferencesScope: String? = null,
+    onGrantIovDataConsent: () -> Unit = {},
+    onRevokeIovDataConsent: () -> Unit = {},
     onOpenAccount: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenClimate: () -> Unit = {}
@@ -530,6 +535,13 @@ fun TenetIovControlScreen(
         item {
             TenetSmartComfortEntryCard(onClick = onOpenClimate)
         }
+        item {
+            TenetIovDataConsentCard(
+                granted = iovDataConsentGranted,
+                onGrant = onGrantIovDataConsent,
+                onRevoke = onRevokeIovDataConsent
+            )
+        }
         if (feedback != null) {
             item {
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
@@ -600,7 +612,7 @@ private fun TenetSmartComfortEntryCard(onClick: () -> Unit) {
                         letterSpacing = 0.8.sp
                     )
                     Text(
-                        "Подогревы сидений, руля, стёкол и другие функции автомобиля (${TENET_CLIMATE_CONTROL_OPTION_LABELS.size} шт.)",
+                        "Подогревы сидений, руля, стёкол и другие функции автомобиля (${TENET_CLIMATE_OPTION_COUNT} шт.)",
                         color = colors.onSurfaceVariant,
                         fontSize = 10.sp,
                         lineHeight = 14.sp
@@ -629,7 +641,7 @@ fun TenetIovClimateScreen(
     busy: Boolean,
     climatePreferencesScope: String? = null,
     feedback: String? = null,
-    onClimateAction: (TenetIovAction) -> Unit,
+    onClimatePlan: (List<TenetIovAction>) -> Unit,
     onBack: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -663,7 +675,7 @@ fun TenetIovClimateScreen(
                 snapshot = snapshot,
                 busy = busy,
                 climatePreferencesScope = climatePreferencesScope,
-                onClimateAction = onClimateAction
+                onClimatePlan = onClimatePlan
             )
         }
         feedback?.let { message ->
@@ -822,7 +834,7 @@ fun TenetIovClimateControls(
     onTemperatureChanged: (Float) -> Unit = {},
     climatePreferencesScope: String? = null,
     actuationBlockedReason: String? = null,
-    onClimateAction: (TenetIovAction) -> Unit
+    onClimatePlan: (List<TenetIovAction>) -> Unit
 ) {
     TenetClimateActionCard(
         connector = connector,
@@ -832,7 +844,7 @@ fun TenetIovClimateControls(
         onTemperatureChanged = onTemperatureChanged,
         climatePreferencesScope = climatePreferencesScope,
         actuationBlockedReason = actuationBlockedReason,
-        onClimateAction = onClimateAction
+        onClimatePlan = onClimatePlan
     )
 }
 
@@ -845,7 +857,7 @@ private fun TenetClimateActionCard(
     onTemperatureChanged: (Float) -> Unit = {},
     climatePreferencesScope: String? = null,
     actuationBlockedReason: String? = null,
-    onClimateAction: (TenetIovAction) -> Unit
+    onClimatePlan: (List<TenetIovAction>) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val appContext = LocalContext.current.applicationContext
@@ -861,7 +873,8 @@ private fun TenetClimateActionCard(
             .filter { it != storageIdentity }
         val keys = listOf(
             "temperature_celsius", "duration_minutes", "steering_wheel", "windshield",
-            "rear_glass", "driver_seat", "passenger_seat", "driver_ventilation", "passenger_ventilation"
+            "rear_glass", "driver_seat", "passenger_seat", "rear_left_seat", "rear_right_seat",
+            "driver_ventilation", "passenger_ventilation", "rear_left_ventilation", "rear_right_ventilation"
         )
         val editor = current.edit()
         var migrated = false
@@ -913,8 +926,12 @@ private fun TenetClimateActionCard(
     var rearGlass by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("rear_glass", false)) }
     var driverSeat by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("driver_seat", false)) }
     var passengerSeat by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("passenger_seat", false)) }
+    var rearLeftSeat by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("rear_left_seat", false)) }
+    var rearRightSeat by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("rear_right_seat", false)) }
     var driverVentilation by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("driver_ventilation", false)) }
     var passengerVentilation by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("passenger_ventilation", false)) }
+    var rearLeftVentilation by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("rear_left_ventilation", false)) }
+    var rearRightVentilation by remember(draftPreferences, iovReady) { mutableStateOf(iovReady && draftPreferences.getBoolean("rear_right_ventilation", false)) }
 
     LaunchedEffect(iovReady, draftPreferences) {
         if (!iovReady) {
@@ -924,16 +941,24 @@ private fun TenetClimateActionCard(
             rearGlass = false
             driverSeat = false
             passengerSeat = false
+            rearLeftSeat = false
+            rearRightSeat = false
             driverVentilation = false
             passengerVentilation = false
+            rearLeftVentilation = false
+            rearRightVentilation = false
             draftPreferences.edit()
                 .putBoolean("steering_wheel", false)
                 .putBoolean("windshield", false)
                 .putBoolean("rear_glass", false)
                 .putBoolean("driver_seat", false)
                 .putBoolean("passenger_seat", false)
+                .putBoolean("rear_left_seat", false)
+                .putBoolean("rear_right_seat", false)
                 .putBoolean("driver_ventilation", false)
                 .putBoolean("passenger_ventilation", false)
+                .putBoolean("rear_left_ventilation", false)
+                .putBoolean("rear_right_ventilation", false)
                 .commit()
         }
     }
@@ -957,36 +982,39 @@ private fun TenetClimateActionCard(
         draftSaveFailed = !draftPreferences.edit().putBoolean(key, value).commit()
     }
 
-    val heating = TenetIovAction.OnePressHeating(
-        OnePressHeatingSettings(
-            temperatureRaw = displayedTemperature.toDouble(),
-            durationRaw = duration.toDouble(),
-            autoConditioner = true,
-            enableAirConditioner = null,
-            enableSteeringWheelHeating = steeringWheel,
-            enableWindshieldHeating = windshield,
-            rearDefrost = rearGlass,
-            driverSeatHeating = if (driverSeat) IovClimateLevel.COMMON else IovClimateLevel.OFF,
-            passengerSeatHeating = if (passengerSeat) IovClimateLevel.COMMON else IovClimateLevel.OFF,
-            leftSeatHeating = IovClimateLevel.OFF,
-            rightSeatHeating = IovClimateLevel.OFF
-        )
+    val climateSettings = com.carsmartlock.data.source.tenet.ClimateSettings(
+        // This card always sends a climate setpoint + runtime; feature switches only
+        // choose the accompanying seat/glass actuators. Do not turn the whole climate
+        // system off merely because all optional heaters are unchecked.
+        enabled = true,
+        temperatureRaw = displayedTemperature.toDouble(),
+        durationRaw = duration.toDouble(),
+        autoConditioner = true,
+        driverSeatHeating = if (driverSeat) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        passengerSeatHeating = if (passengerSeat) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        leftSeatHeating = if (rearLeftSeat) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        rightSeatHeating = if (rearRightSeat) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        driverSeatVentilation = if (driverVentilation) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        passengerSeatVentilation = if (passengerVentilation) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        leftSeatVentilation = if (rearLeftVentilation) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        rightSeatVentilation = if (rearRightVentilation) IovClimateLevel.COMMON else IovClimateLevel.OFF,
+        windshieldHeating = windshield,
+        rearDefrost = rearGlass
     )
-    val cooling = TenetIovAction.OnePressCooling(
-        OnePressCoolingSettings(
-            temperatureRaw = displayedTemperature.toDouble(),
-            durationRaw = duration.toDouble(),
-            autoConditioner = true,
-            enableAirConditioner = true,
-            driverSeatVentilation = if (driverVentilation) IovClimateLevel.COMMON else IovClimateLevel.OFF,
-            passengerSeatVentilation = if (passengerVentilation) IovClimateLevel.COMMON else IovClimateLevel.OFF,
-            leftSeatVentilation = IovClimateLevel.OFF,
-            rightSeatVentilation = IovClimateLevel.OFF
-        )
-    )
+    val climateAction = TenetIovAction.ControlClimate(climateSettings)
+    val steeringAction = when {
+        steeringWheel -> TenetIovAction.EnableSteeringWheelHeating
+        snapshot?.steeringWheelHeating?.value == true -> TenetIovAction.DisableSteeringWheelHeating
+        else -> null
+    }
+    val climateActions = buildList {
+        add(climateAction)
+        steeringAction?.let(::add)
+    }
     val canEditDraft = iovReady && !busy
-    val heatingSupported = iovReady && connector?.supports(heating) == true
-    val coolingSupported = iovReady && connector?.supports(cooling) == true
+    val climateSupported = iovReady && connector?.supports(climateAction) == true
+    val steeringSupported = steeringAction == null || (iovReady && connector?.supports(steeringAction) == true)
+    val selectedActionsSupported = climateSupported && steeringSupported
 
     val currentParameters = listOf(
         "Температура в салоне" to snapshot?.cabinTemperatureCelsius?.let { "${it.value} °C" },
@@ -1013,10 +1041,12 @@ private fun TenetClimateActionCard(
 
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Опции устройства (${TENET_CLIMATE_CONTROL_OPTION_LABELS.size} шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = colors.onSurfaceVariant)
+            Text("Опции устройства (${TENET_CLIMATE_OPTION_COUNT} шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = colors.onSurfaceVariant)
         }
         ClimateOptionCard("Подогрев сиденья водителя", "Сиденья", driverSeat, canEditDraft) { value -> driverSeat = value; saveBooleanPreference("driver_seat", value) }
         ClimateOptionCard("Подогрев сиденья пассажира", "Сиденья", passengerSeat, canEditDraft) { value -> passengerSeat = value; saveBooleanPreference("passenger_seat", value) }
+        ClimateOptionCard("Подогрев заднего левого сиденья", "Задние сиденья", rearLeftSeat, canEditDraft) { value -> rearLeftSeat = value; saveBooleanPreference("rear_left_seat", value) }
+        ClimateOptionCard("Подогрев заднего правого сиденья", "Задние сиденья", rearRightSeat, canEditDraft) { value -> rearRightSeat = value; saveBooleanPreference("rear_right_seat", value) }
         ClimateOptionCard("Подогрев руля", "Руль", steeringWheel, canEditDraft) { value -> steeringWheel = value; saveBooleanPreference("steering_wheel", value) }
         ClimateOptionCard("Обогрев лобового стекла", "Стёкла", windshield, canEditDraft) { value -> windshield = value; saveBooleanPreference("windshield", value) }
         ClimateOptionCard("Обогрев заднего стекла", "Стёкла", rearGlass, canEditDraft) { value -> rearGlass = value; saveBooleanPreference("rear_glass", value) }
@@ -1093,12 +1123,12 @@ private fun TenetClimateActionCard(
 
         ClimateOptionCard("Вентиляция сиденья водителя", "Сиденья", driverVentilation, canEditDraft) { value -> driverVentilation = value; saveBooleanPreference("driver_ventilation", value) }
         ClimateOptionCard("Вентиляция сиденья пассажира", "Сиденья", passengerVentilation, canEditDraft) { value -> passengerVentilation = value; saveBooleanPreference("passenger_ventilation", value) }
+        ClimateOptionCard("Вентиляция заднего левого сиденья", "Задние сиденья", rearLeftVentilation, canEditDraft) { value -> rearLeftVentilation = value; saveBooleanPreference("rear_left_ventilation", value) }
+        ClimateOptionCard("Вентиляция заднего правого сиденья", "Задние сиденья", rearRightVentilation, canEditDraft) { value -> rearRightVentilation = value; saveBooleanPreference("rear_right_ventilation", value) }
 
-        val coolingSelected = driverVentilation || passengerVentilation
-        val selectedActionSupported = if (coolingSelected) coolingSupported else heatingSupported
         Button(
-            onClick = { onClimateAction(if (coolingSelected) cooling else heating) },
-            enabled = selectedActionSupported && !busy && actuationBlockedReason == null,
+            onClick = { onClimatePlan(climateActions) },
+            enabled = selectedActionsSupported && !busy && actuationBlockedReason == null,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp)
         ) {
@@ -1106,8 +1136,8 @@ private fun TenetClimateActionCard(
         }
         if (connector?.isReady != true) {
             Text("IOV-сессия не активна. Ползунки и переключатели заблокированы; параметры можно менять и отправлять только после подтверждения IOV для этого автомобиля.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
-        } else if (!heatingSupported && !coolingSupported) {
-            Text("Адаптер не подтвердил подогрев или охлаждение с выбранными параметрами для этого VIN. Кнопка остаётся недоступной.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+        } else if (!selectedActionsSupported) {
+            Text("Адаптер не подтвердил все выбранные климатические операции для этого VIN. Ничего не отправлено.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
         } else {
             Text("Доступность операции проверяется отдельно. После отправки приложение ждёт подтверждения IOV и не повторяет команду автоматически.", color = colors.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp)
         }
