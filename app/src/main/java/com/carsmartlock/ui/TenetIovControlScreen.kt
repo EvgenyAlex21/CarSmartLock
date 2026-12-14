@@ -499,7 +499,7 @@ fun TenetIovClimateScreen(
         }
         item {
             Text(
-                "Выбери параметры следующей команды. Фактическое состояние функций подтверждается отдельно телематикой TENET.",
+                "Параметры следующей команды передаются в TENET IOV. Фактическое состояние функций подтверждается отдельно телематикой автомобиля.",
                 color = colors.onSurfaceVariant,
                 fontSize = 12.sp,
                 lineHeight = 17.sp
@@ -800,98 +800,158 @@ private fun TenetClimateActionCard(
     val heatingSupported = iovReady && connector?.supports(heating) == true
     val coolingSupported = iovReady && connector?.supports(cooling) == true
 
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Thermostat, null, tint = colors.primary)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Умный комфорт", fontWeight = FontWeight.SemiBold)
-                    Text("Климат, подогревы и вентиляция", color = colors.onSurfaceVariant, fontSize = 10.sp)
+    val currentParameters = listOf(
+        "Температура в салоне" to snapshot?.cabinTemperatureCelsius?.let { "${it.value} °C" },
+        "Температура двигателя" to snapshot?.engineTemperatureCelsius?.let { "${it.value} °C" },
+        "Установка водителя" to snapshot?.driverSetTemperatureCelsius?.let { "${it.value} °C" },
+        "Установка пассажира" to snapshot?.passengerSetTemperatureCelsius?.let { "${it.value} °C" }
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Текущие параметры", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                currentParameters.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, modifier = Modifier.weight(1f), color = colors.onSurfaceVariant, fontSize = 12.sp)
+                        Text(value ?: "Нет данных", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Температура", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                Text("${displayedTemperature.toInt()} °C", fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
-            if (liveSetpointConflict) {
-                Text(
-                    "TENET передал разные уставки водителя и пассажира. Показана последняя обновлённая; выбранное значение будет общей уставкой следующей команды.",
-                    color = colors.tertiary,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp
+        }
+
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Опции устройства (7 шт.)", modifier = Modifier.weight(1f), fontSize = 13.sp, color = colors.onSurfaceVariant)
+        }
+        ClimateOptionCard("Подогрев сиденья водителя", "Сиденья", driverSeat, canEditDraft) { value -> driverSeat = value; saveBooleanPreference("driver_seat", value) }
+        ClimateOptionCard("Подогрев сиденья пассажира", "Сиденья", passengerSeat, canEditDraft) { value -> passengerSeat = value; saveBooleanPreference("passenger_seat", value) }
+        ClimateOptionCard("Подогрев руля", "Руль", steeringWheel, canEditDraft) { value -> steeringWheel = value; saveBooleanPreference("steering_wheel", value) }
+        ClimateOptionCard("Обогрев лобового стекла", "Стёкла", windshield, canEditDraft) { value -> windshield = value; saveBooleanPreference("windshield", value) }
+        ClimateOptionCard("Обогрев заднего стекла", "Стёкла", rearGlass, canEditDraft) { value -> rearGlass = value; saveBooleanPreference("rear_glass", value) }
+
+        Card(
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Thermostat, null, tint = colors.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Климат и время работы", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text("Климат, подогревы и вентиляция", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Температура", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    Text("${displayedTemperature.toInt()} °C", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                if (liveSetpointConflict) {
+                    Text(
+                        "TENET передал разные уставки водителя и пассажира. Показана последняя обновлённая; выбранное значение будет общей уставкой следующей команды.",
+                        color = colors.tertiary,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp
+                    )
+                }
+                Slider(
+                    value = displayedTemperature,
+                    onValueChange = { value ->
+                        temperature = value
+                        draftPreferences.edit().putFloat("temperature_celsius", value).apply()
+                        onTemperatureChanged(value)
+                    },
+                    onValueChangeFinished = {
+                        draftSaveFailed = !draftPreferences.edit().putFloat("temperature_celsius", temperature).commit()
+                    },
+                    valueRange = 16f..32f,
+                    steps = 15,
+                    enabled = canEditDraft
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Время работы", modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    Text("${duration.toInt()} мин", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+                Slider(
+                    value = duration,
+                    onValueChange = { value ->
+                        duration = value
+                        draftPreferences.edit().putFloat("duration_minutes", value).apply()
+                    },
+                    onValueChangeFinished = {
+                        draftSaveFailed = !draftPreferences.edit().putFloat("duration_minutes", duration).commit()
+                    },
+                    valueRange = 5f..30f,
+                    steps = 4,
+                    enabled = canEditDraft
+                )
+                HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
+                Text("Параметры следующей команды", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
+                Text(
+                    "Выбор сохраняется на этом устройстве отдельно для выбранного автомобиля. Переключатели задают состав следующей команды и не означают, что функция уже включена в автомобиле.",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
+                if (draftSaveFailed) {
+                    Text("Не удалось записать параметры в память устройства. Проверь свободное место и повтори изменение.", color = colors.error, fontSize = 11.sp, lineHeight = 15.sp)
+                }
             }
-            Slider(
-                value = displayedTemperature,
-                onValueChange = { value ->
-                    temperature = value
-                    draftPreferences.edit().putFloat("temperature_celsius", value).apply()
-                    onTemperatureChanged(value)
-                },
-                onValueChangeFinished = {
-                    draftSaveFailed = !draftPreferences.edit().putFloat("temperature_celsius", temperature).commit()
-                },
-                valueRange = 16f..32f,
-                steps = 15,
-                enabled = canEditDraft
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Время работы", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                Text("${duration.toInt()} мин", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        }
+
+        ClimateOptionCard("Вентиляция сиденья водителя", "Сиденья", driverVentilation, canEditDraft) { value -> driverVentilation = value; saveBooleanPreference("driver_ventilation", value) }
+        ClimateOptionCard("Вентиляция сиденья пассажира", "Сиденья", passengerVentilation, canEditDraft) { value -> passengerVentilation = value; saveBooleanPreference("passenger_ventilation", value) }
+
+        val coolingSelected = driverVentilation || passengerVentilation
+        val selectedActionSupported = if (coolingSelected) coolingSupported else heatingSupported
+        Button(
+            onClick = { onClimateAction(if (coolingSelected) cooling else heating) },
+            enabled = selectedActionSupported && !busy && actuationBlockedReason == null,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(if (coolingSelected) Icons.Outlined.AcUnit else Icons.Outlined.Whatshot, null)
+            Spacer(Modifier.width(7.dp))
+            Text("Сохранить настройки комфорта")
+        }
+        if (connector?.isReady != true) {
+            Text("IOV-сессия не активна. Ползунки и переключатели заблокированы; параметры можно менять и отправлять только после подтверждения IOV для этого автомобиля.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+        } else if (!heatingSupported && !coolingSupported) {
+            Text("Адаптер не подтвердил подогрев или охлаждение с выбранными параметрами для этого VIN. Кнопка остаётся недоступной.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+        } else {
+            Text("Доступность операции проверяется отдельно. После отправки приложение ждёт подтверждения IOV и не повторяет команду автоматически.", color = colors.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+    }
+
+}
+
+
+@Composable
+private fun ClimateOptionCard(
+    title: String,
+    category: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(category, fontSize = 12.sp, color = colors.onSurfaceVariant)
             }
-            Slider(
-                value = duration,
-                onValueChange = { value ->
-                    duration = value
-                    draftPreferences.edit().putFloat("duration_minutes", value).apply()
-                },
-                onValueChangeFinished = {
-                    draftSaveFailed = !draftPreferences.edit().putFloat("duration_minutes", duration).commit()
-                },
-                valueRange = 5f..30f,
-                steps = 4,
-                enabled = canEditDraft
-            )
-            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
-            Text("Параметры следующей команды", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
-            Text(
-                "Выбор сохраняется на этом устройстве отдельно для выбранного автомобиля. Переключатели задают состав следующей команды и не означают, что подогрев уже включён в автомобиле.",
-                color = colors.onSurfaceVariant,
-                fontSize = 10.sp,
-                lineHeight = 14.sp
-            )
-            if (draftSaveFailed) {
-                Text("Не удалось записать параметры в память устройства. Проверь свободное место и повтори изменение.", color = colors.error, fontSize = 10.sp, lineHeight = 14.sp)
-            }
-            ClimateToggleRow("Подогрев руля", steeringWheel, canEditDraft) { value -> steeringWheel = value; saveBooleanPreference("steering_wheel", value) }
-            ClimateToggleRow("Обогрев лобового стекла", windshield, canEditDraft) { value -> windshield = value; saveBooleanPreference("windshield", value) }
-            ClimateToggleRow("Обогрев заднего стекла", rearGlass, canEditDraft) { value -> rearGlass = value; saveBooleanPreference("rear_glass", value) }
-            ClimateToggleRow("Подогрев сиденья водителя", driverSeat, canEditDraft) { value -> driverSeat = value; saveBooleanPreference("driver_seat", value) }
-            ClimateToggleRow("Подогрев сиденья пассажира", passengerSeat, canEditDraft) { value -> passengerSeat = value; saveBooleanPreference("passenger_seat", value) }
-            ClimateToggleRow("Вентиляция сиденья водителя", driverVentilation, canEditDraft) { value -> driverVentilation = value; saveBooleanPreference("driver_ventilation", value) }
-            ClimateToggleRow("Вентиляция сиденья пассажира", passengerVentilation, canEditDraft) { value -> passengerVentilation = value; saveBooleanPreference("passenger_ventilation", value) }
-            val coolingSelected = driverVentilation || passengerVentilation
-            val selectedActionSupported = if (coolingSelected) coolingSupported else heatingSupported
-            Button(
-                onClick = { onClimateAction(if (coolingSelected) cooling else heating) },
-                enabled = selectedActionSupported && !busy && actuationBlockedReason == null,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(if (coolingSelected) Icons.Outlined.AcUnit else Icons.Outlined.Whatshot, null)
-                Spacer(Modifier.width(7.dp))
-                Text("Применить изменения")
-            }
-            if (connector?.isReady != true) {
-                Text("IOV-сессия не активна. Ползунки и переключатели заблокированы; параметры можно менять и отправлять только после подтверждения IOV для этого автомобиля.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
-            } else if (!heatingSupported && !coolingSupported) {
-                Text("Адаптер не подтвердил подогрев или охлаждение с выбранными параметрами для этого VIN. Кнопки остаются недоступны.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
-            } else {
-                Text("Доступность каждой операции проверяется отдельно. После отправки приложение ждёт подтверждения IOV и не повторяет команду автоматически.", color = colors.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp)
-            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
         }
     }
 }
