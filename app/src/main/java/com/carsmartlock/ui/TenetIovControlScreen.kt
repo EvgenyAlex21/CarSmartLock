@@ -285,7 +285,8 @@ fun TenetIovControlScreen(
     onGrantIovDataConsent: () -> Unit = {},
     onRevokeIovDataConsent: () -> Unit = {},
     onOpenAccount: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenClimate: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val supportedCommands = tenetBasicCommands.filter { command -> connector?.supports(command) == true }
@@ -383,13 +384,7 @@ fun TenetIovControlScreen(
             TenetBodyControlCard(connector, busy, onClimateAction)
         }
         item {
-            TenetClimateActionCard(
-                connector = connector,
-                snapshot = snapshot,
-                busy = busy,
-                climatePreferencesScope = climatePreferencesScope,
-                onClimateAction = onClimateAction
-            )
+            TenetSmartComfortEntryCard(onClick = onOpenClimate)
         }
         if (feedback != null) {
             item {
@@ -434,6 +429,103 @@ fun TenetIovControlScreen(
                             Button(onClick = { showManualReviewDialog = false; onAcknowledgeUnresolved() }) { Text("Подтвердить проверку") }
                         },
                         dismissButton = { TextButton(onClick = { showManualReviewDialog = false }) { Text("Отмена") } }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TenetSmartComfortEntryCard(onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Thermostat, null, tint = colors.primary)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("УПРАВЛЕНИЕ КЛИМАТОМ", fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.6.sp)
+                    Text(
+                        "Подогревы сидений, руля, стёкол и другие функции автомобиля",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp
+                    )
+                }
+            }
+            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.Thermostat, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Настроить подогревы и климат", modifier = Modifier.weight(1f))
+                Text("›", fontSize = 20.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun TenetIovClimateScreen(
+    connector: TenetConnector?,
+    snapshot: VehicleSnapshot?,
+    busy: Boolean,
+    climatePreferencesScope: String? = null,
+    feedback: String? = null,
+    onClimateAction: (TenetIovAction) -> Unit,
+    onBack: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                TextButton(onClick = onBack) { Text("← Назад") }
+                Text("Умный комфорт", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Подогревы, вентиляция и климат автомобиля",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+            }
+        }
+        item {
+            Text(
+                "Выбери параметры следующей команды. Фактическое состояние функций подтверждается отдельно телематикой TENET.",
+                color = colors.onSurfaceVariant,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+        }
+        item {
+            TenetIovClimateControls(
+                connector = connector,
+                snapshot = snapshot,
+                busy = busy,
+                climatePreferencesScope = climatePreferencesScope,
+                onClimateAction = onClimateAction
+            )
+        }
+        feedback?.let { message ->
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer)
+                ) {
+                    Text(
+                        message,
+                        modifier = Modifier.padding(13.dp),
+                        color = colors.onSecondaryContainer,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
                     )
                 }
             }

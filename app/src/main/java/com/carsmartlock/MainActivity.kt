@@ -156,6 +156,7 @@ import com.carsmartlock.data.source.starline.isClimateActuatorSetting
 import com.carsmartlock.data.source.starline.StarLineControl
 import com.carsmartlock.ui.AutoClearTransientMessage
 import com.carsmartlock.ui.TenetIovControlScreen
+import com.carsmartlock.ui.TenetIovClimateScreen
 import com.carsmartlock.ui.TenetIovSecurityScreen
 import com.carsmartlock.ui.TenetIovDataConsentCard
 import com.carsmartlock.ui.TenetIovControlSection
@@ -236,7 +237,7 @@ private enum class RootTab(val label: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Outlined.Person)
 }
 
-private enum class ProfileToolRoute { APP_SETTINGS, NOTIFICATION_CENTER, VEHICLE_PROFILE, REMINDERS, GEOFENCES, NOTIFICATIONS, PERMISSIONS, DEVICE_SETTINGS, SMART_COMFORT, OBD, TRACKS, SIM }
+private enum class ProfileToolRoute { APP_SETTINGS, NOTIFICATION_CENTER, VEHICLE_PROFILE, REMINDERS, GEOFENCES, NOTIFICATIONS, PERMISSIONS, DEVICE_SETTINGS, SMART_COMFORT, TENET_SMART_COMFORT, OBD, TRACKS, SIM }
 
 private const val AUTO_STATE_REFRESH_INTERVAL_MS = 20_000L
 private const val AUTO_GPS_STALE_AFTER_SECONDS = 300L
@@ -2778,7 +2779,20 @@ private fun CarSmartLockMainApp(
                     starLineError = starLineError.takeIf { integrationMode != VehicleIntegrationMode.TENET },
                     tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified }
                 )
-                RootTab.CONTROL -> if (integrationMode == VehicleIntegrationMode.TENET) {
+                RootTab.CONTROL -> if (
+                    integrationMode == VehicleIntegrationMode.TENET &&
+                    profileToolRoute == ProfileToolRoute.TENET_SMART_COMFORT
+                ) {
+                    TenetIovClimateScreen(
+                        connector = tenetConnector.takeIf { tenetGarageVerified },
+                        snapshot = tenetIovSnapshot.takeIf { tenetConnector.isReady && tenetGarageVerified },
+                        busy = tenetIovCommandBusy,
+                        climatePreferencesScope = tenetClimatePreferencesScope,
+                        feedback = tenetIovCommandFeedback,
+                        onClimateAction = ::executeTenetIovAction,
+                        onBack = { profileToolRoute = null; profileToolParentRoute = null }
+                    )
+                } else if (integrationMode == VehicleIntegrationMode.TENET) {
                     TenetIovControlScreen(
                         connector = tenetConnector,
                         snapshot = tenetIovSnapshot.takeIf { tenetConnector.isReady && tenetGarageVerified },
@@ -2795,7 +2809,8 @@ private fun CarSmartLockMainApp(
                         onOpenSettings = {
                             selectedTab = RootTab.PROFILE
                             profileToolRoute = ProfileToolRoute.APP_SETTINGS
-                        }
+                        },
+                        onOpenClimate = { profileToolRoute = ProfileToolRoute.TENET_SMART_COMFORT }
                     )
                 } else if (profileToolRoute == ProfileToolRoute.SMART_COMFORT) {
                     SmartComfortOverviewScreen(
