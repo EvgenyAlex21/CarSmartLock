@@ -45,7 +45,6 @@ class TenetAccountApiClient(
         vault.put(KEY_ACCESS_TOKEN, tokens.accessToken)
         if (tokens.refreshToken != null) vault.put(KEY_REFRESH_TOKEN, tokens.refreshToken)
         else vault.remove(KEY_REFRESH_TOKEN)
-        // TENET ID's subject is not the numeric UserId from the retired password endpoint.
         vault.remove(KEY_USER_ID)
         vault.put(KEY_LOGIN_AT_EPOCH_SECONDS, (System.currentTimeMillis() / 1000L).toString())
         vault.put(KEY_LAST_VIN, normalizedVin)

@@ -178,9 +178,8 @@ data class StarLineSmartComfortOption(
     val modifier: StarLineComfortModifier? = null
 )
 
-/** True for StarLine comfort options that can automatically actuate heating/cooling. */
 fun StarLineSmartComfortOption.isClimateActuatorSetting(): Boolean {
-    if (id.equals("eng_climate_cfg", ignoreCase = true)) return false // shared temperature setpoint, not an actuator toggle
+    if (id.equals("eng_climate_cfg", ignoreCase = true)) return false
     val normalizedId = id.lowercase()
     val normalizedGroup = group.orEmpty().lowercase()
     return normalizedId in setOf(

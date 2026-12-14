@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Explicit, revocable opt-in for OEM telematics data processing. */
 @Composable
 fun TenetIovDataConsentCard(
     granted: Boolean,

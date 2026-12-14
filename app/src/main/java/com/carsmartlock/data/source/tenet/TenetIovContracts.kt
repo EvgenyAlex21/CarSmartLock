@@ -482,24 +482,17 @@ data class TenetIovVehicleState(
         )
     }
 }
-
-                                                                                            
+                                                                                           
 private fun Double?.finiteOrNull(): Double? = this?.takeIf { it.isFinite() }
 
 interface TenetIovSdkPort {
     val isInitialized: Boolean
 
-    /** VIN the SDK session was initialized for. Must be explicit; null is not a wildcard. */
     val activeVin: String? get() = null
     suspend fun initialize(session: TenetIovSessionMaterial): String
     suspend fun getVehicleState(): TenetIovVehicleState
     fun listenToStateUpdates(listener: (TenetIovVehicleState) -> Unit): AutoCloseable
 
-    /**
-     * Must be backed by the selected VIN's real capabilities and the current account's
-     * authorization. The fail-closed default intentionally exposes no remote controls.
-     * Merely finding a method in a decompiled bridge is not capability evidence.
-     */
     fun supports(action: TenetIovAction): Boolean = false
 
     suspend fun execute(action: TenetIovAction): TenetCommandResult

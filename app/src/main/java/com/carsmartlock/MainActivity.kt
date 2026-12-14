@@ -988,7 +988,6 @@ private fun CarSmartLockMainApp(
     fun changeIntegrationMode(mode: VehicleIntegrationMode) {
         integrationModeStore.save(mode)
         integrationMode = mode
-        // A provider-specific screen must not remain open after switching to TENET-only mode.
         if (mode == VehicleIntegrationMode.TENET && profileToolRoute in setOf(
                 ProfileToolRoute.VEHICLE_PROFILE,
                 ProfileToolRoute.DEVICE_SETTINGS,
@@ -1051,13 +1050,9 @@ private fun CarSmartLockMainApp(
     var tenetIovRefreshing by remember(appContext) { mutableStateOf(false) }
     var tenetIovCommandBusy by remember { mutableStateOf(false) }
     var tenetIovCommandFeedback by remember { mutableStateOf<String?>(null) }
-    // All actuator writes (StarLine and TENET) share one in-process lock so the two providers
-    // cannot issue overlapping remote vehicle commands from this app at the same time.
     val remoteVehicleOperationGuard = remember { AtomicBoolean(false) }
     val tenetExpectedVin = (tenetGarageVehicle?.vin ?: tenetSavedVin).trim().uppercase().takeIf { it.isNotBlank() }
     val starLineExpectedVin = starLineDevice?.vin?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-    // Keep saved climate draft settings attached to the selected vehicle even when the IOV
-    // connector is temporarily unavailable and does not yet expose its VIN.
     val tenetClimatePreferencesScope = starLineDevice?.id ?: tenetExpectedVin ?: starLineExpectedVin ?: "combined_vehicle"
     val tenetVinMatchesStarLine = integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE ||
         (starLineExpectedVin != null && tenetExpectedVin != null && tenetExpectedVin == starLineExpectedVin)
@@ -1107,8 +1102,6 @@ private fun CarSmartLockMainApp(
         leftSeatVentilation = IovClimateLevel.OFF,
         rightSeatVentilation = IovClimateLevel.OFF
     )
-    // Probe the HVAC base operation and each optional actuator separately. Some adapters
-    // reject a probe when it includes a feature that this particular trim does not have.
     val tenetClimateCapabilityProbes = buildList {
         add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings))
         add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(enableSteeringWheelHeating = true)))
@@ -1299,7 +1292,6 @@ private fun CarSmartLockMainApp(
                             }
                             updateTenetIovSnapshot(freshState)
                         } catch (_: Exception) {
-                            // Command result remains visible; the regular poll will refresh state.
                         }
                     }
                     is com.carsmartlock.data.model.CommandExecution.Rejected -> {
@@ -1384,7 +1376,6 @@ private fun CarSmartLockMainApp(
                     }
                     updateTenetIovSnapshot(freshState)
                 } catch (_: Exception) {
-                    // Preserve the command result; normal telemetry polling may refresh later.
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1882,8 +1873,6 @@ private fun CarSmartLockMainApp(
 
     LaunchedEffect(starLineApi, integrationMode) {
         if (integrationMode == VehicleIntegrationMode.TENET) {
-            // Clear transient StarLine telemetry/UI state so a previous StarLine session
-            // cannot animate or label the TENET-only dashboard after a mode switch.
             starLineDevice = null
             starLineState = null
             starLineRefreshing = false

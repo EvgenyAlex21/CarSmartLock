@@ -2,10 +2,6 @@ package com.carsmartlock.data.source.tenet
 
 import com.carsmartlock.security.AndroidSecretVault
 
-/**
- * Persists the fail-closed IOV command guard in the app's Android Keystore-backed vault.
- * The stored value contains no VIN, token, command payload, or other vehicle data.
- */
 class EncryptedTenetPendingCommandStore(
     private val vault: AndroidSecretVault
 ) : TenetPendingCommandStore {

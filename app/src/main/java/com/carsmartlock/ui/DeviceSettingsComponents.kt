@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.sp
 import com.carsmartlock.data.source.starline.StarLineSettingValue
 import com.carsmartlock.data.source.starline.StarLineSettingsPresentation
 
-/** Смысловой «тон» статуса: определяет цвет индикатора и иконки. */
 internal enum class SettingTone { OK, EDITABLE, READ_ONLY, MISSING }
 
 @Composable
@@ -111,7 +110,6 @@ internal fun groupIcon(title: String): ImageVector = when (title) {
     else -> Icons.Outlined.Settings
 }
 
-/** Делает «сырые» английские названия полей API понятнее. Остальные названия не трогает. */
 internal fun prettySettingTitle(raw: String): String = when (raw.trim().lowercase()) {
     "is exists" -> "Функция есть на устройстве"
     "period" -> "Период"
@@ -133,7 +131,6 @@ internal fun List<StarLineSettingValue>.toFieldUi(limit: Int = 60): List<Setting
     )
 }
 
-// ───────────────────────── Верхняя часть экрана ─────────────────────────
 
 @Composable
 internal fun SettingsSearchField(value: String, onChange: (String) -> Unit) {
@@ -228,7 +225,6 @@ internal fun SettingsSectionTitle(title: String, subtitle: String? = null) {
     }
 }
 
-// ───────────────────────── Карточка группы ─────────────────────────
 
 @Composable
 internal fun SettingsGroupCard(
@@ -303,9 +299,6 @@ internal fun SettingsChip(text: String) {
     }
 }
 
-// ───────────────────────── Содержимое группы ─────────────────────────
-
-/** Список пунктов официального меню StarLine со статусом под названием. */
 @Composable
 internal fun SettingsEntriesList(entries: List<Pair<String, String>>) {
     Column(Modifier.fillMaxWidth()) {
@@ -324,7 +317,6 @@ internal fun SettingsEntriesList(entries: List<Pair<String, String>>) {
     }
 }
 
-/** Блок «название — значение» на приглушённой подложке. */
 @Composable
 internal fun SettingsDataBlock(title: String, rows: List<Pair<String, String?>>) {
     val cs = MaterialTheme.colorScheme
@@ -362,7 +354,6 @@ internal fun SettingsNote(text: String) {
     }
 }
 
-/** Сворачиваемый список полей, которые вернул API. По умолчанию свёрнут, чтобы не перегружать экран. */
 @Composable
 internal fun SettingsFieldsBlock(groupKey: String, fields: List<SettingsFieldUi>, initiallyExpanded: Boolean = false) {
     val cs = MaterialTheme.colorScheme
@@ -446,7 +437,6 @@ internal fun SettingsValuePill(raw: String) {
     }
 }
 
-// ───────────────────────── Результаты поиска ─────────────────────────
 
 @Composable
 internal fun SettingsSearchResults(hits: List<SettingsSearchHit>) {
@@ -475,15 +465,12 @@ internal fun SettingsSearchResults(hits: List<SettingsSearchHit>) {
 }
 
 
-// ───────────────────── Общие элементы раздела «Профиль и настройки» ─────────────────────
-
 private val acronymFixes = listOf(
     "api" to "API", "sim" to "SIM", "gps" to "GPS", "gsm" to "GSM", "obd" to "OBD", "dtc" to "DTC",
     "iov" to "IOV", "can" to "CAN", "sms" to "SMS", "vin" to "VIN", "starline" to "StarLine",
     "carsmartlock" to "CarSmartLock", "tenet" to "TENET", "push" to "Push"
 )
 
-/** «ОХРАНА И ДВИГАТЕЛЬ» → «Охрана и двигатель». Строки не в верхнем регистре не трогает. */
 internal fun sentenceCase(raw: String): String {
     if (raw != raw.uppercase()) return raw
     var text = raw.lowercase().replaceFirstChar { it.uppercase() }
@@ -506,7 +493,6 @@ internal fun SettingsScreenHeader(title: String, subtitle: String?, onBack: () -
     }
 }
 
-/** Базовая карточка раздела: радиус 22, тонкая обводка, внутренние отступы 16. */
 @Composable
 internal fun SettingsCard(
     modifier: Modifier = Modifier,
@@ -588,7 +574,6 @@ internal data class SettingsNavItem(
     val onClick: () -> Unit
 )
 
-/** Группа переходов: одна карточка, строки разделены линиями. */
 @Composable
 internal fun SettingsNavGroup(items: List<SettingsNavItem>) {
     val cs = MaterialTheme.colorScheme

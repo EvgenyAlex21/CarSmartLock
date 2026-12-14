@@ -9,12 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-
-   
-                                                                           
-                                                                           
-                                                                               
-   
+                                                                  
 class AndroidSecretVault(context: Context) {
     private val preferences = context.getSharedPreferences("nova_secure_store", Context.MODE_PRIVATE)
     private val keyAlias = "com.carsmartlock.credentials.aes.v1"
@@ -28,7 +23,6 @@ class AndroidSecretVault(context: Context) {
         preferences.edit().putString(name, Base64.encodeToString(payload, Base64.NO_WRAP)).apply()
     }
 
-    /** Synchronously persists an encrypted value before a remote side effect. */
     fun putDurable(name: String, value: String) {
         require(name.isNotBlank()) { "Secret name must not be blank" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -56,7 +50,6 @@ class AndroidSecretVault(context: Context) {
         preferences.edit().remove(name).apply()
     }
 
-    /** Synchronously removes an encrypted value, including consent revocation markers. */
     fun removeDurable(name: String) {
         val removed = preferences.edit().remove(name).commit()
         check(removed) { "Unable to durably remove encrypted secret" }

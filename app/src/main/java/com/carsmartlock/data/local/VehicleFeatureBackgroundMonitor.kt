@@ -63,12 +63,9 @@ class VehicleFeatureMonitorWorker(
         val context = applicationContext
         val featureStore = LocalVehicleFeaturesStore(context)
         val historyStore = VehicleHistoryStore(context)
-
-                                                                
+                                                       
         processReminders(featureStore, historyStore, mileageKm = null, motorHours = null)
 
-        // Work may already be running when the user changes modes. Re-read the selected
-        // mode before any network operation so TENET-only never polls the StarLine API.
         val integrationMode = VehicleIntegrationModeStore(context).read()
         if (!integrationMode.includes(VehicleSource.STARLINE)) return Result.success()
 

@@ -7,7 +7,6 @@ enum class VehicleSource {
     STARLINE
 }
 
-/** Selected providers for this vehicle. TENET means OEM IOV only; it does not imply StarLine. */
 enum class VehicleIntegrationMode {
     TENET,
     STARLINE,
@@ -135,11 +134,6 @@ sealed interface CommandExecution {
     ) : CommandExecution
 }
 
-/**
- * Returns the freshest available value from TENET IOV and StarLine.
- * TENET values carry their own observation timestamp; StarLine values use
- * the timestamp of the last StarLine state response.
- */
 fun <T> preferNewestTelemetryValue(
     tenetValue: SourcedValue<T>?,
     starLineValue: T?,

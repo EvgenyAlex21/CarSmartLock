@@ -46,10 +46,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * TENET-only garage overview. It renders only values supplied by the live IOV snapshot;
- * account/garage verification alone never populates telemetry or enables remote commands.
- */
 @Composable
 fun TenetVehicleOverviewScreen(
     accountAuthenticated: Boolean,
@@ -74,8 +70,6 @@ fun TenetVehicleOverviewScreen(
     val uriHandler = LocalUriHandler.current
     val observedAt = snapshot?.updatedAt
     val stale = observedAt?.isBefore(Instant.now().minusSeconds(5 * 60L)) == true
-    // Account login or a cached snapshot is not a live IOV session. Do not render
-    // vehicle state until garage VIN is verified and the selected IOV session is ready.
     val telemetryAvailable = iovSessionReady && garageVerified && snapshot != null
     val displaySnapshot = snapshot.takeIf { telemetryAvailable }
     val visualSnapshot = displaySnapshot.takeUnless { stale }

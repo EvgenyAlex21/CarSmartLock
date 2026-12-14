@@ -4,10 +4,6 @@ import android.content.Context
 import java.util.ServiceConfigurationError
 import java.util.ServiceLoader
 
-/**
- * SPI implemented by an authorized TENET/Chery IOV adapter artifact.
- * The host app deliberately does not bundle a decompiled vendor binary.
- */
 interface TenetIovSdkProvider {
     val providerId: String
     fun create(applicationContext: Context): TenetIovSdkPort
@@ -22,10 +18,6 @@ data class TenetIovSdkDiscovery(
 }
 
 object TenetIovSdkProviderLoader {
-    /**
-     * Loads a provider from META-INF/services. Missing or broken optional adapters fail closed:
-     * there is no fallback to StarLine and no fabricated IOV readiness.
-     */
     fun discover(context: Context): TenetIovSdkDiscovery {
         val applicationContext = context.applicationContext
         return try {

@@ -1252,13 +1252,14 @@ fun SmartComfortOverviewScreen(
     var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
     var confirmSave by remember { mutableStateOf(false) }
     val changed = comfortOptions.isNotEmpty() && draft != comfortOptions
-    // eng_climate_cfg is the StarLine's explicitly named target temperature setting;
-    // do not confuse it with measured cabin temperature (ctemp).
-    val starLineClimateTemperature = draft.firstOrNull { it.id == "eng_climate_cfg" }
-        ?.modifier?.value?.toFloat()?.takeIf { it.isFinite() && it in 16f..32f }
+    val rawStarLineClimateTemperature = draft.firstOrNull { it.id == "eng_climate_cfg" }
+        ?.modifier?.value?.toFloat()?.takeIf { it.isFinite() }
+    val starLineClimateTemperature = rawStarLineClimateTemperature?.let { value ->
+        if (tenetConnector != null) value.coerceIn(16f, 32f) else value.takeIf { it in 16f..32f }
+    }
 
     fun updateStarLineClimateTemperature(value: Float) {
-        val rounded = value.toInt()
+        val rounded = value.toInt().coerceIn(16, 32)
         draft = draft.map { option ->
             if (option.id == "eng_climate_cfg" && option.modifier != null) {
                 option.copy(modifier = option.modifier.copy(value = rounded))
@@ -1388,26 +1389,30 @@ fun SmartComfortOverviewScreen(
                         option.modifier?.let { modifier ->
                             if (modifier.min != null && modifier.max != null && modifier.max > modifier.min &&
                                 (modifier.type.isNullOrBlank() || modifier.type in setOf("int", "integer", "number", "range", "slider"))) {
-                                val minValue = modifier.min
-                                val maxValue = modifier.max
-                                val value = (modifier.value ?: minValue).coerceIn(minValue, maxValue)
-                                val step = (modifier.step ?: 1).coerceAtLeast(1)
-                                Text("Значение: $value · диапазон $minValue–$maxValue · шаг $step", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Slider(
-                                    value = value.toFloat(),
-                                    onValueChange = { next ->
-                                        val snapped = (minValue + ((next.toInt() - minValue) / step) * step).coerceIn(minValue, maxValue)
-                                        draft = draft.map { current ->
-                                            if (current.id == option.id) current.copy(modifier = current.modifier?.copy(value = snapped)) else current
-                                        }
-                                        // In combined mode this is the StarLine copy of the same
-                                        // setpoint. TenetIovClimateControls observes this value and
-                                        // mirrors it into its own slider/preferences.
-                                    },
-                                    valueRange = minValue.toFloat()..maxValue.toFloat(),
-                                    steps = (((maxValue - minValue) / step) - 1).coerceAtLeast(0),
-                                    enabled = !saving && !readOnly && (!tenetClimateOwnsClimate || option.id == "eng_climate_cfg")
-                                )
+                                val sourceMinValue = modifier.min
+                                val sourceMaxValue = modifier.max
+                                val isSharedClimateTemperature = tenetConnector != null && option.id == "eng_climate_cfg"
+                                val minValue = if (isSharedClimateTemperature) maxOf(sourceMinValue, 16) else sourceMinValue
+                                val maxValue = if (isSharedClimateTemperature) minOf(sourceMaxValue, 32) else sourceMaxValue
+                                val step = if (isSharedClimateTemperature) 1 else (modifier.step ?: 1).coerceAtLeast(1)
+                                if (minValue < maxValue) {
+                                    val value = (modifier.value ?: minValue).coerceIn(minValue, maxValue)
+                                    Text("Значение: $value · диапазон $minValue–$maxValue · шаг $step", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Slider(
+                                        value = value.toFloat(),
+                                        onValueChange = { next ->
+                                            val snapped = (minValue + ((next.toInt() - minValue) / step) * step).coerceIn(minValue, maxValue)
+                                            draft = draft.map { current ->
+                                                if (current.id == option.id) current.copy(modifier = current.modifier?.copy(value = snapped)) else current
+                                            }
+                                        },
+                                        valueRange = minValue.toFloat()..maxValue.toFloat(),
+                                        steps = (((maxValue - minValue) / step) - 1).coerceAtLeast(0),
+                                        enabled = !saving && !readOnly && (!tenetClimateOwnsClimate || option.id == "eng_climate_cfg")
+                                    )
+                                } else {
+                                    Text("Общий диапазон температуры StarLine и TENET не пересекается; синхронное управление недоступно.", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                                }
                                 if (tenetConnector != null && option.id == "eng_climate_cfg") {
                                     Text(
                                         "Уставка StarLine. Ползунок TENET ниже синхронизирован с этим значением: изменение любого из двух обновляет второй. Для записи в StarLine нажми «Применить изменения».",

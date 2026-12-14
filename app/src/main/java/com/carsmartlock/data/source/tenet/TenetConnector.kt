@@ -10,17 +10,9 @@ import com.carsmartlock.data.source.ConnectorNotReadyException
 import com.carsmartlock.data.source.VehicleConnector
 import java.util.concurrent.atomic.AtomicBoolean
 
-
-
-
-
-
 interface TenetPendingCommandStore {
-    /** Returns true when an earlier IOV command may still have an unknown outcome. */
     fun hasPendingCommand(): Boolean
-    /** Must be durable before a remote command is sent. */
     fun markPendingCommand()
-    /** Clears the durable guard only after a confirmed result or explicit manual review. */
     fun clearPendingCommand()
 }
 
@@ -40,7 +32,6 @@ class TenetConnector(
 ) : VehicleConnector {
     override val source = VehicleSource.TENET
 
-    /** VIN used to scope local, non-live climate command preferences to one vehicle. */
     val targetVin: String? get() = expectedVin
 
     override val connectionInfo: ConnectionInfo
@@ -98,15 +89,9 @@ class TenetConnector(
     @Volatile
     private var latestState: TenetIovVehicleState? = null
 
-
-
-
-
-
     @Volatile
     private var unresolvedAction: TenetIovAction? = null
 
-    /** A restored guard has no in-memory action; it remains blocked until manual review. */
     @Volatile
     private var restoredPendingCommand: Boolean = runCatching {
         pendingCommandStore.hasPendingCommand()
@@ -145,7 +130,6 @@ class TenetConnector(
     override fun supports(command: VehicleCommand): Boolean =
         command.toTenetAction()?.let(::supports) == true
 
-    /** Capability check for parameterized IOV actions such as climate and seat settings. */
     fun supports(action: TenetIovAction): Boolean {
         val port = sdk?.takeIf { isReady } ?: return false
         return runCatching { port.supports(action) }.getOrDefault(false)
@@ -207,8 +191,6 @@ class TenetConnector(
                 )
             }
 
-            // Persist before the network call: process death after server acceptance must not
-            // make a second tap capable of duplicating a remote action.
             try {
                 pendingCommandStore.markPendingCommand()
                 restoredPendingCommand = true

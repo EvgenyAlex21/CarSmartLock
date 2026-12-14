@@ -36,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -495,9 +496,6 @@ private fun TenetClimateActionCard(
 ) {
     val colors = MaterialTheme.colorScheme
     val appContext = LocalContext.current.applicationContext
-    // Prefer the stable vehicle scope supplied by MainActivity (StarLine device ID in combined mode).
-    // The verified VIN remains the fallback for TENET-only use. This prevents a temporary null
-    // IOV VIN during session startup from switching the preferences bucket to "unverified".
     fun normalizedStorageIdentity(raw: String?): String = raw.orEmpty()
         .filter(Char::isLetterOrDigit)
         .take(40)
@@ -505,8 +503,6 @@ private fun TenetClimateActionCard(
     val storageIdentity = normalizedStorageIdentity(climatePreferencesScope ?: connector?.targetVin)
     val draftPreferences = remember(appContext, storageIdentity, connector?.targetVin) {
         val current = appContext.getSharedPreferences("carsmartlock_tenet_climate_draft_$storageIdentity", Context.MODE_PRIVATE)
-        // Migrate preferences written by the previous VIN-only key when the combined-mode
-        // storage scope changes to a stable StarLine device identity.
         val legacyIdentities = listOf(normalizedStorageIdentity(connector?.targetVin), "unverified")
             .distinct()
             .filter { it != storageIdentity }
@@ -545,13 +541,14 @@ private fun TenetClimateActionCard(
     val storedTemperature = draftPreferences.getFloat("temperature_celsius", Float.NaN)
         .takeIf { it.isFinite() && it in 16f..32f }
     var temperature by remember(draftPreferences, liveSetpoint, preferredTemperatureCelsius, connector?.isReady) {
-        val initialTemperature = if (connector?.isReady == true) {
-            // Live IOV data wins once a real session is active; otherwise retain the user's
-            // local pending selection before falling back to StarLine's saved target setting.
-            liveSetpoint ?: storedTemperature ?: preferredTemperatureCelsius ?: 28f
-        } else {
-            storedTemperature ?: preferredTemperatureCelsius ?: liveSetpoint ?: 28f
-        }
+        val sharedSetpoint = preferredTemperatureCelsius
+            ?.takeIf { it.isFinite() && it in 16f..32f }
+        val initialTemperature = sharedSetpoint
+            ?: if (connector?.isReady == true) {
+                liveSetpoint ?: storedTemperature ?: 28f
+            } else {
+                storedTemperature ?: liveSetpoint ?: 28f
+            }
         mutableStateOf(initialTemperature.coerceIn(16f, 32f))
     }
     var duration by remember(draftPreferences) {
@@ -565,25 +562,28 @@ private fun TenetClimateActionCard(
     var driverVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("driver_ventilation", false)) }
     var passengerVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("passenger_ventilation", false)) }
 
-    // When the StarLine slider changes, mirror the same target into the TENET slider
-    // and persist it locally. The reverse direction is propagated by onTemperatureChanged.
     LaunchedEffect(preferredTemperatureCelsius, draftPreferences) {
-        preferredTemperatureCelsius
+        val mirrored = preferredTemperatureCelsius
             ?.takeIf { it.isFinite() && it in 16f..32f }
-            ?.let { mirrored ->
-                draftPreferences.edit().putFloat("temperature_celsius", mirrored).commit()
-            }
+            ?: return@LaunchedEffect
+        if (kotlin.math.abs(temperature - mirrored) > 0.001f) {
+            temperature = mirrored
+        }
+        draftPreferences.edit().putFloat("temperature_celsius", mirrored).commit()
     }
+
+    val displayedTemperature = preferredTemperatureCelsius
+        ?.takeIf { it.isFinite() && it in 16f..32f }
+        ?: temperature
 
     var draftSaveFailed by remember(draftPreferences) { mutableStateOf(false) }
     fun saveBooleanPreference(key: String, value: Boolean) {
-        // commit() makes a quick switch change durable before a user navigates away.
         draftSaveFailed = !draftPreferences.edit().putBoolean(key, value).commit()
     }
 
     val heating = TenetIovAction.OnePressHeating(
         OnePressHeatingSettings(
-            temperatureRaw = temperature.toDouble(),
+            temperatureRaw = displayedTemperature.toDouble(),
             durationRaw = duration.toDouble(),
             autoConditioner = true,
             enableAirConditioner = null,
@@ -598,7 +598,7 @@ private fun TenetClimateActionCard(
     )
     val cooling = TenetIovAction.OnePressCooling(
         OnePressCoolingSettings(
-            temperatureRaw = temperature.toDouble(),
+            temperatureRaw = displayedTemperature.toDouble(),
             durationRaw = duration.toDouble(),
             autoConditioner = true,
             enableAirConditioner = true,
@@ -626,7 +626,7 @@ private fun TenetClimateActionCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Температура", modifier = Modifier.weight(1f), fontSize = 12.sp)
-                Text("${temperature.toInt()} °C", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("${displayedTemperature.toInt()} °C", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
             if (liveSetpointConflict) {
                 Text(
@@ -637,7 +637,7 @@ private fun TenetClimateActionCard(
                 )
             }
             Slider(
-                value = temperature,
+                value = displayedTemperature,
                 onValueChange = { value ->
                     temperature = value
                     draftPreferences.edit().putFloat("temperature_celsius", value).apply()

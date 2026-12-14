@@ -3,7 +3,6 @@ package com.carsmartlock.data.local
 import android.content.Context
 import com.carsmartlock.data.model.VehicleIntegrationMode
 
-/** Stores the selected provider mode independently from provider credentials. */
 class VehicleIntegrationModeStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
 
