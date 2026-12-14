@@ -33,7 +33,8 @@ import androidx.compose.ui.unit.sp
 fun TenetIovDataConsentCard(
     granted: Boolean,
     onGrant: () -> Unit,
-    onRevoke: () -> Unit
+    onRevoke: () -> Unit,
+    compact: Boolean = false
 ) {
     var showGrantDialog by remember(granted) { mutableStateOf(false) }
     var showRevokeDialog by remember(granted) { mutableStateOf(false) }
@@ -41,35 +42,55 @@ fun TenetIovDataConsentCard(
     val uriHandler = LocalUriHandler.current
 
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
+        colors = CardDefaults.cardColors(containerColor = if (compact) colors.surfaceContainerHigh else colors.surfaceContainerLow)
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(15.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (granted) {
-                Row(
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(Icons.Outlined.Security, contentDescription = null, tint = colors.primary)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Согласие TENET IOV активно", fontWeight = FontWeight.SemiBold)
-                        Text("Телематика разрешена. Управление требует активной IOV-сессии.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
-                    }
-                    TextButton(onClick = { showRevokeDialog = true }) { Text("Отозвать") }
+        if (compact) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 9.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Icon(Icons.Outlined.Security, contentDescription = null, tint = if (granted) colors.primary else colors.tertiary)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("Согласие TENET IOV", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text(
+                        if (granted) "Разрешение на телематику активно" else "Нужно для доступа к штатной телематике",
+                        color = colors.onSurfaceVariant, fontSize = 10.sp, lineHeight = 14.sp
+                    )
                 }
-            } else {
-                Text("Согласие на телематику TENET IOV", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Перед подключением ознакомься с составом данных. Без отдельного согласия CarSmartLock не будет запрашивать OEM-телематику или отправлять команды TENET.",
-                    color = colors.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-                Button(onClick = { showGrantDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Прочитать и дать согласие")
+                TextButton(onClick = { if (granted) showRevokeDialog = true else showGrantDialog = true }) {
+                    Text(if (granted) "Отозвать" else "Дать согласие", fontSize = 11.sp)
+                }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().padding(15.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (granted) {
+                    Row(
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Outlined.Security, contentDescription = null, tint = colors.primary)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Согласие TENET IOV активно", fontWeight = FontWeight.SemiBold)
+                            Text("Телематика разрешена. Управление требует активной IOV-сессии.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+                        }
+                        TextButton(onClick = { showRevokeDialog = true }) { Text("Отозвать") }
+                    }
+                } else {
+                    Text("Согласие на телематику TENET IOV", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Перед подключением ознакомься с составом данных. Без отдельного согласия CarSmartLock не будет запрашивать OEM-телематику или отправлять команды TENET.",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    Button(onClick = { showGrantDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Прочитать и дать согласие")
+                    }
                 }
             }
         }

@@ -2593,14 +2593,7 @@ private fun CarSmartLockMainApp(
                     fuelTankCapacityLitres = fuelTankCapacityLitres,
                     onFuelUnitToggle = { fuelDisplayInLitres = !fuelDisplayInLitres },
                     starLineError = starLineError.takeIf { integrationMode != VehicleIntegrationMode.TENET },
-                    tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified },
-                    tenetIovReady = tenetConnector.isReady,
-                    tenetIovError = tenetIovError ?: tenetIovDiscovery?.diagnostic.takeIf { tenetIovDiscovery?.available == true },
-                    onRetryTenetIov = { refreshTenetIovAdapter() },
-                    tenetAccountAuthenticated = tenetAccountAuthenticated,
-                    tenetGarageVehicle = tenetGarageVehicle,
-                    tenetGarageVerified = tenetGarageVerified,
-                    onOpenTenetAccount = { tenetSetupVisible = true }
+                    tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified }
                 )
                 RootTab.CONTROL -> if (integrationMode == VehicleIntegrationMode.TENET) {
                     TenetIovControlScreen(
@@ -2666,9 +2659,6 @@ private fun CarSmartLockMainApp(
                     onTenetCommand = ::executeTenetIovCommand,
                     onTenetClimateAction = ::executeTenetIovAction,
                     onTenetAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
-                    tenetDataConsentGranted = tenetIovDataConsentGranted,
-                    onGrantTenetConsent = ::grantTenetIovConsent,
-                    onRevokeTenetConsent = ::revokeTenetIovConsent,
                     includeTenetClimateControls = false
                 )
                 RootTab.SECURITY -> if (integrationMode == VehicleIntegrationMode.TENET) {
@@ -2753,6 +2743,9 @@ private fun CarSmartLockMainApp(
                         tenetGarageVerified = tenetGarageVerified,
                         tenetAccountStatusMessage = tenetAccountStatusMessage,
                         onOpenTenetAccount = { tenetSetupVisible = true },
+                        tenetIovDataConsentGranted = tenetIovDataConsentGranted,
+                        onGrantTenetConsent = ::grantTenetIovConsent,
+                        onRevokeTenetConsent = ::revokeTenetIovConsent,
                         biometricEnabled = biometricEnabled,
                         onManageAppLock = onManageAppLock,
                         onBiometricSettingChanged = onBiometricSettingChanged,
@@ -3316,14 +3309,7 @@ private fun HomeScreen(
     fuelTankCapacityLitres: Int?,
     onFuelUnitToggle: () -> Unit,
     starLineError: String?,
-    tenetSnapshot: VehicleSnapshot?,
-    tenetIovReady: Boolean,
-    tenetIovError: String?,
-    onRetryTenetIov: () -> Unit,
-    tenetAccountAuthenticated: Boolean,
-    tenetGarageVehicle: TenetGarageCar?,
-    tenetGarageVerified: Boolean,
-    onOpenTenetAccount: () -> Unit
+    tenetSnapshot: VehicleSnapshot?
 ) {
     val context = LocalContext.current
     val smartComfortHeatingConfigured = remember(smartComfortOptions) {
@@ -3387,43 +3373,6 @@ private fun HomeScreen(
                 tenetSnapshot = tenetSnapshot
             )
         }
-        if (integrationMode != VehicleIntegrationMode.STARLINE) {
-            item {
-                SettingsCard(spacing = 9.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SettingsIconBadge(Icons.Outlined.DirectionsCar, tint = if (tenetAccountAuthenticated) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.tertiary)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(if (tenetAccountAuthenticated) "Аккаунт TENET подключён" else "TENET не подключён", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(
-                                when {
-                                    tenetGarageVehicle != null -> tenetGarageVehicle.description.ifBlank { "Автомобиль найден в гараже" }
-                                    tenetGarageVerified -> "VIN не найден в гараже TENET. Проверь привязку автомобиля."
-                                    tenetAccountAuthenticated -> "Аккаунт авторизован. Проверь VIN в гараже; IOV-сессия ещё не создана."
-                                    integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE -> "В этом режиме пока работает подключённый StarLine. Подключи TENET для последующей активации OEM-телематики."
-                                    else -> "Войди в аккаунт TENET и проверь VIN автомобиля."
-                                }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp
-                            )
-                        }
-                    }
-                    OutlinedButton(onClick = onOpenTenetAccount, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (tenetAccountAuthenticated) "Аккаунт и гараж TENET" else "Подключить TENET")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (tenetIovReady) "IOV-сессия доступна" else "IOV-сессия не активна",
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp
-                        )
-                        TextButton(onClick = onRetryTenetIov) { Text("Проверить IOV", fontSize = 10.sp) }
-                    }
-                    tenetIovError?.takeIf { !tenetIovReady && it.isNotBlank() }?.let {
-                        Text(it, color = MaterialTheme.colorScheme.tertiary, fontSize = 10.sp, lineHeight = 14.sp)
-                    }
-                }
-            }
-        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -3434,13 +3383,13 @@ private fun HomeScreen(
                     when {
                         refreshing -> Text("Обновляем телеметрию…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                         !starLineConnected && tenetSnapshot != null -> Text(
-                            if (tenetIovReady) "Обновлено из штатной телематики TENET IOV" else "Показаны только ранее полученные данные TENET IOV",
+                            "Обновлено из штатной телематики TENET IOV",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp
                         )
                         !starLineConnected -> Text(
                             when (integrationMode) {
-                                VehicleIntegrationMode.TENET -> if (tenetAccountAuthenticated) "Аккаунт TENET подключён; ожидается отдельная IOV-сессия" else "Подключи аккаунт TENET для проверки автомобиля в гараже"
+                                VehicleIntegrationMode.TENET -> "Ожидается активация штатной IOV-сессии TENET"
                                 VehicleIntegrationMode.STARLINE -> "Автоматическое обновление начнётся после подключения StarLine"
                                 VehicleIntegrationMode.TENET_AND_STARLINE -> if (starLineConnected) "Показаны данные StarLine; штатный IOV-канал ещё не подключён" else "Подключи StarLine или проверь подключение TENET IOV"
                             },
@@ -3917,9 +3866,6 @@ private fun StarLineControlScreen(
     onTenetCommand: (VehicleCommand) -> Unit = {},
     onTenetClimateAction: (TenetIovAction) -> Unit = {},
     onTenetAcknowledgeUnresolved: () -> Unit = {},
-    tenetDataConsentGranted: Boolean = false,
-    onGrantTenetConsent: () -> Unit = {},
-    onRevokeTenetConsent: () -> Unit = {},
     includeTenetClimateControls: Boolean = true
 ) {
     val resolvedEngineState = resolveEngineRunningState(state, engineRunningConfirmed)
@@ -3963,24 +3909,6 @@ private fun StarLineControlScreen(
     ) {
         item {
             SectionHeader("УПРАВЛЕНИЕ", "Охрана, двигатель и функции автомобиля")
-        }
-        if (tenetConnector != null) {
-            item {
-                TenetIovControlSection(
-                    connector = tenetConnector,
-                    snapshot = tenetSnapshot,
-                    busy = tenetCommandBusy,
-                    feedback = tenetCommandFeedback,
-                    onCommand = onTenetCommand,
-                    onClimateAction = onTenetClimateAction,
-                    onAcknowledgeUnresolved = onTenetAcknowledgeUnresolved,
-                    iovDataConsentGranted = tenetDataConsentGranted,
-                    onGrantIovDataConsent = onGrantTenetConsent,
-                    onRevokeIovDataConsent = onRevokeTenetConsent,
-                    hiddenBasicCommands = starLineEquivalentTenetCommands,
-                    includeClimateControls = includeTenetClimateControls
-                )
-            }
         }
         if (device?.isShared == true) {
             item {
@@ -4284,6 +4212,21 @@ private fun StarLineControlScreen(
                 item {
                     Text("Ошибка каталога: $controlsError. На экране сохранён предыдущий список; перед каждой отправкой CarSmartLock заново проверяет alias через API.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 15.sp)
                 }
+            }
+        }
+        if (tenetConnector != null) {
+            item {
+                TenetIovControlSection(
+                    connector = tenetConnector,
+                    snapshot = tenetSnapshot,
+                    busy = tenetCommandBusy,
+                    feedback = tenetCommandFeedback,
+                    onCommand = onTenetCommand,
+                    onClimateAction = onTenetClimateAction,
+                    onAcknowledgeUnresolved = onTenetAcknowledgeUnresolved,
+                    hiddenBasicCommands = starLineEquivalentTenetCommands,
+                    includeClimateControls = includeTenetClimateControls
+                )
             }
         }
         }
@@ -4972,6 +4915,17 @@ private fun ProfileScreen(
                         onStarLine
                     ))
                 }
+                add(SettingsNavItem(
+                    Icons.Outlined.DirectionsCar,
+                    "Подключение TENET",
+                    when {
+                        !tenetAccountAuthenticated -> "Войти в аккаунт TENET и проверить гараж"
+                        tenetGarageVehicle != null -> tenetGarageVehicle.description.ifBlank { "Аккаунт и автомобиль подключены" }
+                        tenetGarageVerified -> "Аккаунт подключён · VIN не найден в гараже"
+                        else -> "Аккаунт TENET и проверка автомобиля"
+                    },
+                    onOpenTenetAccount
+                ))
             }
             SettingsNavGroup(connectionItems)
         }
@@ -4988,6 +4942,9 @@ private fun AppSettingsScreen(
     tenetGarageVerified: Boolean,
     tenetAccountStatusMessage: String?,
     onOpenTenetAccount: () -> Unit,
+    tenetIovDataConsentGranted: Boolean,
+    onGrantTenetConsent: () -> Unit,
+    onRevokeTenetConsent: () -> Unit,
     biometricEnabled: Boolean,
     onManageAppLock: () -> Unit,
     onBiometricSettingChanged: (Boolean) -> Unit,
@@ -5075,6 +5032,14 @@ private fun AppSettingsScreen(
                 )
                 Button(onClick = onOpenTenetAccount, modifier = Modifier.fillMaxWidth()) {
                     Text(if (tenetAccountAuthenticated) "Управление аккаунтом TENET" else "Подключить аккаунт TENET")
+                }
+                if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+                    TenetIovDataConsentCard(
+                        granted = tenetIovDataConsentGranted,
+                        onGrant = onGrantTenetConsent,
+                        onRevoke = onRevokeTenetConsent,
+                        compact = true
+                    )
                 }
             }
         }

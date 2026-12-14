@@ -72,9 +72,6 @@ fun TenetIovControlSection(
     onCommand: (VehicleCommand) -> Unit,
     onClimateAction: (TenetIovAction) -> Unit = {},
     onAcknowledgeUnresolved: () -> Unit = {},
-    iovDataConsentGranted: Boolean = false,
-    onGrantIovDataConsent: () -> Unit = {},
-    onRevokeIovDataConsent: () -> Unit = {},
     hiddenBasicCommands: Set<VehicleCommand> = emptySet(),
     includeClimateControls: Boolean = true
 ) {
@@ -83,39 +80,56 @@ fun TenetIovControlSection(
     val supportedCommands = tenetBasicCommands.filter { command ->
         command !in hiddenBasicCommands && connector?.supports(command) == true
     }
-    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
-        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            TenetIovDataConsentCard(
-                granted = iovDataConsentGranted,
-                onGrant = onGrantIovDataConsent,
-                onRevoke = onRevokeIovDataConsent
-            )
-            if (connector?.isReady != true || supportedCommands.isNotEmpty() || hiddenBasicCommands.isEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Security, null, tint = colors.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("ШТАТНЫЕ КОМАНДЫ TENET IOV", fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.6.sp)
-                        Text("Источник: TENET IOV", color = colors.onSurfaceVariant, fontSize = 10.sp)
-                    }
-                    Text(
-                        when (snapshot?.securityArmed?.value) {
-                            true -> "Охрана включена"
-                            false -> "Охрана выключена"
-                            null -> "Нет статуса"
-                        },
-                        color = colors.onSurfaceVariant,
-                        fontSize = 10.sp
+    val bodyActions = listOf(
+        TenetIovBodyAction("Открыть окна", TenetIovAction.OpenWindows),
+        TenetIovBodyAction("Закрыть окна", TenetIovAction.CloseWindows, requiresConfirmation = false),
+        TenetIovBodyAction("Проветривание", TenetIovAction.VentilateWindows, requiresConfirmation = false),
+        TenetIovBodyAction("Открыть люк", TenetIovAction.OpenSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC)),
+        TenetIovBodyAction("Закрыть люк", TenetIovAction.CloseSunroof(com.carsmartlock.data.source.tenet.SunroofKind.PANORAMIC), requiresConfirmation = false),
+        TenetIovBodyAction("Закрыть багажник", TenetIovAction.ClosePowerTrunkDoor, requiresConfirmation = false)
+    ).filter { connector?.supports(it.action) == true }
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Security, null, tint = colors.primary)
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("ШТАТНЫЕ КОМАНДЫ TENET IOV", fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.6.sp)
+                    Text("Дополнительные функции автомобиля", color = colors.onSurfaceVariant, fontSize = 10.sp)
+                }
+                Text(
+                    when {
+                        connector?.isReady != true -> "Не активно"
+                        snapshot?.securityArmed?.value == true -> "Под охраной"
+                        snapshot?.securityArmed?.value == false -> "Охрана снята"
+                        else -> "Нет статуса"
+                    },
+                    color = if (connector?.isReady == true) colors.primary else colors.tertiary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (connector?.isReady != true) {
+                Text(
+                    "IOV-сессия не активна. Команды не отправляются. Сначала активируй IOV для автомобиля в официальном приложении TENET.",
+                    color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp
+                )
+                OfficialIovActivationGuide()
+            } else {
+                if (includeClimateControls) {
+                    TenetClimateActionCard(
+                        connector = connector,
+                        busy = busy,
+                        onClimateAction = onClimateAction
                     )
                 }
-                if (connector?.isReady != true) {
-                    Text("IOV-сессия не активна. Команды не отправляются.", color = colors.onSurfaceVariant, fontSize = 12.sp)
-                    OfficialIovActivationGuide()
-                } else if (supportedCommands.isEmpty()) {
-                    if (hiddenBasicCommands.isEmpty()) {
-                        Text("Адаптер не подтвердил поддержку команд для этого VIN и аккаунта. Кнопки скрыты.", color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 17.sp)
-                    }
-                } else {
+                if (supportedCommands.isNotEmpty()) {
+                    Text("Двигатель, замки и охрана", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     supportedCommands.chunked(2).forEach { rowCommands ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowCommands.forEach { command ->
@@ -125,15 +139,26 @@ fun TenetIovControlSection(
                         }
                     }
                 }
+                if (bodyActions.isNotEmpty()) {
+                    if (supportedCommands.isNotEmpty()) HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.55f))
+                    Text("Окна, люк и багажник", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    bodyActions.chunked(2).forEach { rowActions ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowActions.forEach { action ->
+                                TenetIovBodyActionButton(action, busy, Modifier.weight(1f), onClimateAction)
+                            }
+                            if (rowActions.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                if (supportedCommands.isEmpty() && bodyActions.isEmpty()) {
+                    Text(
+                        "Адаптер не подтвердил дополнительные команды для этого VIN. Кнопки не отображаются.",
+                        color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 16.sp
+                    )
+                }
             }
-            TenetBodyControlCard(connector, busy, onClimateAction)
-            if (includeClimateControls) {
-                TenetClimateActionCard(
-                    connector = connector,
-                    busy = busy,
-                    onClimateAction = onClimateAction
-                )
-            }
+
             if (connector?.hasUnresolvedCommand == true) {
                 OutlinedButton(onClick = { showManualReviewDialog = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("Я проверил автомобиль вручную")
