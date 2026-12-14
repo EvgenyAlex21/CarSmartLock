@@ -3107,6 +3107,15 @@ private fun CarSmartLockMainApp(
                         tenetClimateBlockedReason = tenetClimateBlockedReason,
                         onTenetClimateAction = ::executeTenetIovAction
                     )
+                    ProfileToolRoute.TENET_SMART_COMFORT -> TenetIovClimateScreen(
+                        connector = tenetConnector.takeIf { tenetGarageVerified },
+                        snapshot = tenetIovSnapshot.takeIf { tenetConnector.isReady && tenetGarageVerified },
+                        busy = tenetIovCommandBusy,
+                        climatePreferencesScope = tenetClimatePreferencesScope,
+                        feedback = tenetIovCommandFeedback,
+                        onClimateAction = ::executeTenetIovAction,
+                        onBack = { profileToolRoute = null; profileToolParentRoute = null }
+                    )
                     ProfileToolRoute.OBD -> StarLineObdScreen(
                         report = starLineObdReport.takeIf { starLineObdDeviceId == starLineDevice?.id },
                         loading = starLineObdLoading,
