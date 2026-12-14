@@ -40,6 +40,9 @@ class TenetConnector(
 ) : VehicleConnector {
     override val source = VehicleSource.TENET
 
+    /** VIN used to scope local, non-live climate command preferences to one vehicle. */
+    val targetVin: String? get() = expectedVin
+
     override val connectionInfo: ConnectionInfo
         get() = when {
             !userDataConsentGranted && accountAndVehicleVerified -> ConnectionInfo(

@@ -137,6 +137,9 @@ import com.carsmartlock.data.source.tenet.TenetConnector
 import com.carsmartlock.data.source.tenet.EncryptedTenetPendingCommandStore
 import com.carsmartlock.data.source.tenet.TenetIovVehicleState
 import com.carsmartlock.data.source.tenet.TenetIovAction
+import com.carsmartlock.data.source.tenet.OnePressHeatingSettings
+import com.carsmartlock.data.source.tenet.OnePressCoolingSettings
+import com.carsmartlock.data.source.tenet.IovClimateLevel
 import com.carsmartlock.data.source.tenet.TenetGarageCar
 import com.carsmartlock.security.AppPinPolicy
 import com.carsmartlock.data.source.starline.StarLineSmartComfortOption
@@ -149,6 +152,7 @@ import com.carsmartlock.data.source.starline.StarLineCommand
 import com.carsmartlock.data.source.starline.StarLineCommandSafety
 import com.carsmartlock.data.source.starline.StarLineCommandProtocol
 import com.carsmartlock.data.source.starline.StarLinePositionFreshness
+import com.carsmartlock.data.source.starline.isClimateActuatorSetting
 import com.carsmartlock.data.source.starline.StarLineControl
 import com.carsmartlock.ui.AutoClearTransientMessage
 import com.carsmartlock.ui.TenetIovControlScreen
@@ -210,6 +214,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -1045,8 +1050,14 @@ private fun CarSmartLockMainApp(
     var tenetIovRefreshing by remember(appContext) { mutableStateOf(false) }
     var tenetIovCommandBusy by remember { mutableStateOf(false) }
     var tenetIovCommandFeedback by remember { mutableStateOf<String?>(null) }
+    // All actuator writes (StarLine and TENET) share one in-process lock so the two providers
+    // cannot issue overlapping remote vehicle commands from this app at the same time.
+    val remoteVehicleOperationGuard = remember { AtomicBoolean(false) }
     val tenetExpectedVin = (tenetGarageVehicle?.vin ?: tenetSavedVin).trim().uppercase().takeIf { it.isNotBlank() }
     val starLineExpectedVin = starLineDevice?.vin?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+    // Keep saved climate draft settings attached to the selected vehicle even when the IOV
+    // connector is temporarily unavailable and does not yet expose its VIN.
+    val tenetClimatePreferencesScope = starLineDevice?.id ?: tenetExpectedVin ?: starLineExpectedVin ?: "combined_vehicle"
     val tenetVinMatchesStarLine = integrationMode != VehicleIntegrationMode.TENET_AND_STARLINE ||
         (starLineExpectedVin != null && tenetExpectedVin != null && tenetExpectedVin == starLineExpectedVin)
     val tenetConnector = remember(
@@ -1065,6 +1076,80 @@ private fun CarSmartLockMainApp(
             pendingCommandStore = tenetPendingCommandStore
         )
     }
+    val starLineWebastoSupported = starLineDevice?.isShared != true && (
+        starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }
+    )
+    val activeStarLineClimateOptions = starLineComfortDetails
+        .takeIf { starLineComfortDeviceId == starLineDevice?.id }
+        .orEmpty()
+        .filter { it.isClimateActuatorSetting() && it.enabled }
+    val tenetHeatingProbeSettings = OnePressHeatingSettings(
+        temperatureRaw = 22.0,
+        durationRaw = 10.0,
+        autoConditioner = true,
+        enableAirConditioner = null,
+        enableSteeringWheelHeating = false,
+        enableWindshieldHeating = false,
+        rearDefrost = false,
+        driverSeatHeating = IovClimateLevel.OFF,
+        passengerSeatHeating = IovClimateLevel.OFF,
+        leftSeatHeating = IovClimateLevel.OFF,
+        rightSeatHeating = IovClimateLevel.OFF
+    )
+    val tenetCoolingProbeSettings = OnePressCoolingSettings(
+        temperatureRaw = 22.0,
+        durationRaw = 10.0,
+        autoConditioner = true,
+        enableAirConditioner = true,
+        driverSeatVentilation = IovClimateLevel.OFF,
+        passengerSeatVentilation = IovClimateLevel.OFF,
+        leftSeatVentilation = IovClimateLevel.OFF,
+        rightSeatVentilation = IovClimateLevel.OFF
+    )
+    // Probe the HVAC base operation and each optional actuator separately. Some adapters
+    // reject a probe when it includes a feature that this particular trim does not have.
+    val tenetClimateCapabilityProbes = buildList {
+        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings))
+        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(enableSteeringWheelHeating = true)))
+        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(enableWindshieldHeating = true)))
+        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(rearDefrost = true)))
+        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(driverSeatHeating = IovClimateLevel.COMMON)))
+        add(TenetIovAction.OnePressHeating(tenetHeatingProbeSettings.copy(passengerSeatHeating = IovClimateLevel.COMMON)))
+        add(TenetIovAction.OnePressCooling(tenetCoolingProbeSettings))
+        add(TenetIovAction.OnePressCooling(tenetCoolingProbeSettings.copy(driverSeatVentilation = IovClimateLevel.COMMON)))
+        add(TenetIovAction.OnePressCooling(tenetCoolingProbeSettings.copy(passengerSeatVentilation = IovClimateLevel.COMMON)))
+    }
+    val tenetClimateOwnsClimate = integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE &&
+        tenetConnector.isReady && tenetClimateCapabilityProbes.any(tenetConnector::supports)
+    val starLineClimateCatalogReady = starLineDevice?.id?.let { deviceId ->
+        starLineComfortDeviceId == deviceId && starLineControlsDeviceId == deviceId &&
+            !starLineComfortLoading && !starLineControlsLoading &&
+            starLineComfortError.isNullOrBlank() && starLineControlsError.isNullOrBlank()
+    } == true
+    val tenetClimateBlockedReason = if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady) {
+        buildList {
+            if (starLineWebastoSupported && starLineState?.webastoActive != false) {
+                add(
+                    if (starLineState?.webastoActive == true) {
+                        "Предпусковой подогреватель StarLine включён. Сначала выключи его и дождись подтверждения выключения."
+                    } else {
+                        "Состояние Webasto StarLine не подтверждено. Обнови состояние; до этого команда TENET заблокирована."
+                    }
+                )
+            }
+            if (!starLineClimateCatalogReady) {
+                add("Не удалось подтвердить актуальный каталог команд и Smart Comfort StarLine для выбранного устройства. Обнови данные StarLine; до подтверждения каталога климатические команды TENET заблокированы.")
+            }
+            if (starLineSettingsSaving || starLineSettingsLoading) {
+                add("StarLine сейчас загружает или сохраняет настройки. Команды TENET временно заблокированы до завершения операции.")
+            }
+            if (activeStarLineClimateOptions.isNotEmpty()) {
+                add(
+                    "В StarLine ещё включены автоматические функции комфорта: ${activeStarLineClimateOptions.joinToString { it.name ?: it.id }}. Отключи их и сохрани настройки StarLine, чтобы передать управление этими подогревами TENET."
+                )
+            }
+        }.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    } else null
     AutoClearTransientMessage(tenetIovCommandFeedback) { tenetIovCommandFeedback = null }
 
     fun updateTenetIovSnapshot(state: TenetIovVehicleState) {
@@ -1161,6 +1246,10 @@ private fun CarSmartLockMainApp(
             tenetIovCommandFeedback = "TENET IOV не подтвердил поддержку этой команды. Ничего не отправлено."
             return
         }
+        if (!remoteVehicleOperationGuard.compareAndSet(false, true)) {
+            tenetIovCommandFeedback = "Уже выполняется другая команда автомобиля через StarLine или TENET. Дождись её результата."
+            return
+        }
         tenetIovCommandBusy = true
         tenetIovCommandFeedback = null
         scope.launch {
@@ -1193,14 +1282,33 @@ private fun CarSmartLockMainApp(
                     ?: "Не удалось выполнить команду TENET IOV. Проверь состояние автомобиля."
             } finally {
                 tenetIovCommandBusy = false
+                remoteVehicleOperationGuard.set(false)
             }
         }
     }
 
     fun executeTenetIovAction(action: TenetIovAction) {
         if (integrationMode == VehicleIntegrationMode.STARLINE || tenetIovCommandBusy) return
+        if (action is TenetIovAction.OnePressHeating || action is TenetIovAction.OnePressCooling || action is TenetIovAction.ControlClimate || action is TenetIovAction.ControlSeatsClimate) {
+            if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady) {
+                val hasUnconfirmedWebasto = starLineWebastoSupported && starLineState?.webastoActive != false
+                if (hasUnconfirmedWebasto || !starLineClimateCatalogReady || activeStarLineClimateOptions.isNotEmpty()) {
+                    tenetIovCommandFeedback = tenetClimateBlockedReason
+                        ?: "Климат StarLine ещё не отключён или его состояние не подтверждено. Команда TENET не отправлена."
+                    return
+                }
+            }
+            if (starLineSettingsSaving || starLineSettingsLoading) {
+                tenetIovCommandFeedback = "Сейчас StarLine сохраняет настройки комфорта. Дождись завершения перед отправкой команды TENET."
+                return
+            }
+        }
         if (!tenetConnector.supports(action)) {
             tenetIovCommandFeedback = "TENET IOV не подтвердил поддержку выбранных параметров. Ничего не отправлено."
+            return
+        }
+        if (!remoteVehicleOperationGuard.compareAndSet(false, true)) {
+            tenetIovCommandFeedback = "Уже выполняется другая команда автомобиля через StarLine или TENET. Дождись её результата."
             return
         }
         tenetIovCommandBusy = true
@@ -1234,6 +1342,7 @@ private fun CarSmartLockMainApp(
                     ?: "Не удалось выполнить климатическую команду TENET IOV."
             } finally {
                 tenetIovCommandBusy = false
+                remoteVehicleOperationGuard.set(false)
             }
         }
     }
@@ -1647,7 +1756,7 @@ private fun CarSmartLockMainApp(
                     VehicleHistoryEvent(
                         id = "starline-cloud-${device.id}-${event.occurredAtEpochSeconds}-$group-$type",
                         occurredAtEpochSeconds = event.occurredAtEpochSeconds,
-                        source = "${device.name} · StarLine",
+                        source = "CarSmartLock",
                         title = event.description ?: "Событие StarLine",
                         detail = "Код события: группа $group · тип $type"
                     )
@@ -1776,7 +1885,7 @@ private fun CarSmartLockMainApp(
                 if (selected != null) {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
                     val state = starLineApi.loadState(selected.id, forceFresh = true)
-                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name)
+                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineDevice = selected
@@ -1822,7 +1931,7 @@ private fun CarSmartLockMainApp(
                     val previous = starLineState
                     val fresh = starLineApi.loadState(deviceId, forceFresh = true)
                     if (starLineDevice?.id == deviceId) {
-                        val __stateDiffEvents = StarLineHistoryDiff.between(previous, fresh, sourceLabel = selected.name)
+                        val __stateDiffEvents = StarLineHistoryDiff.between(previous, fresh, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                         starLineState = fresh
@@ -1854,7 +1963,7 @@ private fun CarSmartLockMainApp(
                                 val gpsResult = starLineApi.sendCommand(deviceId, StarLineCommand.UPDATE_POSITION)
                                 val gpsState = gpsResult.observedState
                                 if (gpsState != null && starLineDevice?.id == deviceId) {
-                                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, gpsState, sourceLabel = selected.name)
+                                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, gpsState, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                                     starLineState = gpsState
@@ -1921,7 +2030,7 @@ private fun CarSmartLockMainApp(
                 } else {
                     val previous = starLineState.takeIf { starLineDevice?.id == selected.id }
                     val state = starLineApi.loadState(selected.id, forceFresh = true)
-                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = selected.name)
+                    val __stateDiffEvents = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineDevice = selected
@@ -2040,6 +2149,10 @@ private fun CarSmartLockMainApp(
 
     fun saveStarLineRemoteStartSettings(deviceId: String, settings: StarLineRemoteStartSettings) {
         if (deviceId.isBlank() || starLineSettingsSaving || starLineSettingsLoading) return
+        if (!remoteVehicleOperationGuard.compareAndSet(false, true)) {
+            starLineSettingsError = "Сейчас выполняется команда автомобиля через StarLine или TENET. Повтори сохранение после её завершения."
+            return
+        }
         scope.launch {
             starLineSettingsSaving = true
             starLineSettingsError = null
@@ -2054,6 +2167,7 @@ private fun CarSmartLockMainApp(
                 starLineSettingsError = failure.message ?: "StarLine не подтвердил изменение настроек автозапуска."
             } finally {
                 starLineSettingsSaving = false
+                remoteVehicleOperationGuard.set(false)
             }
         }
     }
@@ -2080,6 +2194,18 @@ private fun CarSmartLockMainApp(
 
     fun saveStarLineComfortOptions(deviceId: String, options: List<StarLineSmartComfortOption>) {
         if (deviceId.isBlank() || starLineSettingsSaving || starLineSettingsLoading) return
+        val currentEnabledClimateIds = activeStarLineClimateOptions.mapTo(mutableSetOf()) { it.id }
+        val attemptsToEnableDuplicateClimate = tenetClimateOwnsClimate && options.any { option ->
+            option.isClimateActuatorSetting() && option.enabled && option.id !in currentEnabledClimateIds
+        }
+        if (attemptsToEnableDuplicateClimate) {
+            starLineSettingsError = "Климат в объединённом режиме уже закреплён за TENET IOV. Нельзя повторно включить ту же автоматическую функцию в StarLine."
+            return
+        }
+        if (!remoteVehicleOperationGuard.compareAndSet(false, true)) {
+            starLineSettingsError = "Другая команда автомобиля сейчас выполняется через StarLine или TENET. Повтори сохранение после её завершения."
+            return
+        }
         scope.launch {
             starLineSettingsSaving = true
             starLineSettingsError = null
@@ -2096,6 +2222,7 @@ private fun CarSmartLockMainApp(
                 starLineSettingsError = failure.message ?: "StarLine не подтвердил изменение умного комфорта."
             } finally {
                 starLineSettingsSaving = false
+                remoteVehicleOperationGuard.set(false)
             }
         }
     }
@@ -2291,6 +2418,10 @@ private fun CarSmartLockMainApp(
     fun executeStarLineTimedStart(minutes: Int) {
         if (securityCommandBusy) return
         val device = starLineDevice ?: return
+        if (!remoteVehicleOperationGuard.compareAndSet(false, true)) {
+            securityCommandMessage = "Уже выполняется другая команда автомобиля через StarLine или TENET. Дождись её результата."
+            return
+        }
         securityCommandBusy = true
         securityCommandMessage = "Отправляем запрос запуска на $minutes минут и ожидаем подтверждение StarLine…"
         scope.launch {
@@ -2298,7 +2429,7 @@ private fun CarSmartLockMainApp(
                 val startedAtEpochSeconds = Instant.now().epochSecond
                 val result = starLineApi.startEngineForMinutes(device.id, minutes)
                 result.observedState?.let { updated ->
-                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = device.name)
+                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineState = updated
@@ -2313,7 +2444,7 @@ private fun CarSmartLockMainApp(
                         delay(1_500)
                         val snapshot = runCatching { starLineApi.loadState(device.id, forceFresh = true) }.getOrNull() ?: continue
                         if (starLineDevice?.id == device.id) {
-                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = device.name)
+                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                             starLineState = snapshot
@@ -2341,7 +2472,7 @@ private fun CarSmartLockMainApp(
                     historyEvents = historyStore.append(listOf(VehicleHistoryEvent(
                         id = "starline-timed-start-$minutes-${System.currentTimeMillis()}",
                         occurredAtEpochSeconds = Instant.now().epochSecond,
-                        source = "StarLine · CarSmartLock",
+                        source = "CarSmartLock",
                         title = if (result.confirmed) "Двигатель запущен на $minutes мин." else "Запрос запуска на $minutes мин. отправлен",
                         detail = if (result.confirmed) "Состояние двигателя подтверждено повторным чтением StarLine." else "StarLine принял запрос; физическое выполнение пока не подтверждено. Повторно не отправлять."
                     )))
@@ -2354,11 +2485,16 @@ private fun CarSmartLockMainApp(
                 securityCommandMessage = message
             } finally {
                 securityCommandBusy = false
+                remoteVehicleOperationGuard.set(false)
             }
         }
     }
 
     fun executeStarLineCommand(command: StarLineCommand) {
+        if (command == StarLineCommand.WEBASTO_ENABLE && tenetClimateOwnsClimate) {
+            securityCommandMessage = "Для этого автомобиля климат в объединённом режиме передан TENET IOV. Запуск Webasto через StarLine отключён, чтобы не было двух источников управления; выключение уже активного Webasto остаётся доступным."
+            return
+        }
         val isQuickTelemetryRequest = command in setOf(
             StarLineCommand.UPDATE_POSITION,
             StarLineCommand.GET_SIM_BALANCE,
@@ -2368,6 +2504,10 @@ private fun CarSmartLockMainApp(
             if (quickTelemetryCommandBusy || securityCommandBusy) return
         } else if (securityCommandBusy) return
         val device = starLineDevice ?: return
+        if (!isQuickTelemetryRequest && !remoteVehicleOperationGuard.compareAndSet(false, true)) {
+            securityCommandMessage = "Уже выполняется другая команда автомобиля через StarLine или TENET. Дождись её результата."
+            return
+        }
         if (command == StarLineCommand.UPDATE_POSITION) {
             val requestedAt = Instant.now().epochSecond
             lastAutomaticGpsRequestAtEpochSeconds = requestedAt
@@ -2388,7 +2528,7 @@ private fun CarSmartLockMainApp(
                 val result = starLineApi.sendCommand(device.id, command)
                 val updated = result.observedState
                 if (updated != null) {
-                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = device.name)
+                    val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, updated, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                     starLineState = updated
@@ -2415,7 +2555,7 @@ private fun CarSmartLockMainApp(
                         delay(1_500)
                         val snapshot = runCatching { starLineApi.loadState(device.id, forceFresh = true) }.getOrNull() ?: continue
                         if (starLineDevice?.id == device.id) {
-                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = device.name)
+                            val __stateDiffEvents = StarLineHistoryDiff.between(starLineState, snapshot, sourceLabel = "CarSmartLock")
                         historyEvents = historyStore.append(__stateDiffEvents)
                         notifyFromStateHistoryEvents(__stateDiffEvents)
                             starLineState = snapshot
@@ -2444,7 +2584,7 @@ private fun CarSmartLockMainApp(
                         listOf(VehicleHistoryEvent(
                             id = "starline-command-${command.name}-${System.currentTimeMillis()}",
                             occurredAtEpochSeconds = Instant.now().epochSecond,
-                            source = "StarLine · CarSmartLock",
+                            source = "CarSmartLock",
                             title = when {
                                 result.confirmed -> when (command) {
                                     StarLineCommand.ARM -> "Охрана включена"
@@ -2504,7 +2644,12 @@ private fun CarSmartLockMainApp(
                     snackbarHostState.showSnackbar("Команда не подтверждена: ${toFriendlyCommandMessage(message)}")
                 }
             } finally {
-                if (isQuickTelemetryRequest) quickTelemetryCommandBusy = false else securityCommandBusy = false
+                if (isQuickTelemetryRequest) {
+                    quickTelemetryCommandBusy = false
+                } else {
+                    securityCommandBusy = false
+                    remoteVehicleOperationGuard.set(false)
+                }
             }
         }
     }
@@ -2605,6 +2750,7 @@ private fun CarSmartLockMainApp(
                         onClimateAction = ::executeTenetIovAction,
                         onAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
                         iovDataConsentGranted = tenetIovDataConsentGranted,
+                        climatePreferencesScope = tenetClimatePreferencesScope,
                         onGrantIovDataConsent = ::grantTenetIovConsent,
                         onRevokeIovDataConsent = ::revokeTenetIovConsent,
                         onOpenAccount = { tenetSetupVisible = true },
@@ -2627,7 +2773,11 @@ private fun CarSmartLockMainApp(
                         saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) },
                         tenetConnector = tenetConnector.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE },
+                        tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified },
                         tenetClimateBusy = tenetIovCommandBusy,
+                        climatePreferencesScope = tenetClimatePreferencesScope,
+                        tenetClimateOwnsClimate = tenetClimateOwnsClimate,
+                        tenetClimateBlockedReason = tenetClimateBlockedReason,
                         onTenetClimateAction = ::executeTenetIovAction
                     )
                 } else StarLineControlScreen(
@@ -2656,6 +2806,7 @@ private fun CarSmartLockMainApp(
                     tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified },
                     tenetCommandBusy = tenetIovCommandBusy,
                     tenetCommandFeedback = tenetIovCommandFeedback,
+                    tenetClimateOwnsClimate = tenetClimateOwnsClimate,
                     onTenetCommand = ::executeTenetIovCommand,
                     onTenetClimateAction = ::executeTenetIovAction,
                     onTenetAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
@@ -2671,6 +2822,7 @@ private fun CarSmartLockMainApp(
                         onClimateAction = ::executeTenetIovAction,
                         onAcknowledgeUnresolved = ::acknowledgeTenetIovCommandAfterManualReview,
                         iovDataConsentGranted = tenetIovDataConsentGranted,
+                        climatePreferencesScope = tenetClimatePreferencesScope,
                         onGrantIovDataConsent = ::grantTenetIovConsent,
                         onRevokeIovDataConsent = ::revokeTenetIovConsent,
                         onOpenAccount = { tenetSetupVisible = true },
@@ -2898,7 +3050,11 @@ private fun CarSmartLockMainApp(
                         saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) },
                         tenetConnector = tenetConnector.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE },
+                        tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified },
                         tenetClimateBusy = tenetIovCommandBusy,
+                        climatePreferencesScope = tenetClimatePreferencesScope,
+                        tenetClimateOwnsClimate = tenetClimateOwnsClimate,
+                        tenetClimateBlockedReason = tenetClimateBlockedReason,
                         onTenetClimateAction = ::executeTenetIovAction
                     )
                     ProfileToolRoute.OBD -> StarLineObdScreen(
@@ -2985,7 +3141,7 @@ private fun CarSmartLockMainApp(
             onDismiss = { starLineSetupVisible = false },
             onConnected = { device, state ->
                 val previous = starLineState.takeIf { starLineDevice?.id == device.id }
-                val transitions = StarLineHistoryDiff.between(previous, state, sourceLabel = device.name)
+                val transitions = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
                 val events = if (starLineDevice?.id != device.id) {
                     transitions + VehicleHistoryEvent(
                         id = "starline-connected-${System.currentTimeMillis()}",
@@ -3866,7 +4022,8 @@ private fun StarLineControlScreen(
     onTenetCommand: (VehicleCommand) -> Unit = {},
     onTenetClimateAction: (TenetIovAction) -> Unit = {},
     onTenetAcknowledgeUnresolved: () -> Unit = {},
-    includeTenetClimateControls: Boolean = true
+    includeTenetClimateControls: Boolean = true,
+    tenetClimateOwnsClimate: Boolean = false
 ) {
     val resolvedEngineState = resolveEngineRunningState(state, engineRunningConfirmed)
     val engineRunningForUi = resolvedEngineState == true
@@ -4148,8 +4305,15 @@ private fun StarLineControlScreen(
                                 }
                                 if (state?.webastoActive == true) {
                                     OutlinedButton(onClick = { onCommand(StarLineCommand.WEBASTO_DISABLE) }, enabled = !commandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                } else if (tenetClimateOwnsClimate) {
+                                    Text(
+                                        if (state?.webastoActive == false) "Климат передан TENET IOV; запуск через StarLine отключён." else "Нет подтверждения состояния; второй источник обогрева заблокирован.",
+                                        fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else if (state?.webastoActive == false) {
+                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !commandBusy && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
                                 } else {
-                                    Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !commandBusy && state?.webastoActive == false && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                    Text("Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

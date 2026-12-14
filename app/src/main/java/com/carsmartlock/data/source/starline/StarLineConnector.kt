@@ -178,6 +178,21 @@ data class StarLineSmartComfortOption(
     val modifier: StarLineComfortModifier? = null
 )
 
+/** True for StarLine comfort options that can automatically actuate heating/cooling. */
+fun StarLineSmartComfortOption.isClimateActuatorSetting(): Boolean {
+    if (id.equals("eng_climate_cfg", ignoreCase = true)) return false // shared temperature setpoint, not an actuator toggle
+    val normalizedId = id.lowercase()
+    val normalizedGroup = group.orEmpty().lowercase()
+    return normalizedId in setOf(
+        "eng_seat_heater",
+        "eng_seat_cooler",
+        "eng_steering_wheel_heater",
+        "eng_window_mirror_heater",
+        "eng_climate_cfg_auto"
+    ) || listOf("сидень", "руль", "стёкл", "стекл", "зеркал", "климат", "seat", "steer", "glass", "mirror", "climate")
+        .any { token -> normalizedGroup.contains(token) }
+}
+
 enum class StarLineSettingValueType { TEXT, NUMBER, BOOLEAN }
 
 data class StarLineSettingValue(

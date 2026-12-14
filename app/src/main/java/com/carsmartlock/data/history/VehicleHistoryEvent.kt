@@ -21,7 +21,7 @@ object StarLineHistoryDiff {
         previous: StarLineState?,
         current: StarLineState,
         observedAtEpochSeconds: Long = Instant.now().epochSecond,
-        sourceLabel: String = "StarLine"
+        sourceLabel: String = "CarSmartLock"
     ): List<VehicleHistoryEvent> {
         if (previous == null || current.isCachedResponse) return emptyList()
 

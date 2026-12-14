@@ -86,7 +86,7 @@ class VehicleFeatureMonitorWorker(
                 val prefs = context.getSharedPreferences("carsmartlock_bg_state_v1", Context.MODE_PRIVATE)
                 val prevJson = prefs.getString("last_state_$deviceId", null)
                 val previous = prevJson?.let { decodeBgState(it) }
-                val diffs = StarLineHistoryDiff.between(previous, state, sourceLabel = "StarLine")
+                val diffs = StarLineHistoryDiff.between(previous, state, sourceLabel = "CarSmartLock")
                 if (diffs.isNotEmpty()) {
                     historyStore.append(diffs)
                     diffs.forEach { event ->

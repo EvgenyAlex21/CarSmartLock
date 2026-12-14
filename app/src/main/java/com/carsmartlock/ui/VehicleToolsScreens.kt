@@ -74,10 +74,12 @@ import com.carsmartlock.data.local.ReminderMetric
 import com.carsmartlock.data.local.VehicleGeofence
 import com.carsmartlock.data.local.VehicleReminder
 import com.carsmartlock.data.local.LocalVehicleProfile
+import com.carsmartlock.data.model.VehicleSnapshot
 import com.carsmartlock.data.source.starline.StarLineRemoteStartSettings
 import com.carsmartlock.data.source.starline.StarLineRemoteStartTimer
 import com.carsmartlock.data.source.starline.StarLineSensorSettings
 import com.carsmartlock.data.source.starline.StarLineSmartComfortOption
+import com.carsmartlock.data.source.starline.isClimateActuatorSetting
 import com.carsmartlock.data.source.starline.StarLinePushConfig
 import com.carsmartlock.data.source.starline.StarLineSettingsPresentation
 import com.carsmartlock.data.source.tenet.TenetConnector
@@ -1240,22 +1242,47 @@ fun SmartComfortOverviewScreen(
     error: String?,
     saveMessage: String? = null,
     tenetConnector: TenetConnector? = null,
+    tenetSnapshot: VehicleSnapshot? = null,
     tenetClimateBusy: Boolean = false,
+    climatePreferencesScope: String? = null,
+    tenetClimateOwnsClimate: Boolean = false,
+    tenetClimateBlockedReason: String? = null,
     onTenetClimateAction: (TenetIovAction) -> Unit = {}
 ) {
     var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
     var confirmSave by remember { mutableStateOf(false) }
     val changed = comfortOptions.isNotEmpty() && draft != comfortOptions
+    // eng_climate_cfg is the StarLine's explicitly named target temperature setting;
+    // do not confuse it with measured cabin temperature (ctemp).
+    val starLineClimateTemperature = comfortOptions.firstOrNull { it.id == "eng_climate_cfg" }
+        ?.modifier?.value?.toFloat()?.takeIf { it.isFinite() && it in 16f..32f }
+
+    fun updateStarLineClimateTemperature(value: Float) {
+        val rounded = value.toInt()
+        draft = draft.map { option ->
+            if (option.id == "eng_climate_cfg" && option.modifier != null) {
+                option.copy(modifier = option.modifier.copy(value = rounded))
+            } else option
+        }
+    }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Умный комфорт", "Подогревы, вентиляция и климат автомобиля", onBack) }
         if (changed) {
             item {
-                Button(onClick = { confirmSave = true }, enabled = !loading && !saving && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                Button(onClick = { confirmSave = true }, enabled = !loading && !saving && !tenetClimateBusy && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
                     Text(if (saving) "Сохраняем настройки…" else "Применить изменения")
                 }
             }
         }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Опции комфорта доступны только для просмотра.") }
+        if (tenetClimateOwnsClimate) item {
+            Text(
+                "В объединённом режиме климатом управляет TENET IOV. Чтобы не запускать одни и те же подогревы двумя системами, ранее включённые автофункции StarLine можно только отключить. Общую уставку eng_climate_cfg можно синхронизировать через ползунок выше.",
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         item {
             Text(
                 "Переключатели передают в StarLine настройки доступных функций комфорта. Фактическое включение подогревов зависит от сценария автозапуска.",
@@ -1279,9 +1306,26 @@ fun SmartComfortOverviewScreen(
         }
         if (tenetConnector != null) {
             item {
+                Text(
+                    if (starLineClimateTemperature != null) {
+                        "Общая уставка: при активной IOV-сессии приоритет у свежего значения TENET; пока IOV недоступен, сохраняется твой последний выбор, затем используется eng_climate_cfg StarLine. Ползунок меняет одно значение для обеих систем: нажми «Применить изменения», чтобы записать его в StarLine."
+                    } else {
+                        "StarLine не передал подтверждённую уставку eng_climate_cfg. Температура TENET хранится отдельно до получения реального значения; измеренная температура салона не подменяет заданную."
+                    },
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            item {
                 TenetIovClimateControls(
                     connector = tenetConnector,
+                    snapshot = tenetSnapshot,
                     busy = tenetClimateBusy,
+                    preferredTemperatureCelsius = starLineClimateTemperature,
+                    onTemperatureChanged = ::updateStarLineClimateTemperature,
+                    climatePreferencesScope = climatePreferencesScope,
+                    actuationBlockedReason = tenetClimateBlockedReason,
                     onClimateAction = onTenetClimateAction
                 )
             }
@@ -1296,8 +1340,15 @@ fun SmartComfortOverviewScreen(
                             Text(when (state?.webastoActive) { true -> "Сейчас включён"; false -> "Сейчас выключен"; null -> "Состояние не получено" }, modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             when (state?.webastoActive) {
                                 true -> OutlinedButton(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_DISABLE) }, enabled = !saving && !readOnly, shape = RoundedCornerShape(12.dp)) { Text("Выключить") }
-                                false -> Button(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_ENABLE) }, enabled = !saving && !readOnly && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить") }
-                                null -> Text("Нет данных", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                false -> if (tenetClimateOwnsClimate) {
+                                    Text("Запуск через StarLine отключён: климатом управляет TENET IOV.", fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                                } else {
+                                    Button(onClick = { onWebastoCommand(com.carsmartlock.data.source.starline.StarLineCommand.WEBASTO_ENABLE) }, enabled = !saving && !readOnly && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить") }
+                                }
+                                null -> Text(
+                                    if (tenetClimateOwnsClimate) "Состояние не подтверждено; второй источник климата заблокирован." else "Нет данных",
+                                    fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -1323,10 +1374,15 @@ fun SmartComfortOverviewScreen(
                                 Text(option.name ?: option.id, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 Text(option.group ?: "Функция автомобиля", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            val isDuplicateClimateActuator = option.isClimateActuatorSetting()
                             Switch(
                                 checked = option.enabled,
-                                onCheckedChange = { enabled -> draft = draft.map { if (it.id == option.id) it.copy(enabled = enabled) else it } },
-                                enabled = !saving && !readOnly
+                                onCheckedChange = { enabled ->
+                                    if (!tenetClimateOwnsClimate || !isDuplicateClimateActuator || !enabled) {
+                                        draft = draft.map { if (it.id == option.id) it.copy(enabled = enabled) else it }
+                                    }
+                                },
+                                enabled = !saving && !readOnly && (!tenetClimateOwnsClimate || !isDuplicateClimateActuator || option.enabled)
                             )
                         }
                         option.modifier?.let { modifier ->
@@ -1337,18 +1393,27 @@ fun SmartComfortOverviewScreen(
                                 val value = (modifier.value ?: minValue).coerceIn(minValue, maxValue)
                                 val step = (modifier.step ?: 1).coerceAtLeast(1)
                                 Text("Значение: $value · диапазон $minValue–$maxValue · шаг $step", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Slider(
-                                    value = value.toFloat(),
-                                    onValueChange = { next ->
-                                        val snapped = (minValue + ((next.toInt() - minValue) / step) * step).coerceIn(minValue, maxValue)
-                                        draft = draft.map { current ->
-                                            if (current.id == option.id) current.copy(modifier = current.modifier?.copy(value = snapped)) else current
-                                        }
-                                    },
-                                    valueRange = minValue.toFloat()..maxValue.toFloat(),
-                                    steps = (((maxValue - minValue) / step) - 1).coerceAtLeast(0),
-                                    enabled = !saving && !readOnly
-                                )
+                                if (tenetConnector != null && option.id == "eng_climate_cfg") {
+                                    Text(
+                                        "Общая заданная температура настраивается ползунком в карточке TENET выше. После изменения нажми «Применить изменения», чтобы записать ту же уставку в StarLine.",
+                                        fontSize = 10.sp,
+                                        lineHeight = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Slider(
+                                        value = value.toFloat(),
+                                        onValueChange = { next ->
+                                            val snapped = (minValue + ((next.toInt() - minValue) / step) * step).coerceIn(minValue, maxValue)
+                                            draft = draft.map { current ->
+                                                if (current.id == option.id) current.copy(modifier = current.modifier?.copy(value = snapped)) else current
+                                            }
+                                        },
+                                        valueRange = minValue.toFloat()..maxValue.toFloat(),
+                                        steps = (((maxValue - minValue) / step) - 1).coerceAtLeast(0),
+                                        enabled = !saving && !readOnly && !tenetClimateOwnsClimate
+                                    )
+                                }
                             } else if (modifier.value != null || modifier.type != null) {
                                 Text("Дополнительный параметр: ${modifier.value ?: "—"} · тип ${modifier.type ?: "не указан"}. Изменение отключено: формат не подтверждён.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }

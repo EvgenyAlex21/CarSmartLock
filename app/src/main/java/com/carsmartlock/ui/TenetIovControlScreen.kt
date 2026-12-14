@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import android.content.Context
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -33,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,6 +126,7 @@ fun TenetIovControlSection(
                 if (includeClimateControls) {
                     TenetClimateActionCard(
                         connector = connector,
+                        snapshot = snapshot,
                         busy = busy,
                         onClimateAction = onClimateAction
                     )
@@ -192,6 +195,7 @@ fun TenetIovControlScreen(
     onClimateAction: (TenetIovAction) -> Unit = {},
     onAcknowledgeUnresolved: () -> Unit = {},
     iovDataConsentGranted: Boolean = false,
+    climatePreferencesScope: String? = null,
     onGrantIovDataConsent: () -> Unit = {},
     onRevokeIovDataConsent: () -> Unit = {},
     onOpenAccount: () -> Unit,
@@ -295,7 +299,9 @@ fun TenetIovControlScreen(
         item {
             TenetClimateActionCard(
                 connector = connector,
+                snapshot = snapshot,
                 busy = busy,
+                climatePreferencesScope = climatePreferencesScope,
                 onClimateAction = onClimateAction
             )
         }
@@ -446,12 +452,22 @@ private fun TenetIovBodyActionButton(
 @Composable
 fun TenetIovClimateControls(
     connector: TenetConnector?,
+    snapshot: VehicleSnapshot? = null,
     busy: Boolean,
+    preferredTemperatureCelsius: Float? = null,
+    onTemperatureChanged: (Float) -> Unit = {},
+    climatePreferencesScope: String? = null,
+    actuationBlockedReason: String? = null,
     onClimateAction: (TenetIovAction) -> Unit
 ) {
     TenetClimateActionCard(
         connector = connector,
+        snapshot = snapshot,
         busy = busy,
+        preferredTemperatureCelsius = preferredTemperatureCelsius,
+        onTemperatureChanged = onTemperatureChanged,
+        climatePreferencesScope = climatePreferencesScope,
+        actuationBlockedReason = actuationBlockedReason,
         onClimateAction = onClimateAction
     )
 }
@@ -459,19 +475,91 @@ fun TenetIovClimateControls(
 @Composable
 private fun TenetClimateActionCard(
     connector: TenetConnector?,
+    snapshot: VehicleSnapshot?,
     busy: Boolean,
+    preferredTemperatureCelsius: Float? = null,
+    onTemperatureChanged: (Float) -> Unit = {},
+    climatePreferencesScope: String? = null,
+    actuationBlockedReason: String? = null,
     onClimateAction: (TenetIovAction) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    var temperature by remember { mutableStateOf(28f) }
-    var duration by remember { mutableStateOf(10f) }
-    var steeringWheel by remember { mutableStateOf(false) }
-    var windshield by remember { mutableStateOf(false) }
-    var rearGlass by remember { mutableStateOf(false) }
-    var driverSeat by remember { mutableStateOf(false) }
-    var passengerSeat by remember { mutableStateOf(false) }
-    var driverVentilation by remember { mutableStateOf(false) }
-    var passengerVentilation by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current.applicationContext
+    // Prefer the stable vehicle scope supplied by MainActivity (StarLine device ID in combined mode).
+    // The verified VIN remains the fallback for TENET-only use. This prevents a temporary null
+    // IOV VIN during session startup from switching the preferences bucket to "unverified".
+    fun normalizedStorageIdentity(raw: String?): String = raw.orEmpty()
+        .filter(Char::isLetterOrDigit)
+        .take(40)
+        .ifBlank { "unverified" }
+    val storageIdentity = normalizedStorageIdentity(climatePreferencesScope ?: connector?.targetVin)
+    val draftPreferences = remember(appContext, storageIdentity, connector?.targetVin) {
+        val current = appContext.getSharedPreferences("carsmartlock_tenet_climate_draft_$storageIdentity", Context.MODE_PRIVATE)
+        // Migrate preferences written by the previous VIN-only key when the combined-mode
+        // storage scope changes to a stable StarLine device identity.
+        val legacyIdentities = listOf(normalizedStorageIdentity(connector?.targetVin), "unverified")
+            .distinct()
+            .filter { it != storageIdentity }
+        val keys = listOf(
+            "temperature_celsius", "duration_minutes", "steering_wheel", "windshield",
+            "rear_glass", "driver_seat", "passenger_seat", "driver_ventilation", "passenger_ventilation"
+        )
+        val editor = current.edit()
+        var migrated = false
+        legacyIdentities.forEach { legacyIdentity ->
+            val legacy = appContext.getSharedPreferences("carsmartlock_tenet_climate_draft_$legacyIdentity", Context.MODE_PRIVATE)
+            keys.forEach { key ->
+                if (!current.contains(key) && legacy.contains(key)) {
+                    when (val value = legacy.all[key]) {
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Float -> editor.putFloat(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is String -> editor.putString(key, value)
+                    }
+                    migrated = true
+                }
+            }
+        }
+        if (migrated) editor.commit()
+        current
+    }
+    val liveZoneSetpoints = listOfNotNull(
+        snapshot?.driverSetTemperatureCelsius,
+        snapshot?.passengerSetTemperatureCelsius
+    ).filter { it.value.isFinite() && it.value in 16.0..32.0 }
+    val liveSetpointConflict = liveZoneSetpoints.size > 1 &&
+        kotlin.math.abs(liveZoneSetpoints[0].value - liveZoneSetpoints[1].value) > 0.5
+    val liveSetpoint = liveZoneSetpoints.maxByOrNull { it.observedAt }
+        ?.value?.toFloat()?.takeIf { it.isFinite() && it in 16f..32f }
+    val storedTemperature = draftPreferences.getFloat("temperature_celsius", Float.NaN)
+        .takeIf { it.isFinite() && it in 16f..32f }
+    var temperature by remember(draftPreferences, liveSetpoint, preferredTemperatureCelsius, connector?.isReady) {
+        val initialTemperature = if (connector?.isReady == true) {
+            // Live IOV data wins once a real session is active; otherwise retain the user's
+            // local pending selection before falling back to StarLine's saved target setting.
+            liveSetpoint ?: storedTemperature ?: preferredTemperatureCelsius ?: 28f
+        } else {
+            storedTemperature ?: preferredTemperatureCelsius ?: liveSetpoint ?: 28f
+        }
+        mutableStateOf(initialTemperature.coerceIn(16f, 32f))
+    }
+    var duration by remember(draftPreferences) {
+        mutableStateOf(draftPreferences.getFloat("duration_minutes", 10f).coerceIn(5f, 30f))
+    }
+    var steeringWheel by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("steering_wheel", false)) }
+    var windshield by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("windshield", false)) }
+    var rearGlass by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("rear_glass", false)) }
+    var driverSeat by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("driver_seat", false)) }
+    var passengerSeat by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("passenger_seat", false)) }
+    var driverVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("driver_ventilation", false)) }
+    var passengerVentilation by remember(draftPreferences) { mutableStateOf(draftPreferences.getBoolean("passenger_ventilation", false)) }
+
+    var draftSaveFailed by remember(draftPreferences) { mutableStateOf(false) }
+    fun saveBooleanPreference(key: String, value: Boolean) {
+        // commit() makes a quick switch change durable before a user navigates away.
+        draftSaveFailed = !draftPreferences.edit().putBoolean(key, value).commit()
+    }
 
     val heating = TenetIovAction.OnePressHeating(
         OnePressHeatingSettings(
@@ -520,25 +608,67 @@ private fun TenetClimateActionCard(
                 Text("Температура", modifier = Modifier.weight(1f), fontSize = 12.sp)
                 Text("${temperature.toInt()} °C", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Slider(value = temperature, onValueChange = { temperature = it }, valueRange = 16f..32f, steps = 15, enabled = !busy)
+            if (liveSetpointConflict) {
+                Text(
+                    "TENET передал разные уставки водителя и пассажира. Показана последняя обновлённая; выбранное значение будет общей уставкой следующей команды.",
+                    color = colors.tertiary,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp
+                )
+            }
+            Slider(
+                value = temperature,
+                onValueChange = { value ->
+                    temperature = value
+                    draftPreferences.edit().putFloat("temperature_celsius", value).apply()
+                    onTemperatureChanged(value)
+                },
+                onValueChangeFinished = {
+                    draftSaveFailed = !draftPreferences.edit().putFloat("temperature_celsius", temperature).commit()
+                },
+                valueRange = 16f..32f,
+                steps = 15,
+                enabled = !busy
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Время работы", modifier = Modifier.weight(1f), fontSize = 12.sp)
                 Text("${duration.toInt()} мин", fontWeight = FontWeight.Bold, fontSize = 15.sp)
             }
-            Slider(value = duration, onValueChange = { duration = it }, valueRange = 5f..30f, steps = 4, enabled = !busy)
+            Slider(
+                value = duration,
+                onValueChange = { value ->
+                    duration = value
+                    draftPreferences.edit().putFloat("duration_minutes", value).apply()
+                },
+                onValueChangeFinished = {
+                    draftSaveFailed = !draftPreferences.edit().putFloat("duration_minutes", duration).commit()
+                },
+                valueRange = 5f..30f,
+                steps = 4,
+                enabled = !busy
+            )
             HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.6f))
-            Text("Дополнительные функции", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
-            ClimateToggleRow("Подогрев руля", steeringWheel, !busy) { steeringWheel = it }
-            ClimateToggleRow("Обогрев лобового стекла", windshield, !busy) { windshield = it }
-            ClimateToggleRow("Обогрев заднего стекла", rearGlass, !busy) { rearGlass = it }
-            ClimateToggleRow("Подогрев сиденья водителя", driverSeat, !busy) { driverSeat = it }
-            ClimateToggleRow("Подогрев сиденья пассажира", passengerSeat, !busy) { passengerSeat = it }
-            ClimateToggleRow("Вентиляция сиденья водителя", driverVentilation, !busy) { driverVentilation = it }
-            ClimateToggleRow("Вентиляция сиденья пассажира", passengerVentilation, !busy) { passengerVentilation = it }
+            Text("Параметры следующей команды", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.onSurfaceVariant)
+            Text(
+                "Выбор сохраняется на этом устройстве отдельно для выбранного автомобиля. Переключатели задают состав следующей команды и не означают, что подогрев уже включён в автомобиле.",
+                color = colors.onSurfaceVariant,
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            )
+            if (draftSaveFailed) {
+                Text("Не удалось записать параметры в память устройства. Проверь свободное место и повтори изменение.", color = colors.error, fontSize = 10.sp, lineHeight = 14.sp)
+            }
+            ClimateToggleRow("Подогрев руля", steeringWheel, !busy) { value -> steeringWheel = value; saveBooleanPreference("steering_wheel", value) }
+            ClimateToggleRow("Обогрев лобового стекла", windshield, !busy) { value -> windshield = value; saveBooleanPreference("windshield", value) }
+            ClimateToggleRow("Обогрев заднего стекла", rearGlass, !busy) { value -> rearGlass = value; saveBooleanPreference("rear_glass", value) }
+            ClimateToggleRow("Подогрев сиденья водителя", driverSeat, !busy) { value -> driverSeat = value; saveBooleanPreference("driver_seat", value) }
+            ClimateToggleRow("Подогрев сиденья пассажира", passengerSeat, !busy) { value -> passengerSeat = value; saveBooleanPreference("passenger_seat", value) }
+            ClimateToggleRow("Вентиляция сиденья водителя", driverVentilation, !busy) { value -> driverVentilation = value; saveBooleanPreference("driver_ventilation", value) }
+            ClimateToggleRow("Вентиляция сиденья пассажира", passengerVentilation, !busy) { value -> passengerVentilation = value; saveBooleanPreference("passenger_ventilation", value) }
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Button(
                     onClick = { onClimateAction(heating) },
-                    enabled = heatingSupported && !busy,
+                    enabled = heatingSupported && !busy && actuationBlockedReason == null,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Outlined.Whatshot, null)
@@ -547,7 +677,7 @@ private fun TenetClimateActionCard(
                 }
                 OutlinedButton(
                     onClick = { onClimateAction(cooling) },
-                    enabled = coolingSupported && !busy,
+                    enabled = coolingSupported && !busy && actuationBlockedReason == null,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Outlined.AcUnit, null)
@@ -556,7 +686,7 @@ private fun TenetClimateActionCard(
                 }
             }
             if (connector?.isReady != true) {
-                Text("IOV-сессия не активна. Настройки можно подготовить, но команды не отправляются.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+                Text("IOV-сессия не активна. Сохранённые параметры останутся в приложении, но команды и фактическое включение функций недоступны до подтверждения IOV.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
             } else if (!heatingSupported && !coolingSupported) {
                 Text("Адаптер не подтвердил подогрев или охлаждение с выбранными параметрами для этого VIN. Кнопки остаются недоступны.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
             } else {

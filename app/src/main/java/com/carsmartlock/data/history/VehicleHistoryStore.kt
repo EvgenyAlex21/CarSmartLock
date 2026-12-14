@@ -22,7 +22,7 @@ class VehicleHistoryStore(context: Context) {
                         VehicleHistoryEvent(
                             id = id,
                             occurredAtEpochSeconds = time,
-                            source = item.optString("source", "CarSmartLock"),
+                            source = normalizeSource(item.optString("source", "CarSmartLock")),
                             title = title,
                             detail = item.optString("detail", "")
                         )
@@ -36,6 +36,7 @@ class VehicleHistoryStore(context: Context) {
     fun append(events: List<VehicleHistoryEvent>): List<VehicleHistoryEvent> {
         if (events.isEmpty()) return readAll()
         val merged = (events + readAll())
+            .map { it.copy(source = normalizeSource(it.source)) }
             .distinctBy { it.id }
             .sortedByDescending { it.occurredAtEpochSeconds }
             .take(MAX_EVENTS)
@@ -45,13 +46,21 @@ class VehicleHistoryStore(context: Context) {
                 JSONObject()
                     .put("id", event.id)
                     .put("time", event.occurredAtEpochSeconds)
-                    .put("source", event.source)
+                    .put("source", normalizeSource(event.source))
                     .put("title", event.title)
                     .put("detail", event.detail)
             )
         }
         preferences.edit().putString(KEY_EVENTS, array.toString()).apply()
         return merged
+    }
+
+    private fun normalizeSource(source: String): String {
+        val normalized = source.trim()
+        return if (
+            normalized.contains("starline", ignoreCase = true) ||
+            normalized.contains("сигнализац", ignoreCase = true)
+        ) "CarSmartLock" else normalized.ifBlank { "CarSmartLock" }
     }
 
     @Synchronized
