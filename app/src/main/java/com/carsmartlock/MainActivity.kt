@@ -249,7 +249,6 @@ private const val AUTO_GPS_LAST_REQUEST_VAULT_PREFIX = "starline.auto_gps_last_r
 private const val AUTO_HISTORY_SYNC_INTERVAL_SECONDS = 300L
 private const val AUTO_HISTORY_WINDOW_SECONDS = 7L * 24L * 60L * 60L
 private const val AUTO_HISTORY_SYNC_ATTEMPT_VAULT_PREFIX = "starline.auto_history_last_attempt."
-private const val AUTO_HISTORY_SYNC_SUCCESS_VAULT_PREFIX = "starline.auto_history_last_success."
 private const val LEGACY_AUTO_HISTORY_SYNC_VAULT_PREFIX = "starline.auto_history_last_sync."
 
 private fun buildAutoGpsCooldownVaultKey(deviceId: String): String {
@@ -916,7 +915,6 @@ private fun CarSmartLockMainApp(
     var starLineTrackError by remember { mutableStateOf<String?>(null) }
     var historyCloudLoading by remember { mutableStateOf(false) }
     var historyCloudError by remember { mutableStateOf<String?>(null) }
-    var historyCloudLoadedCount by remember { mutableStateOf<Int?>(null) }
     var pendingSecurityCommand by remember { mutableStateOf<StarLineCommand?>(null) }
     var securityCommandBusy by remember { mutableStateOf(false) }
     var quickTelemetryCommandBusy by remember { mutableStateOf(false) }
@@ -1017,9 +1015,6 @@ private fun CarSmartLockMainApp(
     val autoHistoryAttemptVaultKey = remember(starLineDevice?.id) {
         starLineDevice?.id?.let { buildAutoHistorySyncVaultKey(it, AUTO_HISTORY_SYNC_ATTEMPT_VAULT_PREFIX) }
     }
-    val autoHistorySuccessVaultKey = remember(starLineDevice?.id) {
-        starLineDevice?.id?.let { buildAutoHistorySyncVaultKey(it, AUTO_HISTORY_SYNC_SUCCESS_VAULT_PREFIX) }
-    }
     val legacyAutoHistorySyncVaultKey = remember(starLineDevice?.id) {
         starLineDevice?.id?.let { buildAutoHistorySyncVaultKey(it, LEGACY_AUTO_HISTORY_SYNC_VAULT_PREFIX) }
     }
@@ -1028,9 +1023,6 @@ private fun CarSmartLockMainApp(
             autoHistoryAttemptVaultKey?.let(secretVault::get)?.toLongOrNull()
                 ?: legacyAutoHistorySyncVaultKey?.let(secretVault::get)?.toLongOrNull()
         }.getOrNull())
-    }
-    var historyCloudLastLoadedAt by remember(secretVault, autoHistorySuccessVaultKey) {
-        mutableStateOf(runCatching { autoHistorySuccessVaultKey?.let(secretVault::get)?.toLongOrNull() }.getOrNull())
     }
     val starLineApi = remember(secretVault) { StarLineHttpApiClient(secretVault) }
     val tenetAccountApi = remember(secretVault) { TenetAccountApiClient(secretVault) }
@@ -2091,11 +2083,6 @@ private fun CarSmartLockMainApp(
                 }
                 if (starLineDevice?.id == device.id) {
                     historyEvents = historyStore.append(mapped)
-                    historyCloudLoadedCount = mapped.size
-                    historyCloudLastLoadedAt = Instant.now().epochSecond
-                    autoHistorySuccessVaultKey?.let { key ->
-                        runCatching { secretVault.put(key, historyCloudLastLoadedAt.toString()) }
-                    }
                     historyCloudError = null
                 }
             } catch (cancelled: CancellationException) {
@@ -2197,7 +2184,6 @@ private fun CarSmartLockMainApp(
             engineRuntimeEndsAtEpochSeconds = null
             pendingSecurityCommand = null
             securityCommandMessage = null
-            historyCloudLoadedCount = null
             historyCloudError = null
             return@LaunchedEffect
         }
@@ -3156,7 +3142,6 @@ private fun CarSmartLockMainApp(
                         onTenetClimatePlan = ::executeTenetIovClimatePlan
                     )
                 } else StarLineControlScreen(
-                    integrationMode = integrationMode,
                     onConnect = { starLineSetupVisible = true },
                     device = starLineDevice,
                     state = starLineState,
@@ -3209,6 +3194,7 @@ private fun CarSmartLockMainApp(
                     device = starLineDevice,
                     state = starLineState,
                     events = historyEvents,
+                    lastRefreshAtEpochSeconds = starLineLastRefreshAtEpochSeconds,
                     deviceSettings = starLineDeviceSettings.takeIf { starLineSettingsDeviceId == starLineDevice?.id },
                     settingsLoading = starLineSettingsLoading,
                     starLineError = starLineError
@@ -3226,8 +3212,7 @@ private fun CarSmartLockMainApp(
                     events = historyEvents,
                     cloudLoading = historyCloudLoading,
                     cloudError = historyCloudError,
-                    cloudLastLoadedAt = historyCloudLastLoadedAt,
-                    cloudLoadedCount = historyCloudLoadedCount
+                    cloudLastLoadedAt = starLineLastRefreshAtEpochSeconds
                 )
                 RootTab.PROFILE -> if (
                     integrationMode == VehicleIntegrationMode.TENET && profileToolRoute in setOf(
@@ -3821,7 +3806,6 @@ private fun TenetHistoryPendingScreen(
             cloudLoading = false,
             cloudError = null,
             cloudLastLoadedAt = null,
-            cloudLoadedCount = null,
             subtitle = "Подтверждённые события TENET и команды CarSmartLock",
             emptyDescription = "После активации IOV здесь появятся подтверждённые команды и изменения состояния, полученные через TENET. Серверная история поездок будет доступна только если её предоставит официальный IOV SDK."
         )
@@ -3899,7 +3883,7 @@ private fun HomeScreen(
         starLineObservedAt == null || observedAt >= starLineObservedAt
     } == true
     val displayedTenetAt = tenetSnapshot?.updatedAt?.epochSecond
-    val displayedRefreshAt = listOfNotNull(lastRefreshAtEpochSeconds, displayedTenetAt).maxOrNull()
+    val displayedRefreshAt = lastRefreshAtEpochSeconds ?: displayedTenetAt
     val updatedAtLabel = displayedRefreshAt?.let(::formatUiTimestamp)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -3919,7 +3903,8 @@ private fun HomeScreen(
         val heaterActive = starLineState?.webastoActive == true ||
             (starLineState?.webastoTimerRaw?.let { it > 0 } == true) ||
             starLineState?.smartComfortActive == true ||
-            smartComfortInferredFromConfiguration
+            smartComfortInferredFromConfiguration ||
+            smartComfortHeatingConfigured
         item {
             VehicleHeroCard(
                 onConnections = onConnections,
@@ -4412,7 +4397,6 @@ private fun resolveEngineRunningState(state: StarLineState?, localConfirmed: Boo
 
 @Composable
 private fun StarLineControlScreen(
-    integrationMode: VehicleIntegrationMode,
     onConnect: () -> Unit,
     device: StarLineDevice?,
     state: StarLineState?,
@@ -4933,6 +4917,7 @@ private fun SecurityScreen(
     device: StarLineDevice?,
     state: StarLineState?,
     events: List<VehicleHistoryEvent>,
+    lastRefreshAtEpochSeconds: Long?,
     deviceSettings: StarLineDeviceSettings?,
     settingsLoading: Boolean,
     starLineError: String?
@@ -5040,8 +5025,8 @@ private fun SecurityScreen(
                             color = if (state.alarmTriggered == true) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 17.sp
                         )
-                        state.updatedAtEpochSeconds?.let {
-                            Text("Обновлено: ${formatUiTimestamp(it)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        lastRefreshAtEpochSeconds?.let {
+                            Text("Последнее обновление: ${formatUiTimestamp(it)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -5197,7 +5182,6 @@ private fun HistoryScreen(
     cloudLoading: Boolean,
     cloudError: String?,
     cloudLastLoadedAt: Long?,
-    cloudLoadedCount: Int?,
     subtitle: String = "Все события автомобиля в одной ленте",
     emptyDescription: String = "Новые изменения охраны, двигателя, дверей, тревог и локальных функций будут добавляться автоматически. При включённых уведомлениях CarSmartLock также покажет системный push."
 ) {
@@ -5313,18 +5297,16 @@ private fun HistoryScreen(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         when {
-                            cloudLoading -> "История синхронизируется автоматически…"
-                            cloudError != null -> "Не удалось обновить историю StarLine"
                             cloudLastLoadedAt != null -> "Автосинхронизация StarLine · ${formatUiTimestamp(cloudLastLoadedAt)}"
-                            else -> "История CarSmartLock сохраняется автоматически"
+                            cloudLoading -> "Автосинхронизация StarLine…"
+                            cloudError != null -> "Автосинхронизация StarLine не выполнена"
+                            else -> "Автосинхронизация StarLine ожидается"
                         },
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (cloudError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (cloudError == null && cloudLoadedCount != null && !cloudLoading) {
-                        Text("В последнем ответе StarLine: $cloudLoadedCount событий · облачный запрос охватывает последние 7 дней", fontSize = 9.sp, lineHeight = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else if (cloudError != null) {
+                    if (cloudError != null) {
                         Text(cloudError, fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.error)
                     }
                 }
