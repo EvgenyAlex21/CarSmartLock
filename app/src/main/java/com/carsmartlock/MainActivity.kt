@@ -192,8 +192,6 @@ import com.carsmartlock.data.source.starline.StarLineTrack
 import com.carsmartlock.data.history.StarLineHistoryDiff
 import com.carsmartlock.data.history.VehicleHistoryEvent
 import com.carsmartlock.data.history.VehicleHistoryStore
-import com.carsmartlock.data.source.tenet.TenetAccountApiClient
-import com.carsmartlock.data.source.tenet.TenetOAuthClient
 import com.carsmartlock.security.AndroidSecretVault
 import com.carsmartlock.security.AppLockManager
 import com.carsmartlock.ui.StarLineSetupDialog

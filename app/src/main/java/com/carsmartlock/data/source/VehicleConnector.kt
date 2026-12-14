@@ -11,6 +11,9 @@ interface VehicleConnector {
     val connectionInfo: ConnectionInfo
     val isReady: Boolean
 
+    /** True only when this provider confirms support for the requested command. */
+    fun supports(command: VehicleCommand): Boolean = false
+
     suspend fun refresh(): VehicleSnapshot
     suspend fun execute(command: VehicleCommand): CommandExecution
 }

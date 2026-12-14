@@ -28,6 +28,19 @@ class AndroidSecretVault(context: Context) {
         preferences.edit().putString(name, Base64.encodeToString(payload, Base64.NO_WRAP)).apply()
     }
 
+    /** Synchronously persists an encrypted value before a remote side effect. */
+    fun putDurable(name: String, value: String) {
+        require(name.isNotBlank()) { "Secret name must not be blank" }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val payload = cipher.iv + ciphertext
+        val saved = preferences.edit()
+            .putString(name, Base64.encodeToString(payload, Base64.NO_WRAP))
+            .commit()
+        check(saved) { "Unable to durably persist encrypted secret" }
+    }
+
     fun get(name: String): String? {
         val encoded = preferences.getString(name, null) ?: return null
         val payload = Base64.decode(encoded, Base64.NO_WRAP)
@@ -41,6 +54,12 @@ class AndroidSecretVault(context: Context) {
 
     fun remove(name: String) {
         preferences.edit().remove(name).apply()
+    }
+
+    /** Synchronously removes an encrypted value, including consent revocation markers. */
+    fun removeDurable(name: String) {
+        val removed = preferences.edit().remove(name).commit()
+        check(removed) { "Unable to durably remove encrypted secret" }
     }
 
     private fun getOrCreateKey(): SecretKey {

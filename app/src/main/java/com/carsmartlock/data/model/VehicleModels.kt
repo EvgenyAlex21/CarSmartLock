@@ -135,6 +135,24 @@ sealed interface CommandExecution {
     ) : CommandExecution
 }
 
+/**
+ * Returns the freshest available value from TENET IOV and StarLine.
+ * TENET values carry their own observation timestamp; StarLine values use
+ * the timestamp of the last StarLine state response.
+ */
+fun <T> preferNewestTelemetryValue(
+    tenetValue: SourcedValue<T>?,
+    starLineValue: T?,
+    starLineObservedAt: Instant?
+): T? {
+    if (tenetValue == null) return starLineValue
+    if (starLineValue == null) return tenetValue.value
+    if (starLineObservedAt == null || tenetValue.observedAt >= starLineObservedAt) {
+        return tenetValue.value
+    }
+    return starLineValue
+}
+
 data class UnifiedVehicleState(
     val snapshot: VehicleSnapshot,
     val connections: List<ConnectionInfo>,
