@@ -4701,7 +4701,7 @@ private fun StarLineControlScreen(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("УПРАВЛЕНИЕ КЛИМАТОМ", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                                 Text(
-                                    "Подогревы сидений, руля, стёкол и другие функции автомобиля (${smartComfortOptions.countedStarLineComfortOptionCount() + if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) TENET_CLIMATE_OPTION_COUNT else 0} шт.)",
+                                    "Подогревы сидений, руля, стёкол и другие функции автомобиля (${smartComfortOptions.countedStarLineComfortOptionCount() + if (tenetConnector != null) TENET_CLIMATE_OPTION_COUNT else 0} шт.)",
                                     fontSize = 10.sp,
                                     lineHeight = 14.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
