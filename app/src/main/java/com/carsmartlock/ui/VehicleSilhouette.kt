@@ -212,64 +212,26 @@ data class VehicleAnchors(
     val smokeDx: Float, val smokeDy: Float
 )
 
-/** Координаты, подобранные под фото TENET T7 (поведение не менялось). */
+/** Точные опорные точки штатной визуализации TENET T7 из исходного репозитория. */
 val PhotoVehicleAnchors = VehicleAnchors(
-    // Компактная арка безопасности: не выходит за границы 176x132 и не закрывает машину.
-    domeLeft = 0.13f, domeTop = 0.035f, domeWidth = 0.74f, domeHeight = 0.72f,
-    glowLeft = 0.085f, glowTop = 0.025f, glowWidth = 0.83f, glowHeight = 0.78f,
-    frontDoorX = 0.52f, rearDoorX = 0.68f, beltY = 0.54f,
-    hoodX = 0.30f, hoodY = 0.56f,
-    trunkX = 0.86f, trunkY = 0.55f,
+    domeLeft = 0.08f, domeTop = 0.02f, domeWidth = 0.84f, domeHeight = 1.08f,
+    glowLeft = 0.02f, glowTop = -0.04f, glowWidth = 0.96f, glowHeight = 1.20f,
+    frontDoorX = 0.52f, rearDoorX = 0.66f, beltY = 0.50f,
+    hoodX = 0.30f, hoodY = 0.48f,
+    trunkX = 0.86f, trunkY = 0.50f,
     exhaustX = 0.88f, exhaustY = 0.68f,
-    smokeDx = 0.06f, smokeDy = -0.10f
+    smokeDx = 0.085f, smokeDy = -0.12f
 )
 
 
 /**
- * Координаты анимаций для фотографий TENET. Все изображения в интерфейсе теперь
- * приводятся к единому направлению: передняя часть автомобиля смотрит влево.
- * Для T9/A8 само фото зеркалится в TenetVehicleArtwork, поэтому вместе с ним
- * зеркально преобразуются все опорные точки купола, дверей, капота, багажника и выхлопа.
- * Основные координаты T7 сохранены как контрольные; внешний ореол немного отодвинут от края,
- * чтобы его обводка 5 dp не обрезалась. Другие кузова имеют свои параметры.
- * Цветовые фото одной модели используют одну композицию, поэтому их якоря совпадают.
+ * T7 сохраняет проверенную геометрию исходного репозитория.
+ * Для остальных моделей используются координаты соответствующего типа кузова.
+ * Они заданы в финальной ориентации интерфейса (передняя часть слева). Фото T9/A8
+ * зеркалится отдельно в TenetVehicleArtwork, поэтому отражать координаты повторно нельзя.
  */
-fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAnchors {
-    val isReverseSource = modelCode.equals("A8", ignoreCase = true) || modelCode.equals("T9", ignoreCase = true)
-    val base = when (bodyType) {
-        VehicleBodyType.SEDAN -> PhotoVehicleAnchors.copy(
-            domeLeft = 0.20f, domeTop = 0.105f, domeWidth = 0.60f, domeHeight = 0.49f,
-            glowLeft = 0.15f, glowTop = 0.065f, glowWidth = 0.70f, glowHeight = 0.59f,
-            frontDoorX = 0.57f, rearDoorX = 0.43f, beltY = 0.56f,
-            hoodX = 0.78f, hoodY = 0.57f, trunkX = 0.14f, trunkY = 0.56f,
-            exhaustX = 0.11f, exhaustY = 0.68f, smokeDx = -0.06f
-        )
-        VehicleBodyType.SUV -> PhotoVehicleAnchors.copy(
-            domeLeft = 0.17f, domeTop = 0.085f, domeWidth = 0.66f, domeHeight = 0.55f,
-            glowLeft = 0.12f, glowTop = 0.045f, glowWidth = 0.76f, glowHeight = 0.65f,
-            frontDoorX = 0.61f, rearDoorX = 0.43f, beltY = 0.55f,
-            hoodX = 0.79f, hoodY = 0.56f, trunkX = 0.13f, trunkY = 0.55f,
-            exhaustX = 0.10f, exhaustY = 0.68f, smokeDx = -0.06f
-        )
-        VehicleBodyType.TRUCK, VehicleBodyType.BUS -> anchorsFor(bodyType)
-        else -> PhotoVehicleAnchors
-    }
-    if (!isReverseSource) return base
-
-    // T9/A8 source photographs face right. After scaleX=-1 their geometry faces left.
-    return base.copy(
-        domeLeft = 1f - base.domeLeft - base.domeWidth,
-        glowLeft = 1f - base.glowLeft - base.glowWidth,
-        frontDoorX = 1f - base.frontDoorX,
-        rearDoorX = 1f - base.rearDoorX,
-        hoodX = 1f - base.hoodX,
-        trunkX = 1f - base.trunkX,
-        exhaustX = 1f - base.exhaustX,
-        // Smoke particles have up to ~4.3% of the canvas width as radius.
-        // A shorter drift keeps the last particle fully visible near the rear edge.
-        smokeDx = (-base.smokeDx).coerceAtMost(0.035f)
-    )
-}
+fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAnchors =
+    if (modelCode.equals("T7", ignoreCase = true)) PhotoVehicleAnchors else anchorsFor(bodyType)
 
 private data class BodyLayout(
     val frontDoorX: Float, val rearDoorX: Float, val beltY: Float,

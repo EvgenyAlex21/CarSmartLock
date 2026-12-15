@@ -85,10 +85,8 @@ fun TenetT7Visualization(
         if (photoArtworkAvailable) photoAnchorsFor(normalizedModelCode, bodyType)
         else anchorsFor(bodyType)
     }
-    // When the actual photo is mirrored, the direction vectors of moving panels must
-    // be mirrored too. A fallback silhouette is not mirrored, so it keeps the normal direction.
-    val photoIsMirrored = photoArtworkAvailable && TenetCatalog.shouldMirrorPhoto(normalizedModelCode)
-    val animationXDirection = if (photoIsMirrored) -1f else 1f
+    // All anchors are expressed in the final on-screen orientation (front to the left).
+    // T9/A8 artwork is mirrored in TenetVehicleArtwork; its coordinates are not mirrored again.
     val openElements = buildList {
         if (driverDoorOpen == true) add("водительская дверь")
         if (passengerDoorOpen == true) add("пассажирская дверь")
@@ -196,15 +194,31 @@ fun TenetT7Visualization(
             val w = size.width
             val h = size.height
             val minDimension = size.minDimension
-            val domeLeft = anchors.domeLeft.coerceIn(0f, 0.94f)
-            val domeTop = anchors.domeTop.coerceIn(0f, 0.94f)
-            val domeWidth = anchors.domeWidth.coerceIn(0.06f, 1f - domeLeft)
-            val domeHeight = anchors.domeHeight.coerceIn(0.06f, 1f - domeTop)
-            val baseTopLeft = Offset(w * domeLeft, h * domeTop)
-            val canopySize = Size(w * domeWidth, h * domeHeight)
+            val isLegacyT7Photo = photoArtworkAvailable && normalizedModelCode == "T7"
+            // Legacy T7 uses its original, intentionally oversized ellipse. Other layouts
+            // use their complete body-specific ellipse without compressing it at Canvas edges.
+            val baseTopLeft = Offset(
+                w * if (isLegacyT7Photo) anchors.domeLeft else anchors.domeLeft.coerceIn(0f, 1f),
+                h * if (isLegacyT7Photo) anchors.domeTop else anchors.domeTop.coerceIn(0f, 1f)
+            )
+            val canopySize = Size(
+                w * if (isLegacyT7Photo) anchors.domeWidth else anchors.domeWidth.coerceAtLeast(0.06f),
+                h * if (isLegacyT7Photo) anchors.domeHeight else anchors.domeHeight.coerceAtLeast(0.06f)
+            )
             val domeCenter = Offset(baseTopLeft.x + canopySize.width * 0.5f, baseTopLeft.y + canopySize.height * 0.48f)
 
             if (canopyVisible && !alarm) {
+                // One dome contour only. The soft glow is drawn on the exact same path,
+                // so it cannot look like a second, detached/overlapping arc on other models.
+                drawArc(
+                    color = haloColor.copy(alpha = pulse * 0.13f),
+                    startAngle = 200f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = baseTopLeft,
+                    size = canopySize,
+                    style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
+                )
                 drawArc(
                     color = haloColor.copy(alpha = pulse),
                     startAngle = 200f,
@@ -212,22 +226,7 @@ fun TenetT7Visualization(
                     useCenter = false,
                     topLeft = baseTopLeft,
                     size = canopySize,
-                    style = Stroke(width = 3.dp.toPx())
-                )
-                drawArc(
-                    color = haloColor.copy(alpha = pulse * 0.24f),
-                    startAngle = 200f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(
-                        w * anchors.glowLeft.coerceIn(0f, 0.94f),
-                        h * anchors.glowTop.coerceIn(0f, 0.94f)
-                    ),
-                    size = Size(
-                        w * anchors.glowWidth.coerceIn(0.06f, 1f - anchors.glowLeft.coerceIn(0f, 0.94f)),
-                        h * anchors.glowHeight.coerceIn(0.06f, 1f - anchors.glowTop.coerceIn(0f, 0.94f))
-                    ),
-                    style = Stroke(width = 5.dp.toPx())
+                    style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round)
                 )
             }
 
@@ -295,12 +294,10 @@ fun TenetT7Visualization(
                 if (alarmCause?.contains("НАКЛОН") == true) {
                     for (index in 0..2) {
                         val y = h * (0.12f + index * 0.055f)
-                        val startX = if (photoIsMirrored) 0.70f else 0.30f
-                        val endX = if (photoIsMirrored) 0.60f else 0.40f
                         drawLine(
                             color = Color(0xFFFF7B85).copy(alpha = 0.5f + pulse * 0.35f),
-                            start = Offset(w * startX, y),
-                            end = Offset(w * endX, y - h * 0.035f),
+                            start = Offset(w * 0.30f, y),
+                            end = Offset(w * 0.40f, y - h * 0.035f),
                             strokeWidth = 1.4.dp.toPx(),
                             cap = StrokeCap.Round
                         )
@@ -323,64 +320,64 @@ fun TenetT7Visualization(
                     OpenPanel(
                         hinge = Offset(w * frontX, h * (beltY + 0.04f)),
                         closedEnd = Offset(w * frontX, h * (beltY + 0.12f)),
-                        openEnd = Offset(w * (frontX + 0.08f * animationXDirection), h * (beltY + 0.14f)),
+                        openEnd = Offset(w * (frontX + 0.08f), h * (beltY + 0.14f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (frontX + 0.06f * animationXDirection), h * (beltY + 0.16f))
+                        labelAt = Offset(w * (frontX + 0.06f), h * (beltY + 0.16f))
                     )
                 )
                 if (passengerDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * (frontX - 0.02f * animationXDirection), h * (beltY - 0.02f)),
-                        closedEnd = Offset(w * (frontX - 0.02f * animationXDirection), h * (beltY - 0.10f)),
-                        openEnd = Offset(w * (frontX + 0.06f * animationXDirection), h * (beltY - 0.12f)),
+                        hinge = Offset(w * (frontX - 0.02f), h * (beltY - 0.02f)),
+                        closedEnd = Offset(w * (frontX - 0.02f), h * (beltY - 0.10f)),
+                        openEnd = Offset(w * (frontX + 0.06f), h * (beltY - 0.12f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (frontX + 0.04f * animationXDirection), h * (beltY - 0.14f))
+                        labelAt = Offset(w * (frontX + 0.04f), h * (beltY - 0.14f))
                     )
                 )
                 if (rearLeftDoorOpen == true) add(
                     OpenPanel(
                         hinge = Offset(w * rearX, h * (beltY + 0.04f)),
                         closedEnd = Offset(w * rearX, h * (beltY + 0.12f)),
-                        openEnd = Offset(w * (rearX + 0.08f * animationXDirection), h * (beltY + 0.14f)),
+                        openEnd = Offset(w * (rearX + 0.08f), h * (beltY + 0.14f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (rearX + 0.06f * animationXDirection), h * (beltY + 0.16f))
+                        labelAt = Offset(w * (rearX + 0.06f), h * (beltY + 0.16f))
                     )
                 )
                 if (rearRightDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * (rearX - 0.02f * animationXDirection), h * (beltY - 0.02f)),
-                        closedEnd = Offset(w * (rearX - 0.02f * animationXDirection), h * (beltY - 0.10f)),
-                        openEnd = Offset(w * (rearX + 0.06f * animationXDirection), h * (beltY - 0.12f)),
+                        hinge = Offset(w * (rearX - 0.02f), h * (beltY - 0.02f)),
+                        closedEnd = Offset(w * (rearX - 0.02f), h * (beltY - 0.10f)),
+                        openEnd = Offset(w * (rearX + 0.06f), h * (beltY - 0.12f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (rearX + 0.04f * animationXDirection), h * (beltY - 0.14f))
+                        labelAt = Offset(w * (rearX + 0.04f), h * (beltY - 0.14f))
                     )
                 )
                 if (hoodOpen == true) add(
                     OpenPanel(
                         hinge = Offset(w * anchors.hoodX, h * anchors.hoodY),
-                        closedEnd = Offset(w * (anchors.hoodX - 0.08f * animationXDirection), h * (anchors.hoodY - 0.02f)),
-                        openEnd = Offset(w * (anchors.hoodX - 0.10f * animationXDirection), h * (anchors.hoodY - 0.14f)),
+                        closedEnd = Offset(w * (anchors.hoodX - 0.08f), h * (anchors.hoodY - 0.02f)),
+                        openEnd = Offset(w * (anchors.hoodX - 0.10f), h * (anchors.hoodY - 0.14f)),
                         label = "Капот",
-                        labelAt = Offset(w * (anchors.hoodX - 0.12f * animationXDirection), h * (anchors.hoodY - 0.16f))
+                        labelAt = Offset(w * (anchors.hoodX - 0.12f), h * (anchors.hoodY - 0.16f))
                     )
                 )
                 if (trunkOpen == true) add(
                     OpenPanel(
                         hinge = Offset(w * anchors.trunkX, h * anchors.trunkY),
-                        closedEnd = Offset(w * (anchors.trunkX + 0.07f * animationXDirection), h * anchors.trunkY),
-                        openEnd = Offset(w * (anchors.trunkX + 0.09f * animationXDirection), h * (anchors.trunkY - 0.12f)),
+                        closedEnd = Offset(w * (anchors.trunkX + 0.07f), h * anchors.trunkY),
+                        openEnd = Offset(w * (anchors.trunkX + 0.09f), h * (anchors.trunkY - 0.12f)),
                         label = "Багаж",
-                        labelAt = Offset(w * (anchors.trunkX + 0.04f * animationXDirection), h * (anchors.trunkY - 0.14f))
+                        labelAt = Offset(w * (anchors.trunkX + 0.04f), h * (anchors.trunkY - 0.14f))
                     )
                 )
                 if (anyDoorOpen == true && listOf(driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen).none { it == true }) {
                     add(
                         OpenPanel(
-                            hinge = Offset(w * (frontX + 0.02f * animationXDirection), h * (beltY + 0.04f)),
-                            closedEnd = Offset(w * (frontX + 0.02f * animationXDirection), h * (beltY + 0.12f)),
-                            openEnd = Offset(w * (frontX + 0.10f * animationXDirection), h * (beltY + 0.14f)),
+                            hinge = Offset(w * (frontX + 0.02f), h * (beltY + 0.04f)),
+                            closedEnd = Offset(w * (frontX + 0.02f), h * (beltY + 0.12f)),
+                            openEnd = Offset(w * (frontX + 0.10f), h * (beltY + 0.14f)),
                             label = "Двери",
-                            labelAt = Offset(w * (frontX + 0.08f * animationXDirection), h * (beltY + 0.16f))
+                            labelAt = Offset(w * (frontX + 0.08f), h * (beltY + 0.16f))
                         )
                     )
                 }
@@ -427,9 +424,9 @@ fun TenetT7Visualization(
 
                         if (alarm && !alarmCause.isNullOrBlank()) {
                 val eventPoint = when {
-                    alarmCause.contains("КАПОТ") -> Offset(w * (anchors.hoodX - 0.02f * animationXDirection), h * (anchors.hoodY - 0.02f))
-                    alarmCause.contains("БАГАЖНИК") -> Offset(w * (anchors.trunkX + 0.02f * animationXDirection), h * (anchors.trunkY - 0.02f))
-                    alarmCause.contains("ДВЕРЬ") -> Offset(w * (frontX + 0.02f * animationXDirection), h * (beltY + 0.04f))
+                    alarmCause.contains("КАПОТ") -> Offset(w * (anchors.hoodX - 0.02f), h * (anchors.hoodY - 0.02f))
+                    alarmCause.contains("БАГАЖНИК") -> Offset(w * (anchors.trunkX + 0.02f), h * (anchors.trunkY - 0.02f))
+                    alarmCause.contains("ДВЕРЬ") -> Offset(w * (frontX + 0.02f), h * (beltY + 0.04f))
                     else -> domeCenter
                 }
                 drawCircle(

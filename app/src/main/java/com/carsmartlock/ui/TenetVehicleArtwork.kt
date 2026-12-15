@@ -84,7 +84,8 @@ fun TenetVehicleArtwork(
     val photoUrl = TenetCatalog.photoUrl(model, paintId)
     val localPhoto = TenetCatalog.photoResId(context, model, paintId)
     // T9/A8 image feeds currently deliver the opposite facing direction from other TENET views.
-    // Mirror only the car artwork; overlay geometry is mirrored independently in photoAnchorsFor.
+    // Mirror only the car artwork. All overlay anchors are calculated in the final
+    // front-left screen orientation by photoAnchorsFor/anchorsFor and must not be mirrored again.
     val artworkModifier = modifier.graphicsLayer {
         if (TenetCatalog.shouldMirrorPhoto(model)) scaleX = -1f
     }
