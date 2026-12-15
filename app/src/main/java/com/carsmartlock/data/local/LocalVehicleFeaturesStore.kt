@@ -35,7 +35,9 @@ data class LocalVehicleProfile(
     val vin: String = "",
     val category: String = "Легковой",
                                                                                             
-    val driveLayout: String = "2WD"
+    val driveLayout: String = "2WD",
+    /** "" — авто, "tenet" — фото TENET, иначе ключ типа кузова (sedan, crossover, ...). */
+    val bodyType: String = ""
 )
 
 data class VehicleGeofence(
@@ -161,7 +163,8 @@ class LocalVehicleFeaturesStore(context: Context) {
                 registrationPlate = json.optString("registration_plate", ""),
                 vin = json.optString("vin", ""),
                 category = json.optString("category", "Легковой"),
-                driveLayout = json.optString("drive_layout", "2WD").let { if (it == "4WD") "4WD" else "2WD" }
+                driveLayout = json.optString("drive_layout", "2WD").let { if (it == "4WD") "4WD" else "2WD" },
+                bodyType = json.optString("body_type", "").trim().lowercase()
             )
         }.getOrNull()
     }
@@ -173,7 +176,8 @@ class LocalVehicleFeaturesStore(context: Context) {
             vehicleName = profile.vehicleName.trim(),
             registrationPlate = profile.registrationPlate.trim().uppercase(),
             vin = profile.vin.trim().uppercase(),
-            driveLayout = if (profile.driveLayout == "4WD") "4WD" else "2WD"
+            driveLayout = if (profile.driveLayout == "4WD") "4WD" else "2WD",
+            bodyType = profile.bodyType.trim().lowercase()
         )
         if (normalized.vin.isNotEmpty()) require(normalized.vin.length == 17 && normalized.vin.all { it in 'A'..'Z' || it in '0'..'9' } && normalized.vin.none { it in "IOQ" }) {
             "VIN должен содержать 17 символов и не включать I, O или Q."
@@ -184,6 +188,7 @@ class LocalVehicleFeaturesStore(context: Context) {
             .put("vin", normalized.vin)
             .put("category", normalized.category)
             .put("drive_layout", normalized.driveLayout)
+            .put("body_type", normalized.bodyType)
             .toString()).apply()
         return normalized
     }

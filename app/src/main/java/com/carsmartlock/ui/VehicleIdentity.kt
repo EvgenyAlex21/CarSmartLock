@@ -1,0 +1,135 @@
+package com.carsmartlock.ui
+
+import com.carsmartlock.data.local.LocalVehicleProfile
+import com.carsmartlock.data.model.VehicleIntegrationMode
+import java.time.Year
+import java.util.Locale
+
+/** Тип кузова для универсальной иконки автомобиля на главном экране. */
+enum class VehicleBodyType(val key: String, val label: String) {
+    CROSSOVER("crossover", "Кроссовер"),
+    SEDAN("sedan", "Седан"),
+    HATCHBACK("hatchback", "Хэтчбек"),
+    WAGON("wagon", "Универсал"),
+    SUV("suv", "Внедорожник"),
+    MINIVAN("minivan", "Минивэн"),
+    PICKUP("pickup", "Пикап"),
+    COUPE("coupe", "Купе"),
+    TRUCK("truck", "Грузовик"),
+    BUS("bus", "Автобус");
+
+    companion object {
+        fun fromKey(key: String?): VehicleBodyType? =
+            entries.firstOrNull { it.key.equals(key?.trim(), ignoreCase = true) }
+    }
+}
+
+/**
+ * Значения поля LocalVehicleProfile.bodyType:
+ * пусто — выбрать автоматически (по категории), BODY_TYPE_TENET — фото TENET, иначе ключ VehicleBodyType.
+ */
+const val BODY_TYPE_AUTO = ""
+const val BODY_TYPE_TENET = "tenet"
+
+fun isValidProfileBodyType(value: String?): Boolean =
+    value.isNullOrEmpty() || value == BODY_TYPE_TENET || VehicleBodyType.fromKey(value) != null
+
+data class VinInfo(val manufacturer: String?, val modelYear: Int?)
+
+/**
+ * Офлайн-расшифровка VIN: производитель по WMI (первые 3 символа) и модельный год по 10-му символу.
+ * Кузов и модель из VIN офлайн определить нельзя, поэтому тип кузова выбирается в профиле.
+ */
+object VinDecoder {
+    private val YEAR_CODES = "ABCDEFGHJKLMNPRSTVWXY123456789"
+    private val VIN_PATTERN = Regex("[A-HJ-NPR-Z0-9]{17}")
+
+    private val WMI_BRANDS = mapOf(
+        "XTA" to "LADA", "XTT" to "УАЗ", "X7L" to "Renault", "XW7" to "Toyota", "Z94" to "Hyundai",
+        "Z8N" to "Nissan", "X9F" to "Ford", "XUF" to "Chevrolet",
+        "WVW" to "Volkswagen", "WV1" to "Volkswagen", "WV2" to "Volkswagen", "WAU" to "Audi",
+        "WBA" to "BMW", "WBS" to "BMW", "WDB" to "Mercedes-Benz", "WDD" to "Mercedes-Benz",
+        "WP0" to "Porsche", "VF1" to "Renault", "VF3" to "Peugeot", "VF7" to "Citroën",
+        "ZFA" to "Fiat", "TMB" to "Škoda", "YV1" to "Volvo", "SAL" to "Land Rover", "SAJ" to "Jaguar",
+        "JTD" to "Toyota", "JTE" to "Toyota", "JTM" to "Toyota", "JTN" to "Toyota", "2T1" to "Toyota",
+        "JHM" to "Honda", "1HG" to "Honda", "JN1" to "Nissan", "JMZ" to "Mazda",
+        "KMH" to "Hyundai", "KNA" to "Kia", "KND" to "Kia", "KPT" to "SsangYong",
+        "1FA" to "Ford", "1FT" to "Ford", "1G1" to "Chevrolet", "5YJ" to "Tesla", "7SA" to "Tesla",
+        "LVV" to "Chery", "LGW" to "Great Wall", "LB3" to "Geely", "L6T" to "Geely", "LC0" to "BYD",
+        "LFV" to "Volkswagen", "LSV" to "Volkswagen", "LSG" to "Chevrolet", "LVS" to "Ford"
+    )
+
+    fun isValidVin(vin: String?): Boolean = vin?.trim()?.uppercase(Locale.ROOT)?.let(VIN_PATTERN::matches) == true
+
+    fun decode(vin: String?): VinInfo? {
+        val normalized = vin?.trim()?.uppercase(Locale.ROOT) ?: return null
+        if (!VIN_PATTERN.matches(normalized)) return null
+        val manufacturer = WMI_BRANDS[normalized.substring(0, 3)]
+        val yearIndex = YEAR_CODES.indexOf(normalized[9])
+        val year = if (yearIndex >= 0) {
+            var candidate = 1980 + yearIndex
+            val maxYear = Year.now().value + 1
+            while (candidate + 30 <= maxYear) candidate += 30
+            candidate.takeIf { it in 1980..maxYear }
+        } else null
+        if (manufacturer == null && year == null) return null
+        return VinInfo(manufacturer, year)
+    }
+}
+
+/** Что показывать в карточке «Мой автомобиль». */
+data class VehicleVisualIdentity(
+    val title: String,
+    val subtitle: String,
+    val bodyType: VehicleBodyType,
+    /** Не null — показываем фото TENET этой модели (если ресурс есть) вместо универсальной иконки. */
+    val tenetModelCode: String?
+)
+
+private const val GENERIC_VEHICLE_TITLE = "Мой автомобиль"
+
+fun bodyTypeFromCategory(category: String?): VehicleBodyType = when (category?.trim()?.lowercase(Locale.ROOT)) {
+    "грузовой" -> VehicleBodyType.TRUCK
+    "автобус" -> VehicleBodyType.BUS
+    else -> VehicleBodyType.SEDAN
+}
+
+fun resolveVehicleVisualIdentity(
+    integrationMode: VehicleIntegrationMode,
+    tenetGarageDescription: String?,
+    profile: LocalVehicleProfile?
+): VehicleVisualIdentity {
+    // Режим TENET + StarLine: автомобиль берётся из гаража TENET — поведение не меняется.
+    if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
+        return VehicleVisualIdentity(
+            title = tenetDisplayNameFromGarageDescription(tenetGarageDescription),
+            subtitle = tenetGarageDescription?.takeIf { it.isNotBlank() } ?: "Автомобиль из гаража TENET",
+            bodyType = VehicleBodyType.CROSSOVER,
+            tenetModelCode = tenetModelCodeFromGarageDescription(tenetGarageDescription)
+        )
+    }
+
+    val name = profile?.vehicleName?.trim().orEmpty()
+    val bodyKey = profile?.bodyType.orEmpty()
+    val looksLikeTenet = bodyKey == BODY_TYPE_TENET ||
+        name.contains("tenet", ignoreCase = true) || name.contains("тенет", ignoreCase = true)
+    if (looksLikeTenet) {
+        val code = tenetModelCodeFromGarageDescription(name) ?: "T7"
+        return VehicleVisualIdentity(
+            title = "TENET $code",
+            subtitle = VehicleBodyType.CROSSOVER.label,
+            bodyType = VehicleBodyType.CROSSOVER,
+            tenetModelCode = code
+        )
+    }
+
+    val bodyType = VehicleBodyType.fromKey(bodyKey) ?: bodyTypeFromCategory(profile?.category)
+    val vin = VinDecoder.decode(profile?.vin)
+    val title = name.ifBlank { vin?.manufacturer ?: GENERIC_VEHICLE_TITLE }
+    val subtitle = buildList {
+        add(bodyType.label)
+        vin?.manufacturer?.takeIf { !title.contains(it, ignoreCase = true) }?.let { add(it) }
+        vin?.modelYear?.let { add("$it г.") }
+    }.joinToString(" · ")
+    return VehicleVisualIdentity(title, subtitle, bodyType, tenetModelCode = null)
+}

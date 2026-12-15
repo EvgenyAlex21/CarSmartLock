@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -366,6 +367,7 @@ fun VehicleProfileEditorScreen(
     var vin by rememberSaveable(profile?.vin) { mutableStateOf(profile?.vin.orEmpty()) }
     var category by rememberSaveable(profile?.category) { mutableStateOf(profile?.category ?: "Легковой") }
     var driveLayout by rememberSaveable(profile?.driveLayout) { mutableStateOf(profile?.driveLayout ?: "2WD") }
+    var bodyType by rememberSaveable(profile?.bodyType) { mutableStateOf(profile?.bodyType.orEmpty()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     AutoClearTransientMessage(error) { error = null }
     val categories = listOf("Легковой", "Грузовой", "Автобус", "Неизвестно")
@@ -405,9 +407,49 @@ fun VehicleProfileEditorScreen(
                     OutlinedTextField(
                         vin, { vin = it.filterNot(Char::isWhitespace).uppercase().take(17); error = null },
                         modifier = Modifier.fillMaxWidth(), label = { Text("VIN") },
-                        placeholder = { Text("17 символов") }, supportingText = { Text("17 латинских букв и цифр; символы I, O и Q не используются.") },
+                        placeholder = { Text("17 символов") },
+                        supportingText = {
+                            val decoded = VinDecoder.decode(vin)
+                            Text(
+                                decoded?.let { info ->
+                                    "По VIN: " + listOfNotNull(info.manufacturer, info.modelYear?.let { "$it г." }).joinToString(", ")
+                                } ?: "17 латинских букв и цифр; символы I, O и Q не используются."
+                            )
+                        },
                         singleLine = true, enabled = !readOnly && !saving
                     )
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsCardTitle("ВИД НА ГЛАВНОМ ЭКРАНЕ")
+                    Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
+                        GenericVehicleSilhouette(
+                            bodyType = VehicleBodyType.fromKey(bodyType) ?: bodyTypeFromCategory(category),
+                            modifier = Modifier.size(150.dp, 112.dp)
+                        )
+                    }
+                    Text("Тип кузова", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    val bodyOptions = buildList {
+                        add(BODY_TYPE_AUTO to "Авто")
+                        VehicleBodyType.entries.forEach { add(it.key to it.label) }
+                        add(BODY_TYPE_TENET to "TENET (фото)")
+                    }
+                    bodyOptions.chunked(2).forEach { rowItems ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowItems.forEach { (key, label) ->
+                                if (bodyType == key) {
+                                    Button(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(label, fontSize = 13.sp) }
+                                } else {
+                                    OutlinedButton(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(label, fontSize = 13.sp) }
+                                }
+                            }
+                            if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Text("«Авто» подбирает иконку по категории. Название на главном экране берётся из поля «Название автомобиля» или из VIN. Выбор хранится только в CarSmartLock.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -451,7 +493,7 @@ fun VehicleProfileEditorScreen(
                     when {
                         !hasSelectedDevice -> error = "Сначала подключи устройство StarLine."
                         normalizedVin.isNotEmpty() && (normalizedVin.length != 17 || normalizedVin.any { (it !in 'A'..'Z' && it !in '0'..'9') || it in "IOQ" }) -> error = "VIN должен содержать 17 символов и не включать I, O или Q."
-                        else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout))
+                        else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout, bodyType))
                     }
                 },
                 enabled = hasSelectedDevice && !saving && !readOnly,

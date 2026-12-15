@@ -208,6 +208,7 @@ import com.carsmartlock.ui.TenetVehicleOverviewScreen
 import com.carsmartlock.ui.TenetTireGrid
 import com.carsmartlock.ui.VehicleMapView
 import com.carsmartlock.ui.TenetT7Visualization
+import com.carsmartlock.ui.resolveVehicleVisualIdentity
 import com.carsmartlock.ui.tenetDisplayNameFromGarageDescription
 import com.carsmartlock.ui.tenetModelCodeFromGarageDescription
 import com.carsmartlock.ui.formatSimBalance
@@ -2128,7 +2129,8 @@ private fun CarSmartLockMainApp(
                     "unknown", "неизвестно" -> "Неизвестно"
                     else -> "Легковой"
                 },
-                driveLayout = local?.driveLayout ?: "2WD"
+                driveLayout = local?.driveLayout ?: "2WD",
+                bodyType = local?.bodyType.orEmpty()
             )
             localVehicleProfile = merged
 
@@ -2398,7 +2400,8 @@ private fun CarSmartLockMainApp(
                         "unknown", "неизвестно" -> "Неизвестно"
                         else -> "Легковой"
                     },
-                    driveLayout = local?.driveLayout ?: "2WD"
+                    driveLayout = local?.driveLayout ?: "2WD",
+                bodyType = local?.bodyType.orEmpty()
                 )
                 val saved = localFeaturesStore.saveVehicleProfile(deviceId, merged)
                 if (starLineDevice?.id == deviceId) localVehicleProfile = saved
@@ -2433,7 +2436,8 @@ private fun CarSmartLockMainApp(
                             "unknown", "неизвестно" -> "Неизвестно"
                             else -> "Легковой"
                         },
-                        driveLayout = local?.driveLayout ?: "2WD"
+                        driveLayout = local?.driveLayout ?: "2WD",
+                bodyType = local?.bodyType.orEmpty()
                     )
                     localVehicleProfile = merged
                     localFeaturesStore.saveVehicleProfile(deviceId, merged)
@@ -3081,7 +3085,8 @@ private fun CarSmartLockMainApp(
                     onFuelUnitToggle = { fuelDisplayInLitres = !fuelDisplayInLitres },
                     starLineError = starLineError.takeIf { integrationMode != VehicleIntegrationMode.TENET },
                     tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified },
-                    tenetVehicleDescription = tenetGarageVehicle?.description.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE }
+                    tenetVehicleDescription = tenetGarageVehicle?.description.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE },
+                    vehicleProfile = localVehicleProfile
                 )
                 RootTab.CONTROL -> if (
                     integrationMode == VehicleIntegrationMode.TENET &&
@@ -3852,7 +3857,8 @@ private fun HomeScreen(
     onFuelUnitToggle: () -> Unit,
     starLineError: String?,
     tenetSnapshot: VehicleSnapshot?,
-    tenetVehicleDescription: String? = null
+    tenetVehicleDescription: String? = null,
+    vehicleProfile: LocalVehicleProfile? = null
 ) {
     val context = LocalContext.current
     val smartComfortHeatingConfigured = remember(smartComfortOptions) {
@@ -3915,7 +3921,8 @@ private fun HomeScreen(
                 engineRuntimeEndsAtEpochSeconds = displayedRuntimeDeadline,
                 heaterActive = heaterActive,
                 tenetSnapshot = tenetSnapshot,
-                tenetVehicleDescription = tenetVehicleDescription
+                tenetVehicleDescription = tenetVehicleDescription,
+                vehicleProfile = vehicleProfile
             )
         }
         item {
@@ -4129,14 +4136,14 @@ private fun VehicleHeroCard(
     engineRuntimeEndsAtEpochSeconds: Long?,
     heaterActive: Boolean,
     tenetSnapshot: VehicleSnapshot?,
-    tenetVehicleDescription: String? = null
+    tenetVehicleDescription: String? = null,
+    vehicleProfile: LocalVehicleProfile? = null
 ) {
-    val tenetVehicleModelCode = if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
-        tenetModelCodeFromGarageDescription(tenetVehicleDescription)
-    } else "T7"
-    val tenetVehicleDisplayName = if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
-        tenetDisplayNameFromGarageDescription(tenetVehicleDescription)
-    } else "TENET T7"
+    val vehicleIdentity = remember(integrationMode, tenetVehicleDescription, vehicleProfile) {
+        resolveVehicleVisualIdentity(integrationMode, tenetVehicleDescription, vehicleProfile)
+    }
+    val tenetVehicleModelCode = vehicleIdentity.tenetModelCode
+    val tenetVehicleDisplayName = vehicleIdentity.title
     val starLineTime = state?.stateUpdatedAtEpochSeconds?.let(Instant::ofEpochSecond)
     val tenetUpdatedAt = tenetSnapshot?.updatedAt
     val tenetVisualIsNewer = tenetUpdatedAt != null &&
@@ -4182,9 +4189,7 @@ private fun VehicleHeroCard(
                         maxLines = 1
                     )
                     Text(
-                        if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
-                            tenetVehicleDescription?.takeIf { it.isNotBlank() } ?: "Автомобиль из гаража TENET"
-                        } else "Кроссовер",
+                        vehicleIdentity.subtitle,
                         color = Color(0xFFB2C7D2),
                         fontSize = 11.sp,
                         lineHeight = 15.sp,
@@ -4207,6 +4212,7 @@ private fun VehicleHeroCard(
                     heaterActive = heaterActive,
                     vehicleModelCode = tenetVehicleModelCode,
                     vehicleDisplayName = tenetVehicleDisplayName,
+                    bodyType = vehicleIdentity.bodyType,
                     modifier = Modifier.padding(start = 5.dp).size(176.dp, 132.dp)
                 )
             }

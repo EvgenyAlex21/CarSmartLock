@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PowerSettingsNew
-import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Thermostat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +65,7 @@ fun TenetT7Visualization(
     engineRunning: Boolean? = null,
     engineRuntimeEndsAtEpochSeconds: Long? = null,
     heaterActive: Boolean = false,
+    bodyType: VehicleBodyType = VehicleBodyType.CROSSOVER,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -179,22 +179,10 @@ fun TenetT7Visualization(
                 contentScale = ContentScale.Fit
             )
         } else {
-            androidx.compose.foundation.layout.Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
-            ) {
-                Icon(
-                    Icons.Outlined.DirectionsCar,
-                    contentDescription = null,
-                    tint = Color(0xFF8DA8B7),
-                    modifier = Modifier.width(110.dp).height(78.dp)
-                )
-                Text(
-                    normalizedModelCode ?: "TENET",
-                    color = Color(0xFFB2C7D2),
-                    fontSize = 11.sp
-                )
-            }
+            GenericVehicleSilhouette(
+                bodyType = bodyType,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
