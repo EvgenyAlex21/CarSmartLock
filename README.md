@@ -236,8 +236,8 @@ app/build/outputs/apk/debug/app-debug.apk
 
 | Параметр | Значение |
 |---|---|
-| Версия приложения | `1.0.0` |
-| Version code | `1` |
+| Версия приложения | `1.1.0` |
+| Version code | `2` |
 | Android package | `com.carsmartlock` |
 | Минимальная версия Android | `8.0 (API 26)` |
 | Target / Compile SDK | `36 / 36` |

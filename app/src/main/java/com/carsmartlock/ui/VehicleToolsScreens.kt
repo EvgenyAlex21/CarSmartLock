@@ -777,14 +777,6 @@ fun NotificationSettingsScreen(
                 }
             }
             item { Text("Локальные переключатели управляют уведомлениями CarSmartLock. Push-переключатели отправляются на сервер StarLine и после сохранения перечитываются для подтверждения.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else {
-            item {
-                ToolsEmptyState(
-                    "Push StarLine отключён в этом режиме",
-                    "В режиме только TENET доступны локальные уведомления CarSmartLock. Настройки StarLine скрыты и не отправляют запросы в StarLine API."
-                )
-            }
-            item { Text("Локальные уведомления создаются приложением при получении новых данных. Уведомления TENET IOV появятся после подключения официальной IOV-сессии.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 
