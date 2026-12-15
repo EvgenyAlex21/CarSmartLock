@@ -362,7 +362,10 @@ class StarLineHttpApiClient(
                                                                                
                                                                               
         val requestedName = info.name?.trim() ?: existing.name
-        val requestedVin = info.vin?.trim()?.uppercase() ?: existing.vin?.trim()?.uppercase()
+        // Если StarLine уже подтвердил VIN (vin_approved) — устройство само владеет этим полем, не перезаписываем его.
+        val vinLockedByDevice = existing.vinApproved == true && !existing.vin.isNullOrBlank()
+        val requestedVin = if (vinLockedByDevice) existing.vin?.trim()?.uppercase()
+            else info.vin?.trim()?.uppercase() ?: existing.vin?.trim()?.uppercase()
         val requestedPlate = info.registrationPlate?.trim()?.uppercase() ?: existing.registrationPlate?.trim()?.uppercase()
         val requestedPhoneNumber = info.phoneNumber?.trim()?.takeIf { it.isNotBlank() } ?: existing.phoneNumber
         val body = JSONObject().apply {
@@ -399,9 +402,8 @@ class StarLineHttpApiClient(
         require(requestedName == null || verified.name.orEmpty().trim() == requestedName.trim()) {
             "StarLine не подтвердил название устройства при повторном чтении."
         }
-        require(verified.vin.orEmpty().trim().uppercase() == requestedVin.orEmpty()) {
-            "StarLine не подтвердил VIN при повторном чтении."
-        }
+        // VIN намеренно не проверяем жёстко: API часто принимает запрос, но оставляет прежнее значение.
+        // Вызывающий код сравнивает verified.vin с локальным и сообщает пользователю.
         require(verified.registrationPlate.orEmpty().trim().uppercase() == requestedPlate.orEmpty()) {
             "StarLine не подтвердил госномер при повторном чтении."
         }

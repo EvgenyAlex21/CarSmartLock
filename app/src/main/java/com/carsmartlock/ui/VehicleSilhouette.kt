@@ -196,3 +196,71 @@ private fun DrawScope.drawVehicleSilhouette(spec: SilhouetteSpec) {
         drawCircle(BodyEdge.copy(alpha = 0.75f), radius = radius * 0.45f, center = center)
     }
 }
+
+/**
+ * Опорные точки для анимаций поверх автомобиля (нормализованные координаты всей области 0..1).
+ * Купол охраны, двери, капот, багажник и выхлоп берутся отсюда, поэтому для каждого типа кузова
+ * анимация ложится на контур машины, а не на фото TENET.
+ */
+data class VehicleAnchors(
+    val domeLeft: Float, val domeTop: Float, val domeWidth: Float, val domeHeight: Float,
+    val glowLeft: Float, val glowTop: Float, val glowWidth: Float, val glowHeight: Float,
+    val frontDoorX: Float, val rearDoorX: Float, val beltY: Float,
+    val hoodX: Float, val hoodY: Float,
+    val trunkX: Float, val trunkY: Float,
+    val exhaustX: Float, val exhaustY: Float,
+    val smokeDx: Float, val smokeDy: Float
+)
+
+/** Координаты, подобранные под фото TENET T7 (поведение не менялось). */
+val PhotoVehicleAnchors = VehicleAnchors(
+    domeLeft = 0.08f, domeTop = 0.02f, domeWidth = 0.84f, domeHeight = 1.08f,
+    glowLeft = 0.02f, glowTop = -0.04f, glowWidth = 0.96f, glowHeight = 1.20f,
+    frontDoorX = 0.52f, rearDoorX = 0.66f, beltY = 0.50f,
+    hoodX = 0.30f, hoodY = 0.48f,
+    trunkX = 0.86f, trunkY = 0.50f,
+    exhaustX = 0.88f, exhaustY = 0.68f,
+    smokeDx = 0.085f, smokeDy = -0.12f
+)
+
+private data class BodyLayout(
+    val frontDoorX: Float, val rearDoorX: Float, val beltY: Float,
+    val hoodX: Float, val hoodY: Float, val trunkY: Float
+)
+
+private fun layoutFor(type: VehicleBodyType): BodyLayout = when (type) {
+    VehicleBodyType.SEDAN -> BodyLayout(0.44f, 0.60f, 0.465f, 0.25f, 0.48f, 0.48f)
+    VehicleBodyType.HATCHBACK -> BodyLayout(0.42f, 0.58f, 0.465f, 0.25f, 0.48f, 0.47f)
+    VehicleBodyType.WAGON -> BodyLayout(0.42f, 0.58f, 0.465f, 0.25f, 0.48f, 0.45f)
+    VehicleBodyType.CROSSOVER -> BodyLayout(0.42f, 0.60f, 0.445f, 0.25f, 0.46f, 0.45f)
+    VehicleBodyType.SUV -> BodyLayout(0.43f, 0.61f, 0.43f, 0.24f, 0.45f, 0.44f)
+    VehicleBodyType.MINIVAN -> BodyLayout(0.42f, 0.60f, 0.44f, 0.23f, 0.47f, 0.45f)
+    VehicleBodyType.PICKUP -> BodyLayout(0.43f, 0.52f, 0.44f, 0.24f, 0.46f, 0.47f)
+    VehicleBodyType.COUPE -> BodyLayout(0.47f, 0.62f, 0.475f, 0.26f, 0.49f, 0.49f)
+    VehicleBodyType.TRUCK -> BodyLayout(0.20f, 0.50f, 0.43f, 0.19f, 0.50f, 0.42f)
+    VehicleBodyType.BUS -> BodyLayout(0.17f, 0.50f, 0.46f, 0.17f, 0.50f, 0.42f)
+}
+
+fun anchorsFor(type: VehicleBodyType): VehicleAnchors {
+    val spec = specFor(type)
+    val layout = layoutFor(type)
+    val left = spec.body.minOf { it.first }
+    val right = spec.body.maxOf { it.first }
+    val roof = spec.body.minOf { it.second }
+    val bottom = spec.body.maxOf { it.second }
+    // Купол: верх у верхнего края, а концы дуги (200° и 340°) лежат выше крыши с небольшим зазором.
+    val sin20 = 0.342f
+    val ry = ((roof - 0.055f) / (1f - sin20)).coerceIn(0.20f, 0.42f)
+    val rx = (right - left) / 2f / 0.94f
+    val cx = (left + right) / 2f
+    val top = 0.02f
+    return VehicleAnchors(
+        domeLeft = cx - rx, domeTop = top, domeWidth = rx * 2f, domeHeight = ry * 2f,
+        glowLeft = cx - rx - 0.04f, glowTop = top - 0.05f, glowWidth = rx * 2f + 0.08f, glowHeight = ry * 2f + 0.10f,
+        frontDoorX = layout.frontDoorX, rearDoorX = layout.rearDoorX, beltY = layout.beltY,
+        hoodX = layout.hoodX, hoodY = layout.hoodY,
+        trunkX = right - 0.07f, trunkY = layout.trunkY,
+        exhaustX = right - 0.05f, exhaustY = bottom + 0.03f,
+        smokeDx = 0.05f, smokeDy = -0.12f
+    )
+}

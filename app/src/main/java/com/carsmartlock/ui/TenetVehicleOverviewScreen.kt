@@ -62,6 +62,7 @@ fun TenetVehicleOverviewScreen(
     snapshot: VehicleSnapshot?,
     fuelDisplayInLitres: Boolean,
     fuelTankCapacityLitres: Int?,
+    tenetPaintId: String = "",
     lastError: String?,
     onRefreshTelemetry: () -> Unit,
     onFuelUnitToggle: () -> Unit,
@@ -116,6 +117,7 @@ fun TenetVehicleOverviewScreen(
                             armed = visualSnapshot?.securityArmed?.value,
                             alarmTriggered = visualSnapshot?.alarmTriggered?.value,
                             engineRunning = visualSnapshot?.engineRunning?.value,
+                            tenetPaintId = tenetPaintId,
                             modifier = Modifier.size(190.dp, 150.dp)
                         )
                     }

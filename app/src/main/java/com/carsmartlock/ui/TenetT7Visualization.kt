@@ -66,19 +66,20 @@ fun TenetT7Visualization(
     engineRuntimeEndsAtEpochSeconds: Long? = null,
     heaterActive: Boolean = false,
     bodyType: VehicleBodyType = VehicleBodyType.CROSSOVER,
+    tenetPaintId: String? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val normalizedModelCode = vehicleModelCode?.trim()?.uppercase()
-        ?.takeIf { it.matches(Regex("T\\d{1,2}")) }
+        ?.takeIf { it.matches(Regex("T\\d{1,2}L?")) }
     val vehicleName = vehicleDisplayName?.takeIf { it.isNotBlank() }
         ?: normalizedModelCode?.let { "TENET $it" }
         ?: "TENET"
-    val vehicleImageResource = remember(normalizedModelCode, context) {
-        normalizedModelCode?.let { code ->
-            context.resources.getIdentifier("tenet_${code.lowercase()}_user", "drawable", context.packageName)
-                .takeIf { it != 0 }
-        }
+    val vehicleImageResource = remember(normalizedModelCode, tenetPaintId, context) {
+        TenetCatalog.photoResId(context, normalizedModelCode, tenetPaintId)
+    }
+    val anchors = remember(vehicleImageResource, bodyType) {
+        if (vehicleImageResource != null) PhotoVehicleAnchors else anchorsFor(bodyType)
     }
     val openElements = buildList {
         if (driverDoorOpen == true) add("водительская дверь")
@@ -188,8 +189,8 @@ fun TenetT7Visualization(
             val w = size.width
             val h = size.height
             val minDimension = size.minDimension
-            val baseTopLeft = Offset(w * 0.08f, h * 0.02f)
-            val canopySize = Size(w * 0.84f, h * 1.08f)
+            val baseTopLeft = Offset(w * anchors.domeLeft, h * anchors.domeTop)
+            val canopySize = Size(w * anchors.domeWidth, h * anchors.domeHeight)
 
             if (canopyVisible && !alarm) {
                 drawArc(
@@ -206,8 +207,8 @@ fun TenetT7Visualization(
                     startAngle = 200f,
                     sweepAngle = 140f,
                     useCenter = false,
-                    topLeft = Offset(w * 0.02f, -h * 0.04f),
-                    size = Size(w * 0.96f, h * 1.20f),
+                    topLeft = Offset(w * anchors.glowLeft, h * anchors.glowTop),
+                    size = Size(w * anchors.glowWidth, h * anchors.glowHeight),
                     style = Stroke(width = 5.dp.toPx())
                 )
             }
@@ -290,69 +291,72 @@ fun TenetT7Visualization(
                 val label: String,
                 val labelAt: Offset
             )
+            val beltY = anchors.beltY
+            val frontX = anchors.frontDoorX
+            val rearX = anchors.rearDoorX
             val panels = buildList {
                 if (driverDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * 0.52f, h * 0.54f),
-                        closedEnd = Offset(w * 0.52f, h * 0.62f),
-                        openEnd = Offset(w * 0.60f, h * 0.64f),
+                        hinge = Offset(w * frontX, h * (beltY + 0.04f)),
+                        closedEnd = Offset(w * frontX, h * (beltY + 0.12f)),
+                        openEnd = Offset(w * (frontX + 0.08f), h * (beltY + 0.14f)),
                         label = "Дверь",
-                        labelAt = Offset(w * 0.58f, h * 0.66f)
+                        labelAt = Offset(w * (frontX + 0.06f), h * (beltY + 0.16f))
                     )
                 )
                 if (passengerDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * 0.50f, h * 0.48f),
-                        closedEnd = Offset(w * 0.50f, h * 0.40f),
-                        openEnd = Offset(w * 0.58f, h * 0.38f),
+                        hinge = Offset(w * (frontX - 0.02f), h * (beltY - 0.02f)),
+                        closedEnd = Offset(w * (frontX - 0.02f), h * (beltY - 0.10f)),
+                        openEnd = Offset(w * (frontX + 0.06f), h * (beltY - 0.12f)),
                         label = "Дверь",
-                        labelAt = Offset(w * 0.56f, h * 0.36f)
+                        labelAt = Offset(w * (frontX + 0.04f), h * (beltY - 0.14f))
                     )
                 )
                 if (rearLeftDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * 0.66f, h * 0.54f),
-                        closedEnd = Offset(w * 0.66f, h * 0.62f),
-                        openEnd = Offset(w * 0.74f, h * 0.64f),
+                        hinge = Offset(w * rearX, h * (beltY + 0.04f)),
+                        closedEnd = Offset(w * rearX, h * (beltY + 0.12f)),
+                        openEnd = Offset(w * (rearX + 0.08f), h * (beltY + 0.14f)),
                         label = "Дверь",
-                        labelAt = Offset(w * 0.72f, h * 0.66f)
+                        labelAt = Offset(w * (rearX + 0.06f), h * (beltY + 0.16f))
                     )
                 )
                 if (rearRightDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * 0.64f, h * 0.48f),
-                        closedEnd = Offset(w * 0.64f, h * 0.40f),
-                        openEnd = Offset(w * 0.72f, h * 0.38f),
+                        hinge = Offset(w * (rearX - 0.02f), h * (beltY - 0.02f)),
+                        closedEnd = Offset(w * (rearX - 0.02f), h * (beltY - 0.10f)),
+                        openEnd = Offset(w * (rearX + 0.06f), h * (beltY - 0.12f)),
                         label = "Дверь",
-                        labelAt = Offset(w * 0.70f, h * 0.36f)
+                        labelAt = Offset(w * (rearX + 0.04f), h * (beltY - 0.14f))
                     )
                 )
                 if (hoodOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * 0.30f, h * 0.48f),
-                        closedEnd = Offset(w * 0.22f, h * 0.46f),
-                        openEnd = Offset(w * 0.20f, h * 0.34f),
+                        hinge = Offset(w * anchors.hoodX, h * anchors.hoodY),
+                        closedEnd = Offset(w * (anchors.hoodX - 0.08f), h * (anchors.hoodY - 0.02f)),
+                        openEnd = Offset(w * (anchors.hoodX - 0.10f), h * (anchors.hoodY - 0.14f)),
                         label = "Капот",
-                        labelAt = Offset(w * 0.18f, h * 0.32f)
+                        labelAt = Offset(w * (anchors.hoodX - 0.12f), h * (anchors.hoodY - 0.16f))
                     )
                 )
                 if (trunkOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * 0.86f, h * 0.50f),
-                        closedEnd = Offset(w * 0.93f, h * 0.50f),
-                        openEnd = Offset(w * 0.95f, h * 0.38f),
+                        hinge = Offset(w * anchors.trunkX, h * anchors.trunkY),
+                        closedEnd = Offset(w * (anchors.trunkX + 0.07f), h * anchors.trunkY),
+                        openEnd = Offset(w * (anchors.trunkX + 0.09f), h * (anchors.trunkY - 0.12f)),
                         label = "Багаж",
-                        labelAt = Offset(w * 0.90f, h * 0.36f)
+                        labelAt = Offset(w * (anchors.trunkX + 0.04f), h * (anchors.trunkY - 0.14f))
                     )
                 )
                 if (anyDoorOpen == true && listOf(driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen).none { it == true }) {
                     add(
                         OpenPanel(
-                            hinge = Offset(w * 0.54f, h * 0.54f),
-                            closedEnd = Offset(w * 0.54f, h * 0.62f),
-                            openEnd = Offset(w * 0.62f, h * 0.64f),
+                            hinge = Offset(w * (frontX + 0.02f), h * (beltY + 0.04f)),
+                            closedEnd = Offset(w * (frontX + 0.02f), h * (beltY + 0.12f)),
+                            openEnd = Offset(w * (frontX + 0.10f), h * (beltY + 0.14f)),
                             label = "Двери",
-                            labelAt = Offset(w * 0.60f, h * 0.66f)
+                            labelAt = Offset(w * (frontX + 0.08f), h * (beltY + 0.16f))
                         )
                     )
                 }
@@ -399,9 +403,9 @@ fun TenetT7Visualization(
 
                         if (alarm && !alarmCause.isNullOrBlank()) {
                 val eventPoint = when {
-                    alarmCause.contains("КАПОТ") -> Offset(w * 0.28f, h * 0.46f)
-                    alarmCause.contains("БАГАЖНИК") -> Offset(w * 0.88f, h * 0.48f)
-                    alarmCause.contains("ДВЕРЬ") -> Offset(w * 0.54f, h * 0.54f)
+                    alarmCause.contains("КАПОТ") -> Offset(w * (anchors.hoodX - 0.02f), h * (anchors.hoodY - 0.02f))
+                    alarmCause.contains("БАГАЖНИК") -> Offset(w * (anchors.trunkX + 0.02f), h * (anchors.trunkY - 0.02f))
+                    alarmCause.contains("ДВЕРЬ") -> Offset(w * (frontX + 0.02f), h * (beltY + 0.04f))
                     else -> Offset(w * 0.50f, h * 0.20f)
                 }
                 drawCircle(
@@ -416,8 +420,8 @@ fun TenetT7Visualization(
                 for (index in 0..2) {
                     val progress = (smokePhase + index / 3f) % 1f
                     val center = Offset(
-                        x = w * (0.88f + 0.085f * progress),
-                        y = h * (0.68f - 0.12f * progress)
+                        x = w * (anchors.exhaustX + anchors.smokeDx * progress),
+                        y = h * (anchors.exhaustY + anchors.smokeDy * progress)
                     )
                     val radius = minDimension * (0.018f + 0.025f * progress)
                     val alpha = (1f - progress) * 0.34f

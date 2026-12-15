@@ -359,18 +359,20 @@ fun VehicleProfileEditorScreen(
     saving: Boolean,
     readOnly: Boolean = false,
     saveMessage: String?,
+    tenetPaintId: String = "",
+    onTenetPaintChange: (String) -> Unit = {},
     onSave: (LocalVehicleProfile) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var tankText by rememberSaveable(profile?.fuelTankLitres) { mutableStateOf(profile?.fuelTankLitres?.takeIf { it > 0 }?.toString().orEmpty()) }
     var vehicleName by rememberSaveable(profile?.vehicleName) { mutableStateOf(profile?.vehicleName.orEmpty()) }
     var plate by rememberSaveable(profile?.registrationPlate) { mutableStateOf(profile?.registrationPlate.orEmpty()) }
     var vin by rememberSaveable(profile?.vin) { mutableStateOf(profile?.vin.orEmpty()) }
-    var category by rememberSaveable(profile?.category) { mutableStateOf(profile?.category ?: "Легковой") }
     var driveLayout by rememberSaveable(profile?.driveLayout) { mutableStateOf(profile?.driveLayout ?: "2WD") }
     var bodyType by rememberSaveable(profile?.bodyType) { mutableStateOf(profile?.bodyType.orEmpty()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     AutoClearTransientMessage(error) { error = null }
-    val categories = listOf("Легковой", "Грузовой", "Автобус", "Неизвестно")
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Данные автомобиля", "Профиль, идентификаторы и параметры бака", onBack) }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Профиль доступен для просмотра, редактирование отключено.") }
@@ -425,11 +427,23 @@ fun VehicleProfileEditorScreen(
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsCardTitle("ВИД НА ГЛАВНОМ ЭКРАНЕ")
+                    val isTenet = isTenetBodyKey(bodyType)
+                    val tenetModel = tenetModelFromBodyKey(bodyType) ?: tenetModelCodeFromGarageDescription(vehicleName) ?: "T7"
                     Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
-                        GenericVehicleSilhouette(
-                            bodyType = VehicleBodyType.fromKey(bodyType) ?: bodyTypeFromCategory(category),
-                            modifier = Modifier.size(150.dp, 112.dp)
-                        )
+                        val photo = if (isTenet) TenetCatalog.photoResId(context, tenetModel, tenetPaintId) else null
+                        if (photo != null) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(photo),
+                                contentDescription = "TENET $tenetModel",
+                                modifier = Modifier.size(170.dp, 112.dp),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                            )
+                        } else {
+                            GenericVehicleSilhouette(
+                                bodyType = VehicleBodyType.fromKey(bodyType) ?: bodyTypeFromCategory(profile?.category),
+                                modifier = Modifier.size(150.dp, 112.dp)
+                            )
+                        }
                     }
                     Text("Тип кузова", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     val bodyOptions = buildList {
@@ -437,10 +451,11 @@ fun VehicleProfileEditorScreen(
                         VehicleBodyType.entries.forEach { add(it.key to it.label) }
                         add(BODY_TYPE_TENET to "TENET (фото)")
                     }
+                    val bodySelectedKey = if (isTenetBodyKey(bodyType)) BODY_TYPE_TENET else bodyType
                     bodyOptions.chunked(2).forEach { rowItems ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { (key, label) ->
-                                if (bodyType == key) {
+                                if (bodySelectedKey == key) {
                                     Button(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(label, fontSize = 13.sp) }
                                 } else {
                                     OutlinedButton(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(label, fontSize = 13.sp) }
@@ -449,51 +464,77 @@ fun VehicleProfileEditorScreen(
                             if (rowItems.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
-                    Text("«Авто» подбирает иконку по категории. Название на главном экране берётся из поля «Название автомобиля» или из VIN. Выбор хранится только в CarSmartLock.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (isTenet) {
+                        Text("Модель TENET", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TenetCatalog.models.forEach { model ->
+                                val key = if (model == "T7") BODY_TYPE_TENET else "${BODY_TYPE_TENET}_${model.lowercase()}"
+                                if (tenetModel == model) {
+                                    Button(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(model, fontSize = 13.sp) }
+                                } else {
+                                    OutlinedButton(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(model, fontSize = 13.sp) }
+                                }
+                            }
+                        }
+                        TenetPaintPicker(modelCode = tenetModel, selectedId = tenetPaintId, enabled = !readOnly && !saving, onSelect = onTenetPaintChange)
+                    }
+                    Text("«Авто» подбирает иконку по VIN и названию. Название на главном экране берётся из поля «Название автомобиля» или из VIN. Выбор хранится только в CarSmartLock, цвет TENET применяется сразу.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         item {
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingsCardTitle("ХАРАКТЕРИСТИКИ")
-                    Text("Категория транспортного средства", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    categories.chunked(2).forEach { rowItems ->
+                    SettingsCardTitle("ТОПЛИВНЫЙ БАК")
+                    val tenetSelected = isTenetBodyKey(bodyType)
+                    OutlinedTextField(
+                        tankText, { tankText = it.filter(Char::isDigit).take(3); error = null },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Объём бака, л") },
+                        placeholder = { Text("Например, 55") },
+                        supportingText = {
+                            Text(
+                                if (tenetSelected) "Если пусто — по приводу: 51 л (2WD) или 57 л (4WD)."
+                                else "Если пусто — запас топлива показывается только в процентах."
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true, enabled = !readOnly && !saving
+                    )
+                    if (tenetSelected) {
+                        Text("Привод (для объёма бака по умолчанию)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowItems.forEach { option ->
-                                if (category == option) {
-                                    Button(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 13.sp) }
+                            listOf("2WD" to "2WD · 51 л", "4WD" to "4WD · 57 л").forEach { (layout, label) ->
+                                if (driveLayout == layout) {
+                                    Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
                                 } else {
-                                    OutlinedButton(onClick = { category = option }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(option, fontSize = 13.sp) }
+                                    OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
                                 }
                             }
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Text("Привод и объём топливного бака", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("2WD" to "2WD · 51 л", "4WD" to "4WD · 57 л").forEach { (layout, label) ->
-                            if (driveLayout == layout) {
-                                Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
-                            } else {
-                                OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
-                            }
-                        }
-                    }
-                    Text("Выбор 2WD/4WD сохраняется локально в CarSmartLock и влияет только на расчёт топлива в литрах. Он не меняет конфигурацию CAN или привод автомобиля.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Объём бака и привод хранятся только в CarSmartLock и влияют на пересчёт процентов в литры. Они не меняют настройки автомобиля или StarLine.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         item {
             if (!error.isNullOrBlank()) Text(error.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-            if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.contains("обновлён", ignoreCase = true) || saveMessage.contains("проверен", ignoreCase = true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            if (!saveMessage.isNullOrBlank()) Text(saveMessage, color = if (saveMessage.startsWith("Сохранено")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontSize = 13.sp)
             Button(
                 onClick = {
                     val normalizedVin = vin.trim().uppercase()
                     when {
                         !hasSelectedDevice -> error = "Сначала подключи устройство StarLine."
                         normalizedVin.isNotEmpty() && (normalizedVin.length != 17 || normalizedVin.any { (it !in 'A'..'Z' && it !in '0'..'9') || it in "IOQ" }) -> error = "VIN должен содержать 17 символов и не включать I, O или Q."
-                        else -> onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout, bodyType))
+                        tankText.isNotEmpty() && (tankText.toIntOrNull() ?: 0) !in 10..300 -> error = "Объём бака должен быть от 10 до 300 л."
+                        else -> {
+                            val category = when (VehicleBodyType.fromKey(bodyType)) {
+                                VehicleBodyType.TRUCK -> "Грузовой"
+                                VehicleBodyType.BUS -> "Автобус"
+                                null -> profile?.category ?: "Легковой"
+                                else -> "Легковой"
+                            }
+                            onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout, bodyType, tankText.toIntOrNull() ?: 0))
+                        }
                     }
                 },
                 enabled = hasSelectedDevice && !saving && !readOnly,

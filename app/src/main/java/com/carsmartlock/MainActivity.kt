@@ -934,7 +934,7 @@ private fun CarSmartLockMainApp(
     AutoClearTransientMessage(securityCommandMessage) { securityCommandMessage = null }
     var engineRuntimeEndsAtEpochSeconds by rememberSaveable { mutableStateOf<Long?>(null) }
     var fuelDisplayInLitres by rememberSaveable { mutableStateOf(false) }
-    var fuelTankCapacityLitres by rememberSaveable { mutableStateOf(51) }
+    var fuelTankCapacityLitres by rememberSaveable { mutableStateOf<Int?>(51) }
     LaunchedEffect(selectedTab, profileToolRoute) {
         starLineError = null
         starLineRefreshMessage = null
@@ -1039,6 +1039,11 @@ private fun CarSmartLockMainApp(
     var localReminders by remember(localFeaturesStore) { mutableStateOf(localFeaturesStore.reminders()) }
     var localGeofences by remember(localFeaturesStore) { mutableStateOf(localFeaturesStore.geofences()) }
     var localVehicleProfile by remember(localFeaturesStore) { mutableStateOf<LocalVehicleProfile?>(null) }
+    var tenetPaintId by remember(localFeaturesStore) { mutableStateOf(localFeaturesStore.tenetPaintColor()) }
+    val changeTenetPaint: (String) -> Unit = { id ->
+        tenetPaintId = id
+        runCatching { localFeaturesStore.saveTenetPaintColor(id) }
+    }
     var localNotificationSettings by remember(localFeaturesStore) { mutableStateOf(LocalNotificationCategory.entries.associateWith(localFeaturesStore::notificationEnabled)) }
     var historyEvents by remember(historyStore) { mutableStateOf(historyStore.readAll()) }
     var historyResumeTick by remember { mutableStateOf(0) }
@@ -2103,8 +2108,15 @@ private fun CarSmartLockMainApp(
         VehicleFeatureBackgroundMonitor.schedule(appContext, localReminders, localGeofences, integrationMode)
     }
 
-    LaunchedEffect(starLineDevice?.id, localVehicleProfile?.driveLayout) {
-        fuelTankCapacityLitres = if (localVehicleProfile?.driveLayout == "4WD") 57 else 51
+    LaunchedEffect(
+        integrationMode, starLineDevice?.id, localVehicleProfile?.driveLayout, localVehicleProfile?.fuelTankLitres,
+        localVehicleProfile?.bodyType, localVehicleProfile?.vehicleName
+    ) {
+        val profile = localVehicleProfile
+        val tenetCar = integrationMode != VehicleIntegrationMode.STARLINE ||
+            resolveVehicleVisualIdentity(integrationMode, null, profile).tenetModelCode != null
+        fuelTankCapacityLitres = profile?.fuelTankLitres?.takeIf { it > 0 }
+            ?: if (tenetCar) (if (profile?.driveLayout == "4WD") 57 else 51) else null
     }
 
     LaunchedEffect(starLineDevice?.id, starLineSettingsDeviceId, starLineDeviceSettings?.vehicleInfo, localFeaturesStore) {
@@ -3052,6 +3064,7 @@ private fun CarSmartLockMainApp(
                     TenetVehicleOverviewScreen(
                         accountAuthenticated = tenetAccountAuthenticated,
                         garageVehicleDescription = tenetGarageVehicle?.description,
+                        tenetPaintId = tenetPaintId,
                         garageVerified = tenetGarageVerified,
                         sdkAdapterAvailable = tenetIovDiscovery?.available == true,
                         iovSessionReady = tenetConnector.isReady,
@@ -3086,7 +3099,8 @@ private fun CarSmartLockMainApp(
                     starLineError = starLineError.takeIf { integrationMode != VehicleIntegrationMode.TENET },
                     tenetSnapshot = tenetIovSnapshot.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE && tenetConnector.isReady && tenetGarageVerified },
                     tenetVehicleDescription = tenetGarageVehicle?.description.takeIf { integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE },
-                    vehicleProfile = localVehicleProfile
+                    vehicleProfile = localVehicleProfile,
+                    tenetPaintId = tenetPaintId
                 )
                 RootTab.CONTROL -> if (
                     integrationMode == VehicleIntegrationMode.TENET &&
@@ -3244,6 +3258,8 @@ private fun CarSmartLockMainApp(
                         starLineDevice = null,
                         starLineState = null,
                         vehicleProfile = localVehicleProfile,
+                        tenetPaintId = tenetPaintId,
+                        onTenetPaintChange = changeTenetPaint,
                         onOpenTools = { route ->
                             if (route == ProfileToolRoute.APP_SETTINGS || route == ProfileToolRoute.REMINDERS || route == ProfileToolRoute.GEOFENCES || route == ProfileToolRoute.NOTIFICATIONS || route == ProfileToolRoute.PERMISSIONS || route == ProfileToolRoute.NOTIFICATION_CENTER) {
                                 profileToolRoute = route
@@ -3292,6 +3308,8 @@ private fun CarSmartLockMainApp(
                         saving = vehicleProfileSaving,
                         readOnly = starLineDevice?.isShared == true,
                         saveMessage = vehicleProfileSaveMessage,
+                        tenetPaintId = tenetPaintId,
+                        onTenetPaintChange = changeTenetPaint,
                         onSave = { profile ->
                             val deviceId = starLineDevice?.id
                             if (!deviceId.isNullOrBlank() && !vehicleProfileSaving) {
@@ -3301,7 +3319,6 @@ private fun CarSmartLockMainApp(
                                     try {
 
                                         localVehicleProfile = localFeaturesStore.saveVehicleProfile(deviceId, profile)
-                                        fuelTankCapacityLitres = if (profile.driveLayout == "4WD") 57 else 51
                                         val current = starLineApi.loadVehicleInfo(deviceId)
                                         val saved = starLineApi.saveVehicleInfo(
                                             deviceId,
@@ -3321,17 +3338,23 @@ private fun CarSmartLockMainApp(
                                             else -> "unknown"
                                         }
                                         val wantedName = profile.vehicleName.trim()
-                                        if (saved.name.orEmpty().trim() != wantedName || saved.vin.orEmpty().trim().uppercase() != wantedVin || saved.registrationPlate.orEmpty().trim().uppercase() != wantedPlate || saved.category?.lowercase() != expectedCategory) {
-                                            throw IllegalStateException("StarLine принял запрос, но имя, VIN, госномер или категория не совпали при повторном чтении. Локальный привод и объём бака уже сохранены в CarSmartLock.")
+                                        if (saved.name.orEmpty().trim() != wantedName || saved.registrationPlate.orEmpty().trim().uppercase() != wantedPlate || saved.category?.lowercase() != expectedCategory) {
+                                            throw IllegalStateException("StarLine принял запрос, но имя, госномер или категория не совпали при повторном чтении. Остальные данные уже сохранены в CarSmartLock.")
                                         }
+                                        // VIN StarLine часто оставляет прежним: его подтверждает само устройство по CAN. Это не ошибка.
+                                        val vinAcceptedByStarLine = saved.vin.orEmpty().trim().uppercase() == wantedVin
                                         starLineDeviceSettings = starLineApi.loadDeviceSettings(deviceId)
                                         starLineSettingsDeviceId = deviceId
-                                        vehicleProfileSaveMessage = "Привод сохранён в CarSmartLock; данные профиля StarLine обновлены и проверены."
+                                        vehicleProfileSaveMessage = if (vinAcceptedByStarLine || wantedVin.isBlank()) {
+                                            "Сохранено: данные автомобиля обновлены в CarSmartLock и StarLine."
+                                        } else {
+                                            "Сохранено в приложении. StarLine оставил свой VIN без изменений (его подтверждает само устройство) — приложение использует VIN, указанный здесь."
+                                        }
                                         profileToolRoute = null
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (failure: Exception) {
-                                        vehicleProfileSaveMessage = "Данные сохранены локально в CarSmartLock. Данные профиля StarLine не обновлены: ${failure.message ?: "ошибка API"}"
+                                        vehicleProfileSaveMessage = "Данные сохранены локально в CarSmartLock. Профиль StarLine не обновлён: ${failure.message ?: "ошибка API"}"
                                     } finally {
                                         vehicleProfileSaving = false
                                     }
@@ -3476,6 +3499,8 @@ private fun CarSmartLockMainApp(
                         starLineDevice = starLineDevice,
                         starLineState = starLineState,
                         vehicleProfile = localVehicleProfile,
+                        tenetPaintId = tenetPaintId,
+                        onTenetPaintChange = changeTenetPaint,
                         onOpenTools = { route -> profileToolParentRoute = null; profileToolRoute = route }
                     )
                 }
@@ -3858,7 +3883,8 @@ private fun HomeScreen(
     starLineError: String?,
     tenetSnapshot: VehicleSnapshot?,
     tenetVehicleDescription: String? = null,
-    vehicleProfile: LocalVehicleProfile? = null
+    vehicleProfile: LocalVehicleProfile? = null,
+    tenetPaintId: String = ""
 ) {
     val context = LocalContext.current
     val smartComfortHeatingConfigured = remember(smartComfortOptions) {
@@ -3922,7 +3948,8 @@ private fun HomeScreen(
                 heaterActive = heaterActive,
                 tenetSnapshot = tenetSnapshot,
                 tenetVehicleDescription = tenetVehicleDescription,
-                vehicleProfile = vehicleProfile
+                vehicleProfile = vehicleProfile,
+                tenetPaintId = tenetPaintId
             )
         }
         item {
@@ -4137,7 +4164,8 @@ private fun VehicleHeroCard(
     heaterActive: Boolean,
     tenetSnapshot: VehicleSnapshot?,
     tenetVehicleDescription: String? = null,
-    vehicleProfile: LocalVehicleProfile? = null
+    vehicleProfile: LocalVehicleProfile? = null,
+    tenetPaintId: String = ""
 ) {
     val vehicleIdentity = remember(integrationMode, tenetVehicleDescription, vehicleProfile) {
         resolveVehicleVisualIdentity(integrationMode, tenetVehicleDescription, vehicleProfile)
@@ -4213,6 +4241,7 @@ private fun VehicleHeroCard(
                     vehicleModelCode = tenetVehicleModelCode,
                     vehicleDisplayName = tenetVehicleDisplayName,
                     bodyType = vehicleIdentity.bodyType,
+                    tenetPaintId = tenetPaintId,
                     modifier = Modifier.padding(start = 5.dp).size(176.dp, 132.dp)
                 )
             }
@@ -5391,6 +5420,8 @@ private fun ProfileScreen(
     starLineDevice: StarLineDevice?,
     starLineState: StarLineState?,
     vehicleProfile: LocalVehicleProfile?,
+    tenetPaintId: String = "",
+    onTenetPaintChange: (String) -> Unit = {},
     onOpenTools: (ProfileToolRoute) -> Unit
 ) {
     var showAllDetails by rememberSaveable { mutableStateOf(false) }
@@ -5450,6 +5481,13 @@ private fun ProfileScreen(
                         SettingsInfoRow("Проверка гаража", if (tenetGarageVerified) "Завершена" else "Не выполнена")
                         SettingsInfoRow("Год выпуска", tenetGarageVehicle?.productionYear)
                         SettingsInfoRow("Последняя проверка", if (tenetGarageVerified) "Гараж проверен" else "Не проверялся")
+                        Box(Modifier.padding(top = 10.dp)) {
+                            com.carsmartlock.ui.TenetPaintPicker(
+                                modelCode = tenetModelCodeFromGarageDescription(tenetGarageVehicle?.description) ?: "T7",
+                                selectedId = tenetPaintId,
+                                onSelect = onTenetPaintChange
+                            )
+                        }
                     } else {
                         SettingsInfoRow("Название автомобиля", vehicleProfile?.vehicleName)
                         SettingsInfoRow("Госномер", vehicleProfile?.registrationPlate)

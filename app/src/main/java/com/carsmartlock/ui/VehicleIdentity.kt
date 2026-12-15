@@ -32,7 +32,7 @@ const val BODY_TYPE_AUTO = ""
 const val BODY_TYPE_TENET = "tenet"
 
 fun isValidProfileBodyType(value: String?): Boolean =
-    value.isNullOrEmpty() || value == BODY_TYPE_TENET || VehicleBodyType.fromKey(value) != null
+    value.isNullOrEmpty() || isTenetBodyKey(value) || VehicleBodyType.fromKey(value) != null
 
 data class VinInfo(val manufacturer: String?, val modelYear: Int?)
 
@@ -111,10 +111,10 @@ fun resolveVehicleVisualIdentity(
 
     val name = profile?.vehicleName?.trim().orEmpty()
     val bodyKey = profile?.bodyType.orEmpty()
-    val looksLikeTenet = bodyKey == BODY_TYPE_TENET ||
+    val looksLikeTenet = isTenetBodyKey(bodyKey) ||
         name.contains("tenet", ignoreCase = true) || name.contains("тенет", ignoreCase = true)
     if (looksLikeTenet) {
-        val code = tenetModelCodeFromGarageDescription(name) ?: "T7"
+        val code = tenetModelFromBodyKey(bodyKey) ?: tenetModelCodeFromGarageDescription(name) ?: "T7"
         return VehicleVisualIdentity(
             title = "TENET $code",
             subtitle = VehicleBodyType.CROSSOVER.label,
@@ -133,3 +133,9 @@ fun resolveVehicleVisualIdentity(
     }.joinToString(" · ")
     return VehicleVisualIdentity(title, subtitle, bodyType, tenetModelCode = null)
 }
+
+fun isTenetBodyKey(key: String?): Boolean = key == BODY_TYPE_TENET || key?.startsWith("${BODY_TYPE_TENET}_") == true
+
+/** "tenet_t8" -> "T8"; "tenet" -> null (модель берётся из названия или по умолчанию T7). */
+fun tenetModelFromBodyKey(key: String?): String? =
+    key?.takeIf { it.startsWith("${BODY_TYPE_TENET}_") }?.removePrefix("${BODY_TYPE_TENET}_")?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }

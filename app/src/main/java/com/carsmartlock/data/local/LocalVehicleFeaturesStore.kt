@@ -37,7 +37,9 @@ data class LocalVehicleProfile(
                                                                                             
     val driveLayout: String = "2WD",
     /** "" — авто, "tenet" — фото TENET, иначе ключ типа кузова (sedan, crossover, ...). */
-    val bodyType: String = ""
+    val bodyType: String = "",
+    /** Объём бака, л. 0 — не задан (для TENET берётся по приводу, для остальных литры не показываются). */
+    val fuelTankLitres: Int = 0
 )
 
 data class VehicleGeofence(
@@ -164,7 +166,8 @@ class LocalVehicleFeaturesStore(context: Context) {
                 vin = json.optString("vin", ""),
                 category = json.optString("category", "Легковой"),
                 driveLayout = json.optString("drive_layout", "2WD").let { if (it == "4WD") "4WD" else "2WD" },
-                bodyType = json.optString("body_type", "").trim().lowercase()
+                bodyType = json.optString("body_type", "").trim().lowercase(),
+                fuelTankLitres = json.optInt("fuel_tank_litres", 0).coerceIn(0, 300)
             )
         }.getOrNull()
     }
@@ -177,7 +180,8 @@ class LocalVehicleFeaturesStore(context: Context) {
             registrationPlate = profile.registrationPlate.trim().uppercase(),
             vin = profile.vin.trim().uppercase(),
             driveLayout = if (profile.driveLayout == "4WD") "4WD" else "2WD",
-            bodyType = profile.bodyType.trim().lowercase()
+            bodyType = profile.bodyType.trim().lowercase(),
+            fuelTankLitres = profile.fuelTankLitres.coerceIn(0, 300)
         )
         if (normalized.vin.isNotEmpty()) require(normalized.vin.length == 17 && normalized.vin.all { it in 'A'..'Z' || it in '0'..'9' } && normalized.vin.none { it in "IOQ" }) {
             "VIN должен содержать 17 символов и не включать I, O или Q."
@@ -189,8 +193,18 @@ class LocalVehicleFeaturesStore(context: Context) {
             .put("category", normalized.category)
             .put("drive_layout", normalized.driveLayout)
             .put("body_type", normalized.bodyType)
+            .put("fuel_tank_litres", normalized.fuelTankLitres)
             .toString()).apply()
         return normalized
+    }
+
+    /** Цвет кузова TENET (общий для приложения, не привязан к устройству StarLine). "" — фото по умолчанию. */
+    @Synchronized
+    fun tenetPaintColor(): String = prefs.getString("tenet_paint_color", "").orEmpty()
+
+    @Synchronized
+    fun saveTenetPaintColor(colorId: String) {
+        prefs.edit().putString("tenet_paint_color", colorId.trim().lowercase()).apply()
     }
 
     private fun profileKey(deviceId: String): String {

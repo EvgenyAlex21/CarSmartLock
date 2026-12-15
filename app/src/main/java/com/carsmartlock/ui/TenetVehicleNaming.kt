@@ -3,7 +3,7 @@ package com.carsmartlock.ui
 import java.util.Locale
 
 private val TENET_MODEL_CODE_PATTERN = Regex(
-    """(?:^|[^A-Z0-9])(T\d{1,2})(?=$|[^A-Z0-9])""",
+    """(?:^|[^A-Z0-9])(T\d{1,2}L?)(?=$|[^A-Z0-9])""",
     RegexOption.IGNORE_CASE
 )
 
