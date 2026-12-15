@@ -1281,7 +1281,7 @@ fun SmartComfortOverviewScreen(
         }
         item {
             Text(
-                "Переключатели передают в StarLine настройки доступных функций комфорта. Фактическое включение подогревов зависит от автозапуска.",
+                "Переключатели сохраняют настройки Smart Comfort. Подогревы обычно включаются при запуске двигателя; при работающем двигателе изменения могут применяться сразу. Работа зависит от поддержки автомобиля и настройки CAN.",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1296,9 +1296,20 @@ fun SmartComfortOverviewScreen(
             ToolsDataCard("ТЕКУЩИЕ ПАРАМЕТРЫ", listOf(
                 "Температура салона" to state?.cabinTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },
                 "Температура двигателя" to state?.engineTemperatureCelsius?.let { "${"%.1f".format(it)} °C" },
-                "Режим умного комфорта" to state?.smartComfortActive?.let { if (it) "Активен" else "Не активен" },
+                "Настройки Smart Comfort" to comfortOptions.takeIf { it.isNotEmpty() }
+                    ?.let { options -> if (options.any { it.enabled }) "Включены" else "Выключены" },
+                "Статус Smart Comfort по телеметрии" to state?.smartComfortActive
+                    ?.let { if (it) "Включен" else "Выключен" },
                 "Предпусковой подогреватель" to state?.webastoActive?.let { if (it) "Включён" else "Выключен" }
             ))
+        }
+        item {
+            Text(
+                "API подтверждает настройки и общий статус Smart Comfort, но не показывает отдельно, работают ли подогревы сидений, руля и стёкол.",
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         if (webastoAvailable) {
             item {

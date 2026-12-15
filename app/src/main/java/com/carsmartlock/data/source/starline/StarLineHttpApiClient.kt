@@ -22,29 +22,6 @@ import java.time.Instant
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-   
-                                                                          
-                                                                                   
-                                                                                 
-                                                                                     
-  
-                                                                       
-                                                                              
-                                                                              
-                                                                          
-                                         
-  
-                                                                                  
-                                                                          
-                                                                           
-                                                            
-                                                                              
-                                                                           
-                                                                            
-                                                                            
-                                                                             
-                     
-   
 class StarLineHttpApiClient(
     private val vault: AndroidSecretVault,
     private val http: OkHttpClient = OkHttpClient.Builder()
@@ -95,10 +72,7 @@ class StarLineHttpApiClient(
         val savedAppId = vault.get(KEY_APP_ID)
         val savedAppSecret = vault.get(KEY_APP_SECRET)
         val savedSlidToken = vault.get(KEY_SLID_TOKEN)
-
-                                                                          
-                                                                              
-                                                                                  
+                                                                   
         val reusableToken = savedSlidToken?.takeIf {
             it.isNotBlank() &&
                 savedLogin.equals(normalizedLogin, ignoreCase = true) &&
@@ -201,12 +175,7 @@ class StarLineHttpApiClient(
     override suspend fun loadControls(deviceId: String): List<StarLineControl> = withContext(Dispatchers.IO) {
         require(deviceId.isNotBlank()) { "Не выбран StarLine." }
         ensureSession()
-
-                                                                                     
-                                                                               
-                                                                                  
-                                                                              
-                                                                                     
+                                                                        
         val infoRoot = runCatching {
             authenticatedGet("/json/v1/device/${pathSegment(deviceId)}/info")
         }.getOrNull()
@@ -216,16 +185,11 @@ class StarLineHttpApiClient(
             authenticatedGet("/json/device/${pathSegment(deviceId)}/ctrls_library")
         }.getOrNull()
         val libraryTitles = extractControlTitles(libraryRoot)
-
-                                                                           
-                                                                               
-                                                                  
+                                                          
         val summaryControlKeys = runCatching {
             loadDevices().firstOrNull { it.id == deviceId }?.supportedControlTypes.orEmpty()
         }.getOrDefault(emptyList())
-
-                                                                                   
-                                                                                   
+                                                                        
         val resolvedKeys = (deviceControlKeys + summaryControlKeys + libraryTitles.keys).distinct()
         if (resolvedKeys.isEmpty()) {
             throw StarLineApiException(
@@ -516,8 +480,7 @@ class StarLineHttpApiClient(
                 throw StarLineApiException("Повторный запрос OBD пока не отправлен, чтобы не расходовать лимит API. Подожди ещё $waitSeconds сек.")
             }
         }
-                                                                                       
-                                                                      
+                                                                                                                                                      
         ensureSession()
 
         var paramsRoot: JSONObject? = null
@@ -701,8 +664,7 @@ class StarLineHttpApiClient(
         settings.periodStart?.let { body.put("period_start", it) }
         settings.tempStart?.let { body.put("temp_start", it) }
         settings.batteryStart?.let { body.put("battery_start", it) }
-                                                                               
-                                                                          
+                                                                                                                                                       
         if (settings.timersSpecified) {
             body.put("timers", JSONArray().apply {
                 settings.timers.forEach { timer ->
@@ -764,11 +726,7 @@ class StarLineHttpApiClient(
         ensureDeviceWritable(deviceId)
         require(options.isNotEmpty()) { "Список опций умного комфорта пуст." }
         ensureSession()
-
-                                                                                     
-                                                                                    
-                                                                                         
-                                                                                    
+                                                                         
         val before = loadSmartComfortOptions(deviceId)
         val beforeById = before.associateBy { it.id }
         val changed = options.filter { requested ->
@@ -989,9 +947,7 @@ class StarLineHttpApiClient(
         .trim()
         .split(Regex("\\s+"))
         .filter { it.isNotBlank() }
-        .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
-
-                                                                                           
+        .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }                                                                                
 
     private fun parsePushConfig(root: JSONObject): StarLinePushConfig {
         fun read(vararg keys: String): Boolean? = firstBoolean(root, *keys)
@@ -1330,12 +1286,7 @@ class StarLineHttpApiClient(
                         observedState = before
                     )
                 }
-
-                                                                                      
-                                                                                  
-                                                                                  
-                                                                              
-                                                                                  
+                                                                 
                 val payload = JSONObject()
                     .put("type", wireCommand.type)
                     .put(wireCommand.valueField, wireCommand.value)
@@ -1496,10 +1447,7 @@ class StarLineHttpApiClient(
                 message = "$detail Запрос не отправлен.",
                 observedState = before
             )
-        }
-
-                                                                                
-                                                                                 
+        }                                                                   
                                            
         val safetyReason = when (command) {
             StarLineCommand.START_ENGINE -> StarLineCommandSafety.startBlockReason(before)
@@ -1825,10 +1773,7 @@ class StarLineHttpApiClient(
             )
         }
         var lastObserved: StarLineState? = null
-                                                                               
-                                                                                  
-                                                                                  
-                                                                                     
+                                                                                                                                                                                                                                           
         val confirmationAttempts = confirmationAttemptsOverride ?: when (command) {
             StarLineCommand.UPDATE_POSITION -> COMMAND_CONFIRMATION_ATTEMPTS
             StarLineCommand.GET_SIM_BALANCE, StarLineCommand.GET_SIM_BALANCE_2 -> 1
@@ -2200,11 +2145,6 @@ class StarLineHttpApiClient(
         if (state != null && state != 1) throw StarLineApiException("StarLine отклонил запрос (state=$state).")
     }
 
-       
-                                                                               
-                                                                               
-                                                                                
-       
     private fun buildSanitizedSchema(root: JSONObject): String {
         val lines = mutableListOf("CarSmartLock · безопасная структура ответа StarLine", "Значения чувствительных полей скрыты.")
         val sensitive = Regex("""(?i)(token|cookie|secret|password|email|phone|login|user|device.?id|imei|vin|serial|lat|lon|position|gps|address|plate|\bid\b)""")
@@ -2269,10 +2209,6 @@ class StarLineHttpApiClient(
 
     private data class DeviceCollectionEntry(val payload: JSONObject, val isShared: Boolean)
 
-       
-                                                                          
-                                                                         
-       
     private fun findDeviceCollections(root: JSONObject): List<DeviceCollectionEntry> {
         val owned = mutableListOf<DeviceCollectionEntry>()
         val shared = mutableListOf<DeviceCollectionEntry>()
@@ -2318,12 +2254,6 @@ class StarLineHttpApiClient(
         return owned + shared
     }
 
-       
-                                                                             
-                                                                          
-                                                                        
-                                                                             
-       
     private fun readSupportedXmlSettingsFlag(root: JSONObject): Boolean? {
         val candidates = buildList {
             add(root)
@@ -2348,12 +2278,6 @@ class StarLineHttpApiClient(
         return null
     }
 
-       
-                                                                        
-                                                                               
-                                                                            
-                                 
-       
     private fun settingsWritePath(deviceId: String, section: String): String {
         val xmlSettings = deviceUsesXmlSettings[deviceId]
             ?: throw StarLineApiException(

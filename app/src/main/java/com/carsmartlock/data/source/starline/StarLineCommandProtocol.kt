@@ -57,6 +57,15 @@ object StarLineCommandProtocol {
 
     fun supportsEngineStop(advertisedKeys: Set<String>): Boolean = "ign_stop" in advertisedKeys || "ign" in advertisedKeys
 
+    fun supportsWebastoEnable(advertisedKeys: Set<String>): Boolean =
+        "webasto_on" in advertisedKeys || "webasto" in advertisedKeys
+
+    fun supportsWebastoDisable(advertisedKeys: Set<String>): Boolean =
+        "webasto_off" in advertisedKeys || "webasto" in advertisedKeys
+
+    fun supportsWebasto(advertisedKeys: Set<String>): Boolean =
+        supportsWebastoEnable(advertisedKeys) || supportsWebastoDisable(advertisedKeys)
+
     fun resolveActionCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? {
         val definition = when (command) {
             StarLineCommand.ARM_QUIET -> when {

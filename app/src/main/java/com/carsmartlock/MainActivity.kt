@@ -462,7 +462,7 @@ private fun CarSmartLockApp() {
                     unlocked = true
                     recoveryMessage = null
                 } else {
-                    recoveryMessage = if (lockoutUntil > System.currentTimeMillis()) null else "Неверный PIN-код."
+                    recoveryMessage = if (lockoutUntil > System.currentTimeMillis()) null else "Неверный PIN-код"
                 }
             },
             onBiometric = { launchBiometric(onSuccess = {
@@ -521,7 +521,7 @@ private fun CarSmartLockApp() {
                                 managePinVerified = true
                                 recoveryMessage = "Текущий PIN подтверждён. Теперь задай новый PIN ниже."
                             } else {
-                                recoveryMessage = if (lockoutUntil > System.currentTimeMillis()) null else "Неверный PIN-код."
+                                recoveryMessage = if (lockoutUntil > System.currentTimeMillis()) null else "Неверный PIN-код"
                             }
                         } else if (pin.matches(Regex("\\d{6}")) && AppPinPolicy.isValid(pin)) {
                             lockManager.configurePin(pin)
@@ -610,7 +610,7 @@ private fun AppLockScreen(
     val subtitle = when (mode) {
         AppLockMode.SETUP -> "Создай PIN-код из 6 цифр. Он будет нужен только при входе в CarSmartLock."
         AppLockMode.SETUP_BIOMETRIC -> "PIN-код сохранён. Можно включить вход по отпечатку пальца."
-        AppLockMode.UNLOCK -> "Введи PIN-код для входа в приложение."
+        AppLockMode.UNLOCK -> "Введи PIN-код для входа в приложение"
         AppLockMode.MANAGE -> if (step == 0) "Подтверди текущий PIN-код." else "Создай новый PIN-код и повтори его."
     }
     androidx.activity.compose.BackHandler(enabled = mode != AppLockMode.UNLOCK && onCancel != null) { onCancel?.invoke() }
@@ -1082,9 +1082,14 @@ private fun CarSmartLockMainApp(
             pendingCommandStore = tenetPendingCommandStore
         )
     }
-    val starLineWebastoSupported = starLineDevice?.isShared != true && (
-        starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }
-    )
+    val starLineAdvertisedControlKeys: Set<String> = if (starLineDevice?.isShared == true) {
+        emptySet()
+    } else {
+        (starLineDevice?.supportedControlTypes.orEmpty() + starLineControls.map { it.key }).toSet()
+    }
+    val starLineWebastoEnableSupported = StarLineCommandProtocol.supportsWebastoEnable(starLineAdvertisedControlKeys)
+    val starLineWebastoDisableSupported = StarLineCommandProtocol.supportsWebastoDisable(starLineAdvertisedControlKeys)
+    val starLineWebastoSupported = StarLineCommandProtocol.supportsWebasto(starLineAdvertisedControlKeys)
     val activeStarLineClimateOptions = starLineComfortDetails
         .takeIf { starLineComfortDeviceId == starLineDevice?.id }
         .orEmpty()
@@ -2524,7 +2529,7 @@ private fun CarSmartLockMainApp(
                 starLineComfortDetails = starLineApi.saveSmartComfortOptions(deviceId, options)
                 starLineComfortOptions = starLineComfortDetails.mapNotNull { it.name }.distinct()
                 starLineComfortError = null
-                starLineComfortSavedMessage = "Настройки переданы в StarLine и подтверждены повторным чтением."
+                starLineComfortSavedMessage = "Настройки Smart Comfort сохранены в StarLine и подтверждены повторным чтением API. Это подтверждает конфигурацию, но не фактический нагрев сидений, руля или стёкол."
                 starLineSettingsError = null
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -3120,7 +3125,9 @@ private fun CarSmartLockMainApp(
                         loading = starLineSettingsLoading || starLineComfortLoading,
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
-                        webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }),
+                        webastoAvailable = starLineWebastoSupported,
+                        webastoEnableAvailable = starLineWebastoEnableSupported,
+                        webastoDisableAvailable = starLineWebastoDisableSupported,
                         onWebastoCommand = { command -> pendingSecurityCommand = command },
                         saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) },
@@ -3398,7 +3405,9 @@ private fun CarSmartLockMainApp(
                         loading = starLineSettingsLoading || starLineComfortLoading,
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
-                        webastoAvailable = starLineDevice?.isShared != true && (starLineDevice?.supportedControlTypes.orEmpty().contains("webasto") || starLineControls.any { it.key == "webasto" }),
+                        webastoAvailable = starLineWebastoSupported,
+                        webastoEnableAvailable = starLineWebastoEnableSupported,
+                        webastoDisableAvailable = starLineWebastoDisableSupported,
                         onWebastoCommand = { command -> pendingSecurityCommand = command },
                         saveMessage = starLineComfortSavedMessage,
                         error = starLineComfortError ?: starLineSettingsError?.takeIf { it.contains("не удалось", ignoreCase = true) || it.contains("не подтвердил", ignoreCase = true) },
@@ -4715,22 +4724,28 @@ private fun StarLineControlScreen(
                             Spacer(Modifier.weight(1f))
                             Icon(Icons.Outlined.ChevronRight, null, modifier = Modifier.size(16.dp))
                         }
-                        if (has("webasto")) {
+                        val webastoEnableAvailable = has("webasto_on") || has("webasto")
+                        val webastoDisableAvailable = has("webasto_off") || has("webasto")
+                        if (webastoEnableAvailable || webastoDisableAvailable) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("Предпусковой подогреватель", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Text(when (state?.webastoActive) { true -> "Включён"; false -> "Выключен"; null -> "Состояние не получено" }, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (state?.webastoActive == true) {
+                                if (state?.webastoActive == true && webastoDisableAvailable) {
                                     OutlinedButton(onClick = { onCommand(StarLineCommand.WEBASTO_DISABLE) }, enabled = !anyVehicleCommandBusy, shape = RoundedCornerShape(12.dp)) { Text("Выключить", fontSize = 10.sp) }
+                                } else if (state?.webastoActive == true) {
+                                    Text("Команда выключения не объявлена этим блоком.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 } else if (tenetClimateOwnsClimate) {
                                     Text(
                                         if (state?.webastoActive == false) "Климат передан TENET IOV; запуск через StarLine отключён." else "Нет подтверждения состояния; второй источник обогрева заблокирован.",
                                         fontSize = 10.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                } else if (state?.webastoActive == false) {
+                                } else if (state?.webastoActive == false && webastoEnableAvailable) {
                                     Button(onClick = { onCommand(StarLineCommand.WEBASTO_ENABLE) }, enabled = !anyVehicleCommandBusy && state.isOnline != false, shape = RoundedCornerShape(12.dp)) { Text("Включить", fontSize = 10.sp) }
+                                } else if (state?.webastoActive == false) {
+                                    Text("Команда включения не объявлена этим блоком.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 } else {
                                     Text("Состояние не получено", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
