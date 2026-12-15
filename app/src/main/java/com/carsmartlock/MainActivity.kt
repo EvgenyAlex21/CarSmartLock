@@ -31,6 +31,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -120,8 +121,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carsmartlock.data.source.starline.StarLineSimSlot
@@ -218,6 +222,7 @@ import com.carsmartlock.ui.shouldHighlightDisarmSecurity
 import com.carsmartlock.data.local.normalizeDriveLayout
 import com.carsmartlock.ui.tenetDisplayNameFromGarageDescription
 import com.carsmartlock.ui.tenetModelCodeFromGarageDescription
+import com.carsmartlock.ui.vehicleHeroTitleLines
 import com.carsmartlock.ui.formatSimBalance
 import com.carsmartlock.ui.theme.CarSmartLockTheme
 import kotlinx.coroutines.CancellationException
@@ -4166,6 +4171,55 @@ private fun alarmCauseLabel(state: StarLineState?): String? {
     }
 }
 
+/** Fits a single, complete vehicle-title line into the available left column width. */
+@Composable
+private fun AutoFitVehicleTitleLine(
+    text: String,
+    preferredFontSize: androidx.compose.ui.unit.TextUnit,
+    minFontSize: androidx.compose.ui.unit.TextUnit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val textMeasurer = rememberTextMeasurer()
+        val availableWidth = constraints.maxWidth
+        val fittedFontSize = remember(text, preferredFontSize, minFontSize, availableWidth, textMeasurer) {
+            if (availableWidth == Constraints.Infinity) {
+                preferredFontSize
+            } else {
+                (preferredFontSize.value.toInt() downTo minFontSize.value.toInt())
+                    .firstOrNull { candidate ->
+                        val layout = textMeasurer.measure(
+                            text = text,
+                            style = TextStyle(
+                                fontSize = candidate.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.4.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            constraints = Constraints(maxWidth = availableWidth)
+                        )
+                        !layout.didOverflowWidth
+                    }
+                    ?.sp ?: minFontSize
+            }
+        }
+
+        Text(
+            text = text,
+            modifier = Modifier.fillMaxWidth(),
+            color = Color.White,
+            fontSize = fittedFontSize,
+            lineHeight = (fittedFontSize.value + 1f).sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
+
 @Composable
 private fun VehicleHeroCard(
     onConnections: () -> Unit,
@@ -4185,6 +4239,9 @@ private fun VehicleHeroCard(
     }
     val tenetVehicleModelCode = vehicleIdentity.tenetModelCode
     val tenetVehicleDisplayName = vehicleIdentity.title
+    val vehicleTitleLines = remember(tenetVehicleDisplayName) {
+        vehicleHeroTitleLines(tenetVehicleDisplayName)
+    }
     val starLineTime = state?.stateUpdatedAtEpochSeconds?.let(Instant::ofEpochSecond)
     val tenetUpdatedAt = tenetSnapshot?.updatedAt
     val tenetVisualIsNewer = tenetUpdatedAt != null &&
@@ -4221,16 +4278,15 @@ private fun VehicleHeroCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        tenetVehicleDisplayName,
-                        color = Color.White,
-                        fontSize = 27.sp,
-                        lineHeight = 29.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.4.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        vehicleTitleLines.forEach { titleLine ->
+                            AutoFitVehicleTitleLine(
+                                text = titleLine,
+                                preferredFontSize = if (vehicleTitleLines.size > 1) 22.sp else 25.sp,
+                                minFontSize = if (vehicleTitleLines.size > 1) 16.sp else 15.sp
+                            )
+                        }
+                    }
                     Text(
                         vehicleIdentity.subtitle,
                         color = Color(0xFFB2C7D2),

@@ -87,7 +87,28 @@ data class VehicleVisualIdentity(
     val tenetModelCode: String?
 )
 
-private const val GENERIC_VEHICLE_TITLE = "Автомобиль"
+private const val GENERIC_VEHICLE_TITLE = "Мой автомобиль"
+
+/**
+ * Keeps the StarLine integration name readable in the compact hero card.
+ * Other names stay on one line and are fitted by the UI instead of being split mid-word.
+ */
+fun vehicleHeroTitleLines(title: String): List<String> {
+    val normalized = title.trim().replace(Regex("\\s+"), " ")
+    if (normalized.isBlank()) return listOf(GENERIC_VEHICLE_TITLE)
+
+    val words = normalized.split(' ')
+    if (words.size >= 2 &&
+        words.first().startsWith("Сигнализац", ignoreCase = true) &&
+        words[1].startsWith("star", ignoreCase = true)
+    ) {
+        val serviceName = words.drop(1).joinToString(" ")
+            .replace(Regex("(?i)^star\\s*line"), "StarLine")
+        return listOf("Сигнализация", serviceName)
+    }
+
+    return listOf(normalized)
+}
 
 /**
  * Category values received from StarLine are coarse and may be stale or incorrectly assigned.
@@ -178,27 +199,10 @@ fun resolveVehicleVisualIdentity(
 
     val vin = VinDecoder.decode(profile?.vin)
     val bodyType = VehicleBodyType.fromKey(bodyKey) ?: inferAutomaticBodyType(name)
-    val normalizedName = name.lowercase(Locale.ROOT).replace('ё', 'е').trim()
-    val genericNames = setOf("мой", "моя", "мой автомобиль", "авто", "автомобиль", "car", "vehicle")
-    val isGenericName = normalizedName in genericNames
-    val isSingleWordLabel = name.isNotBlank() && name.none(Char::isWhitespace) && !isGenericName
-
-    // A one-word profile value is often a nickname or a short label, not a complete
-    // make/model. Keep it visible as a subtitle instead of presenting it as the whole car.
-    val title = when {
-        // If a one-word value is a profile nickname, prefer an actual VIN manufacturer
-        // when known; otherwise use a neutral placeholder instead of treating the nickname
-        // as a complete make/model (for example, "Сигнализ").
-        isSingleWordLabel -> vin?.manufacturer ?: GENERIC_VEHICLE_TITLE
-        name.isNotBlank() && !isGenericName -> name
-        else -> vin?.manufacturer ?: GENERIC_VEHICLE_TITLE
-    }
+    val title = name.ifBlank { vin?.manufacturer ?: GENERIC_VEHICLE_TITLE }
     val subtitle = buildList {
-        if (isSingleWordLabel) add(name)
         add(bodyType.label)
-        vin?.manufacturer?.takeIf {
-            !title.contains(it, ignoreCase = true) && !name.contains(it, ignoreCase = true)
-        }?.let { add(it) }
+        vin?.manufacturer?.takeIf { !title.contains(it, ignoreCase = true) }?.let { add(it) }
         vin?.modelYear?.let { add("$it г.") }
     }.joinToString(" · ")
     return VehicleVisualIdentity(title, subtitle, bodyType, tenetModelCode = null)
