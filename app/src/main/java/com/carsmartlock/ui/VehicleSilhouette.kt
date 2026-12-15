@@ -226,23 +226,26 @@ val PhotoVehicleAnchors = VehicleAnchors(
 
 
 /**
- * Координаты анимаций для фотографий TENET. У фото разный силуэт и направление
- * ракурса, поэтому точки дверей/капота/багажника подстраиваются под модель кузова.
- * T9 и A8 на источнике ориентированы носом вправо; для них зеркально переставлены
- * именно точки анимации, а не само изображение (логотипы и номера не зеркалятся).
+ * Координаты анимаций для фотографий TENET. Все изображения в интерфейсе теперь
+ * приводятся к единому направлению: передняя часть автомобиля смотрит влево.
+ * Для T9/A8 само фото зеркалится в TenetVehicleArtwork, поэтому вместе с ним
+ * зеркально преобразуются все опорные точки купола, дверей, капота, багажника и выхлопа.
+ * Геометрия T7 сохранена как контрольная; другие кузова имеют свои параметры.
+ * Цветовые фото одной модели используют одну композицию, поэтому их якоря совпадают.
  */
 fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAnchors {
+    val isReverseSource = modelCode.equals("A8", ignoreCase = true) || modelCode.equals("T9", ignoreCase = true)
     val base = when (bodyType) {
         VehicleBodyType.SEDAN -> PhotoVehicleAnchors.copy(
-            domeLeft = 0.15f, domeTop = 0.075f, domeWidth = 0.70f, domeHeight = 0.62f,
-            glowLeft = 0.10f, glowTop = 0.035f, glowWidth = 0.80f, glowHeight = 0.72f,
+            domeLeft = 0.20f, domeTop = 0.105f, domeWidth = 0.60f, domeHeight = 0.49f,
+            glowLeft = 0.15f, glowTop = 0.065f, glowWidth = 0.70f, glowHeight = 0.59f,
             frontDoorX = 0.57f, rearDoorX = 0.43f, beltY = 0.56f,
             hoodX = 0.78f, hoodY = 0.57f, trunkX = 0.14f, trunkY = 0.56f,
             exhaustX = 0.11f, exhaustY = 0.68f, smokeDx = -0.06f
         )
         VehicleBodyType.SUV -> PhotoVehicleAnchors.copy(
-            domeLeft = 0.12f, domeTop = 0.045f, domeWidth = 0.76f, domeHeight = 0.70f,
-            glowLeft = 0.075f, glowTop = 0.01f, glowWidth = 0.85f, glowHeight = 0.78f,
+            domeLeft = 0.17f, domeTop = 0.085f, domeWidth = 0.66f, domeHeight = 0.55f,
+            glowLeft = 0.12f, glowTop = 0.045f, glowWidth = 0.76f, glowHeight = 0.65f,
             frontDoorX = 0.61f, rearDoorX = 0.43f, beltY = 0.55f,
             hoodX = 0.79f, hoodY = 0.56f, trunkX = 0.13f, trunkY = 0.55f,
             exhaustX = 0.10f, exhaustY = 0.68f, smokeDx = -0.06f
@@ -250,22 +253,19 @@ fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAncho
         VehicleBodyType.TRUCK, VehicleBodyType.BUS -> anchorsFor(bodyType)
         else -> PhotoVehicleAnchors
     }
-    return if (modelCode.equals("A8", ignoreCase = true) || modelCode.equals("T9", ignoreCase = true)) {
-        base
-    } else {
-        // Фото T4/T4L/T7/T8 обращены влево: капот находится слева, багажник справа.
-        when (bodyType) {
-            VehicleBodyType.SEDAN, VehicleBodyType.SUV -> base.copy(
-                frontDoorX = 1f - base.frontDoorX,
-                rearDoorX = 1f - base.rearDoorX,
-                hoodX = 1f - base.hoodX,
-                trunkX = 1f - base.trunkX,
-                exhaustX = 1f - base.exhaustX,
-                smokeDx = -base.smokeDx
-            )
-            else -> base
-        }
-    }
+    if (!isReverseSource) return base
+
+    // T9/A8 source photographs face right. After scaleX=-1 their geometry faces left.
+    return base.copy(
+        domeLeft = 1f - base.domeLeft - base.domeWidth,
+        glowLeft = 1f - base.glowLeft - base.glowWidth,
+        frontDoorX = 1f - base.frontDoorX,
+        rearDoorX = 1f - base.rearDoorX,
+        hoodX = 1f - base.hoodX,
+        trunkX = 1f - base.trunkX,
+        exhaustX = 1f - base.exhaustX,
+        smokeDx = -base.smokeDx
+    )
 }
 
 private data class BodyLayout(

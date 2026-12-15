@@ -128,13 +128,25 @@ object TenetCatalog {
         val model = modelCode.trim().lowercase()
         val paint = paintId?.trim()?.lowercase().orEmpty()
         return buildList {
-            if (paint.isNotEmpty()) add("tenet_${model}_$paint")
-            // Сохраняем совместимость с исходным локальным изображением T7,
-            // если CDN временно недоступен или устройство офлайн.
-            if (model == "t7") add("tenet_t7_graphite")
-            add("tenet_${model}_user")
+            if (paint.isNotBlank()) {
+                // Для выбранного цвета допустимо только его точное локальное фото.
+                // Это не позволяет показать, например, белую машину при выборе синей.
+                add("tenet_${model}_$paint")
+                // Legacy-фото T7 graphite точно соответствует чёрной окраске.
+                if (model == "t7" && paint == "black") add("tenet_t7_graphite")
+            } else {
+                // Общие фото модели используются только до выбора конкретной окраски.
+                if (model == "t7") add("tenet_t7_graphite")
+                add("tenet_${model}_default")
+                add("tenet_${model}_user")
+                if (model == "t7") add("tenet_t7_user")
+            }
         }.distinct()
     }
+
+    /** T9/A8 фотографии в подключённых каталогах имеют противоположную ориентацию. */
+    fun shouldMirrorPhoto(modelCode: String?): Boolean =
+        modelCode.equals("T9", ignoreCase = true) || modelCode.equals("A8", ignoreCase = true)
 
     fun photoResId(context: Context, modelCode: String?, paintId: String?): Int? {
         val code = modelCode?.takeIf { it.isNotBlank() } ?: return null

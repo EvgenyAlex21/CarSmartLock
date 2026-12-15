@@ -438,7 +438,7 @@ fun VehicleProfileEditorScreen(
                             )
                         } else {
                             GenericVehicleSilhouette(
-                                bodyType = VehicleBodyType.fromKey(bodyType) ?: bodyTypeFromCategory(profile?.category),
+                                bodyType = VehicleBodyType.fromKey(bodyType) ?: inferAutomaticBodyType(vehicleName),
                                 modifier = Modifier.size(150.dp, 112.dp)
                             )
                         }
@@ -446,7 +446,9 @@ fun VehicleProfileEditorScreen(
                     Text("Тип кузова", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     val bodyOptions = buildList {
                         add(BODY_TYPE_AUTO to "Авто")
-                        VehicleBodyType.entries.forEach { add(it.key to it.label) }
+                        VehicleBodyType.entries
+                            .sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
+                            .forEach { add(it.key to it.label) }
                         add(BODY_TYPE_TENET to "TENET (фото)")
                     }
                     val bodySelectedKey = if (isTenetBodyKey(bodyType)) BODY_TYPE_TENET else bodyType
@@ -485,7 +487,7 @@ fun VehicleProfileEditorScreen(
                         }
                         TenetPaintPicker(modelCode = tenetModel, selectedId = tenetPaintId, enabled = !readOnly && !saving, onSelect = onTenetPaintChange)
                     }
-                    Text("«Авто» подбирает иконку по VIN и названию. Название на главном экране берётся из поля «Название автомобиля» или из VIN. Выбор хранится только в CarSmartLock, цвет TENET применяется сразу.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("«Авто» определяет кузов по явным подсказкам в названии модели. VIN используется для производителя и модельного года, но не содержит универсального кода типа кузова. Если тип не удалось определить, выбирается легковой силуэт — ошибочный тип «Автобус» не подставляется из устаревшей категории StarLine.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -549,7 +551,7 @@ fun VehicleProfileEditorScreen(
                             val category = when (VehicleBodyType.fromKey(bodyType)) {
                                 VehicleBodyType.TRUCK -> "Грузовой"
                                 VehicleBodyType.BUS -> "Автобус"
-                                null -> profile?.category ?: "Легковой"
+                                null -> "Легковой"
                                 else -> "Легковой"
                             }
                             val allowedDrives = if (isTenetBodyKey(bodyType)) TenetCatalog.allowedDriveLayouts(tenetModelFromBodyKey(bodyType) ?: tenetModelCodeFromGarageDescription(vehicleName) ?: "T7") else listOf("FWD", "RWD", "AWD")

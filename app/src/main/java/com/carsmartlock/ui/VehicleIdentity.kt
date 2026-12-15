@@ -26,7 +26,8 @@ enum class VehicleBodyType(val key: String, val label: String) {
 
 /**
  * Значения поля LocalVehicleProfile.bodyType:
- * пусто — выбрать автоматически (по категории), BODY_TYPE_TENET — фото TENET, иначе ключ VehicleBodyType.
+ * пусто — определить по подсказкам в названии/модели (не по категории StarLine),
+ * BODY_TYPE_TENET — фото TENET, иначе ключ VehicleBodyType.
  */
 const val BODY_TYPE_AUTO = ""
 const val BODY_TYPE_TENET = "tenet"
@@ -88,10 +89,62 @@ data class VehicleVisualIdentity(
 
 private const val GENERIC_VEHICLE_TITLE = "Мой автомобиль"
 
-fun bodyTypeFromCategory(category: String?): VehicleBodyType = when (category?.trim()?.lowercase(Locale.ROOT)) {
-    "грузовой" -> VehicleBodyType.TRUCK
-    "автобус" -> VehicleBodyType.BUS
+/**
+ * Category values received from StarLine are coarse and may be stale or incorrectly assigned.
+ * This function is therefore used only for explicit commercial categories, never as the
+ * automatic passenger-car resolver.
+ */
+fun bodyTypeFromCategory(category: String?): VehicleBodyType = when (
+    category?.trim()?.lowercase(Locale.ROOT)?.replace('_', ' ')?.replace('-', ' ')
+) {
+    "грузовой", "грузовик", "truck", "cargo", "commercial truck" -> VehicleBodyType.TRUCK
+    "автобус", "bus", "coach", "passenger bus" -> VehicleBodyType.BUS
     else -> VehicleBodyType.SEDAN
+}
+
+/**
+ * Safe automatic body selection. VIN identifies a manufacturer/model year in this app,
+ * but does not contain a universally decodable body-style value. Prefer an explicit
+ * body-style hint in the vehicle name and known TENET models; otherwise use a passenger
+ * car silhouette. In particular, do not trust a stale StarLine "bus" category when the
+ * user selected the generic "Авто" option.
+ */
+fun inferAutomaticBodyType(vehicleName: String?): VehicleBodyType {
+    val name = vehicleName.orEmpty().trim()
+    val tenetCode = tenetModelCodeFromGarageDescription(name)
+    if (name.contains("tenet", ignoreCase = true) || name.contains("тенет", ignoreCase = true)) {
+        return TenetCatalog.bodyTypeFor(tenetCode)
+    }
+
+    val normalized = name.lowercase(Locale.ROOT)
+        .replace('ё', 'е')
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim()
+    if (normalized.isBlank() || normalized in setOf("авто", "автомобиль", "мой автомобиль", "car", "vehicle")) {
+        return VehicleBodyType.SEDAN
+    }
+
+    fun containsHint(vararg hints: String): Boolean = hints.any { hint ->
+        Regex("(^| )${Regex.escape(hint)}($| )", RegexOption.IGNORE_CASE).containsMatchIn(normalized)
+    }
+
+    return when {
+        containsHint("автобус", "bus", "coach", "паз", "лиаз", "neoplan", "setra") -> VehicleBodyType.BUS
+        containsHint("грузовик", "грузовой", "truck", "тягач", "фура", "камаз", "маз", "shacman", "howo") -> VehicleBodyType.TRUCK
+        containsHint("пикап", "pickup") -> VehicleBodyType.PICKUP
+        containsHint("минивэн", "minivan", "mpv", "multivan", "sienna", "carnival", "staria") -> VehicleBodyType.MINIVAN
+        containsHint("внедорожник", "suv", "land cruiser", "prado", "pajero", "tank 300", "tank 500") -> VehicleBodyType.SUV
+        containsHint("кроссовер", "crossover", "rav4", "tucson", "sportage", "tiguan", "kodiaq", "duster", "creta", "outlander", "cx 5", "cx 30", "haval jolion", "haval f7", "haval h6") -> VehicleBodyType.CROSSOVER
+        containsHint("универсал", "wagon", "estate", "kombi") -> VehicleBodyType.WAGON
+        containsHint("хэтчбек", "хетчбек", "hatchback") -> VehicleBodyType.HATCHBACK
+        containsHint("купе", "coupe") -> VehicleBodyType.COUPE
+        containsHint("седан", "sedan", "saloon") -> VehicleBodyType.SEDAN
+        else -> {
+            // Deliberately do not fall back to profile category: StarLine may report a stale
+            // commercial category even for a passenger car. VIN is used for brand/year only.
+            VehicleBodyType.SEDAN
+        }
+    }
 }
 
 fun resolveVehicleVisualIdentity(
@@ -123,8 +176,8 @@ fun resolveVehicleVisualIdentity(
         )
     }
 
-    val bodyType = VehicleBodyType.fromKey(bodyKey) ?: bodyTypeFromCategory(profile?.category)
     val vin = VinDecoder.decode(profile?.vin)
+    val bodyType = VehicleBodyType.fromKey(bodyKey) ?: inferAutomaticBodyType(name)
     val title = name.ifBlank { vin?.manufacturer ?: GENERIC_VEHICLE_TITLE }
     val subtitle = buildList {
         add(bodyType.label)

@@ -78,13 +78,17 @@ fun TenetT7Visualization(
     val vehicleImageResource = remember(normalizedModelCode, tenetPaintId, context) {
         TenetCatalog.photoResId(context, normalizedModelCode, tenetPaintId)
     }
-    val hasModelPhoto = remember(normalizedModelCode, context) {
-        TenetCatalog.hasAnyPhoto(context, normalizedModelCode)
+    var photoArtworkAvailable by remember(normalizedModelCode, tenetPaintId) {
+        mutableStateOf(vehicleImageResource != null)
     }
-    val anchors = remember(hasModelPhoto, bodyType, normalizedModelCode) {
-        if (hasModelPhoto || vehicleImageResource != null) photoAnchorsFor(normalizedModelCode, bodyType)
+    val anchors = remember(photoArtworkAvailable, bodyType, normalizedModelCode) {
+        if (photoArtworkAvailable) photoAnchorsFor(normalizedModelCode, bodyType)
         else anchorsFor(bodyType)
     }
+    // When the actual photo is mirrored, the direction vectors of moving panels must
+    // be mirrored too. A fallback silhouette is not mirrored, so it keeps the normal direction.
+    val photoIsMirrored = photoArtworkAvailable && TenetCatalog.shouldMirrorPhoto(normalizedModelCode)
+    val animationXDirection = if (photoIsMirrored) -1f else 1f
     val openElements = buildList {
         if (driverDoorOpen == true) add("водительская дверь")
         if (passengerDoorOpen == true) add("пассажирская дверь")
@@ -176,13 +180,14 @@ fun TenetT7Visualization(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
-        if (normalizedModelCode != null && (hasModelPhoto || vehicleImageResource != null)) {
+        if (normalizedModelCode != null) {
             TenetVehicleArtwork(
                 modelCode = normalizedModelCode,
                 paintId = tenetPaintId,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize().padding(top = 18.dp, bottom = 13.dp),
-                fallbackBodyType = bodyType
+                fallbackBodyType = bodyType,
+                onPhotoAvailabilityChanged = { photoArtworkAvailable = it }
             )
         } else {
             GenericVehicleSilhouette(bodyType = bodyType, modifier = Modifier.fillMaxSize())
@@ -290,10 +295,12 @@ fun TenetT7Visualization(
                 if (alarmCause?.contains("НАКЛОН") == true) {
                     for (index in 0..2) {
                         val y = h * (0.12f + index * 0.055f)
+                        val startX = if (photoIsMirrored) 0.70f else 0.30f
+                        val endX = if (photoIsMirrored) 0.60f else 0.40f
                         drawLine(
                             color = Color(0xFFFF7B85).copy(alpha = 0.5f + pulse * 0.35f),
-                            start = Offset(w * 0.30f, y),
-                            end = Offset(w * 0.40f, y - h * 0.035f),
+                            start = Offset(w * startX, y),
+                            end = Offset(w * endX, y - h * 0.035f),
                             strokeWidth = 1.4.dp.toPx(),
                             cap = StrokeCap.Round
                         )
@@ -316,64 +323,64 @@ fun TenetT7Visualization(
                     OpenPanel(
                         hinge = Offset(w * frontX, h * (beltY + 0.04f)),
                         closedEnd = Offset(w * frontX, h * (beltY + 0.12f)),
-                        openEnd = Offset(w * (frontX + 0.08f), h * (beltY + 0.14f)),
+                        openEnd = Offset(w * (frontX + 0.08f * animationXDirection), h * (beltY + 0.14f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (frontX + 0.06f), h * (beltY + 0.16f))
+                        labelAt = Offset(w * (frontX + 0.06f * animationXDirection), h * (beltY + 0.16f))
                     )
                 )
                 if (passengerDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * (frontX - 0.02f), h * (beltY - 0.02f)),
-                        closedEnd = Offset(w * (frontX - 0.02f), h * (beltY - 0.10f)),
-                        openEnd = Offset(w * (frontX + 0.06f), h * (beltY - 0.12f)),
+                        hinge = Offset(w * (frontX - 0.02f * animationXDirection), h * (beltY - 0.02f)),
+                        closedEnd = Offset(w * (frontX - 0.02f * animationXDirection), h * (beltY - 0.10f)),
+                        openEnd = Offset(w * (frontX + 0.06f * animationXDirection), h * (beltY - 0.12f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (frontX + 0.04f), h * (beltY - 0.14f))
+                        labelAt = Offset(w * (frontX + 0.04f * animationXDirection), h * (beltY - 0.14f))
                     )
                 )
                 if (rearLeftDoorOpen == true) add(
                     OpenPanel(
                         hinge = Offset(w * rearX, h * (beltY + 0.04f)),
                         closedEnd = Offset(w * rearX, h * (beltY + 0.12f)),
-                        openEnd = Offset(w * (rearX + 0.08f), h * (beltY + 0.14f)),
+                        openEnd = Offset(w * (rearX + 0.08f * animationXDirection), h * (beltY + 0.14f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (rearX + 0.06f), h * (beltY + 0.16f))
+                        labelAt = Offset(w * (rearX + 0.06f * animationXDirection), h * (beltY + 0.16f))
                     )
                 )
                 if (rearRightDoorOpen == true) add(
                     OpenPanel(
-                        hinge = Offset(w * (rearX - 0.02f), h * (beltY - 0.02f)),
-                        closedEnd = Offset(w * (rearX - 0.02f), h * (beltY - 0.10f)),
-                        openEnd = Offset(w * (rearX + 0.06f), h * (beltY - 0.12f)),
+                        hinge = Offset(w * (rearX - 0.02f * animationXDirection), h * (beltY - 0.02f)),
+                        closedEnd = Offset(w * (rearX - 0.02f * animationXDirection), h * (beltY - 0.10f)),
+                        openEnd = Offset(w * (rearX + 0.06f * animationXDirection), h * (beltY - 0.12f)),
                         label = "Дверь",
-                        labelAt = Offset(w * (rearX + 0.04f), h * (beltY - 0.14f))
+                        labelAt = Offset(w * (rearX + 0.04f * animationXDirection), h * (beltY - 0.14f))
                     )
                 )
                 if (hoodOpen == true) add(
                     OpenPanel(
                         hinge = Offset(w * anchors.hoodX, h * anchors.hoodY),
-                        closedEnd = Offset(w * (anchors.hoodX - 0.08f), h * (anchors.hoodY - 0.02f)),
-                        openEnd = Offset(w * (anchors.hoodX - 0.10f), h * (anchors.hoodY - 0.14f)),
+                        closedEnd = Offset(w * (anchors.hoodX - 0.08f * animationXDirection), h * (anchors.hoodY - 0.02f)),
+                        openEnd = Offset(w * (anchors.hoodX - 0.10f * animationXDirection), h * (anchors.hoodY - 0.14f)),
                         label = "Капот",
-                        labelAt = Offset(w * (anchors.hoodX - 0.12f), h * (anchors.hoodY - 0.16f))
+                        labelAt = Offset(w * (anchors.hoodX - 0.12f * animationXDirection), h * (anchors.hoodY - 0.16f))
                     )
                 )
                 if (trunkOpen == true) add(
                     OpenPanel(
                         hinge = Offset(w * anchors.trunkX, h * anchors.trunkY),
-                        closedEnd = Offset(w * (anchors.trunkX + 0.07f), h * anchors.trunkY),
-                        openEnd = Offset(w * (anchors.trunkX + 0.09f), h * (anchors.trunkY - 0.12f)),
+                        closedEnd = Offset(w * (anchors.trunkX + 0.07f * animationXDirection), h * anchors.trunkY),
+                        openEnd = Offset(w * (anchors.trunkX + 0.09f * animationXDirection), h * (anchors.trunkY - 0.12f)),
                         label = "Багаж",
-                        labelAt = Offset(w * (anchors.trunkX + 0.04f), h * (anchors.trunkY - 0.14f))
+                        labelAt = Offset(w * (anchors.trunkX + 0.04f * animationXDirection), h * (anchors.trunkY - 0.14f))
                     )
                 )
                 if (anyDoorOpen == true && listOf(driverDoorOpen, passengerDoorOpen, rearLeftDoorOpen, rearRightDoorOpen).none { it == true }) {
                     add(
                         OpenPanel(
-                            hinge = Offset(w * (frontX + 0.02f), h * (beltY + 0.04f)),
-                            closedEnd = Offset(w * (frontX + 0.02f), h * (beltY + 0.12f)),
-                            openEnd = Offset(w * (frontX + 0.10f), h * (beltY + 0.14f)),
+                            hinge = Offset(w * (frontX + 0.02f * animationXDirection), h * (beltY + 0.04f)),
+                            closedEnd = Offset(w * (frontX + 0.02f * animationXDirection), h * (beltY + 0.12f)),
+                            openEnd = Offset(w * (frontX + 0.10f * animationXDirection), h * (beltY + 0.14f)),
                             label = "Двери",
-                            labelAt = Offset(w * (frontX + 0.08f), h * (beltY + 0.16f))
+                            labelAt = Offset(w * (frontX + 0.08f * animationXDirection), h * (beltY + 0.16f))
                         )
                     )
                 }
@@ -420,9 +427,9 @@ fun TenetT7Visualization(
 
                         if (alarm && !alarmCause.isNullOrBlank()) {
                 val eventPoint = when {
-                    alarmCause.contains("КАПОТ") -> Offset(w * (anchors.hoodX - 0.02f), h * (anchors.hoodY - 0.02f))
-                    alarmCause.contains("БАГАЖНИК") -> Offset(w * (anchors.trunkX + 0.02f), h * (anchors.trunkY - 0.02f))
-                    alarmCause.contains("ДВЕРЬ") -> Offset(w * (frontX + 0.02f), h * (beltY + 0.04f))
+                    alarmCause.contains("КАПОТ") -> Offset(w * (anchors.hoodX - 0.02f * animationXDirection), h * (anchors.hoodY - 0.02f))
+                    alarmCause.contains("БАГАЖНИК") -> Offset(w * (anchors.trunkX + 0.02f * animationXDirection), h * (anchors.trunkY - 0.02f))
+                    alarmCause.contains("ДВЕРЬ") -> Offset(w * (frontX + 0.02f * animationXDirection), h * (beltY + 0.04f))
                     else -> domeCenter
                 }
                 drawCircle(

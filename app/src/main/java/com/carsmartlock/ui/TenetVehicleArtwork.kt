@@ -6,8 +6,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -73,29 +76,40 @@ fun TenetVehicleArtwork(
     paintId: String?,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
-    fallbackBodyType: VehicleBodyType = TenetCatalog.bodyTypeFor(modelCode)
+    fallbackBodyType: VehicleBodyType = TenetCatalog.bodyTypeFor(modelCode),
+    onPhotoAvailabilityChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val model = modelCode?.trim()?.uppercase().orEmpty()
     val photoUrl = TenetCatalog.photoUrl(model, paintId)
     val localPhoto = TenetCatalog.photoResId(context, model, paintId)
+    // T9/A8 image feeds currently deliver the opposite facing direction from other TENET views.
+    // Mirror only the car artwork; overlay geometry is mirrored independently in photoAnchorsFor.
+    val artworkModifier = modifier.graphicsLayer {
+        if (TenetCatalog.shouldMirrorPhoto(model)) scaleX = -1f
+    }
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = photoUrl) {
         value = if (photoUrl.isNullOrBlank()) null else withContext(Dispatchers.IO) {
             TenetPhotoCache.load(context.cacheDir, photoUrl)
         }
+    }
+    val hasUsablePhoto = bitmap != null || localPhoto != null
+    val reportPhotoAvailability by rememberUpdatedState(onPhotoAvailabilityChanged)
+    LaunchedEffect(photoUrl, bitmap, localPhoto) {
+        reportPhotoAvailability(hasUsablePhoto)
     }
 
     when {
         bitmap != null -> Image(
             bitmap = bitmap!!.asImageBitmap(),
             contentDescription = contentDescription ?: "TENET $model",
-            modifier = modifier,
+            modifier = artworkModifier,
             contentScale = ContentScale.Fit
         )
         localPhoto != null -> Image(
             painter = painterResource(localPhoto),
             contentDescription = contentDescription ?: "TENET $model",
-            modifier = modifier,
+            modifier = artworkModifier,
             contentScale = ContentScale.Fit
         )
         else -> GenericVehicleSilhouette(bodyType = fallbackBodyType, modifier = modifier)
