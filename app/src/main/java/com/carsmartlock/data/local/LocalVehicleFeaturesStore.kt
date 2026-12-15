@@ -15,7 +15,6 @@ import kotlin.math.sqrt
                                                                                       
 enum class ReminderMetric { DATE, MILEAGE, MOTOR_HOURS }
 
-/** Привод хранится в универсальном формате; значения 2WD/4WD из старых профилей мигрируют. */
 fun normalizeDriveLayout(value: String?): String = when (value?.trim()?.uppercase()) {
     "2WD", "FWD", "FRONT", "FRONT_WHEEL", "ПЕРЕДНИЙ" -> "FWD"
     "RWD", "REAR", "REAR_WHEEL", "ЗАДНИЙ" -> "RWD"
@@ -44,9 +43,7 @@ data class LocalVehicleProfile(
     val category: String = "Легковой",
                                                                                             
     val driveLayout: String = "FWD",
-    /** "" — авто, "tenet" — фото TENET, иначе ключ типа кузова (sedan, crossover, ...). */
     val bodyType: String = "",
-    /** Объём бака, л. 0 — не задан (для TENET берётся по приводу, для остальных литры не показываются). */
     val fuelTankLitres: Int = 0
 )
 
@@ -206,7 +203,6 @@ class LocalVehicleFeaturesStore(context: Context) {
         return normalized
     }
 
-    /** Цвет кузова TENET (общий для приложения, не привязан к устройству StarLine). "" — фото по умолчанию. */
     @Synchronized
     fun tenetPaintColor(): String = prefs.getString("tenet_paint_color", "black").orEmpty().ifBlank { "black" }
 

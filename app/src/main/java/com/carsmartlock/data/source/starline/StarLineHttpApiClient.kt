@@ -362,7 +362,6 @@ class StarLineHttpApiClient(
                                                                                
                                                                               
         val requestedName = info.name?.trim() ?: existing.name
-        // Если StarLine уже подтвердил VIN (vin_approved) — устройство само владеет этим полем, не перезаписываем его.
         val vinLockedByDevice = existing.vinApproved == true && !existing.vin.isNullOrBlank()
         val requestedVin = if (vinLockedByDevice) existing.vin?.trim()?.uppercase()
             else info.vin?.trim()?.uppercase() ?: existing.vin?.trim()?.uppercase()
@@ -402,8 +401,6 @@ class StarLineHttpApiClient(
         require(requestedName == null || verified.name.orEmpty().trim() == requestedName.trim()) {
             "StarLine не подтвердил название устройства при повторном чтении."
         }
-        // VIN намеренно не проверяем жёстко: API часто принимает запрос, но оставляет прежнее значение.
-        // Вызывающий код сравнивает verified.vin с локальным и сообщает пользователю.
         require(verified.registrationPlate.orEmpty().trim().uppercase() == requestedPlate.orEmpty()) {
             "StarLine не подтвердил госномер при повторном чтении."
         }
@@ -728,12 +725,19 @@ class StarLineHttpApiClient(
         ensureDeviceWritable(deviceId)
         require(options.isNotEmpty()) { "Список опций умного комфорта пуст." }
         ensureSession()
-                                                                         
+
         val before = loadSmartComfortOptions(deviceId)
+        require(before.isNotEmpty()) { "StarLine не вернул список поддерживаемых опций. Настройки не отправлены." }
         val beforeById = before.associateBy { it.id }
-        val changed = options.filter { requested ->
-            val current = beforeById[requested.id]
-                ?: throw StarLineApiException("Опция ${requested.name ?: requested.id} больше не объявлена этим StarLine. Обнови список; запрос не отправлен.")
+        val requestedById = options.associateBy { it.id }
+        options.forEach { requested ->
+            if (requested.id !in beforeById) {
+                throw StarLineApiException("Опция ${requested.name ?: requested.id} больше не объявлена этим StarLine. Обнови список; запрос не отправлен.")
+            }
+        }
+        val completeOptions = before.map { current -> requestedById[current.id] ?: current }
+        val changed = completeOptions.filter { requested ->
+            val current = beforeById.getValue(requested.id)
             requested.enabled != current.enabled || requested.modifier?.value != current.modifier?.value
         }
         if (changed.isEmpty()) return@withContext before
@@ -742,13 +746,11 @@ class StarLineHttpApiClient(
             requested.modifier?.value != beforeById[requested.id]?.modifier?.value
         }.map { it.id }.toSet()
         val body = JSONObject().put("comfort_options", JSONArray().apply {
-            changed.forEach { option ->
+            completeOptions.forEach { option ->
                 require(option.id.isNotBlank()) { "У опции умного комфорта отсутствует идентификатор." }
                 val item = JSONObject().put("id", option.id).put("enabled", option.enabled)
-                if (option.id in modifierChangedIds) {
-                    val value = option.modifier?.value
-                        ?: throw StarLineApiException("Для изменения ${option.name ?: option.id} отсутствует числовое значение modifier. Запрос не отправлен.")
-                    val bounds = option.modifier
+                val bounds = option.modifier
+                bounds?.value?.let { value ->
                     bounds.min?.let { require(value >= it) { "Значение ${option.name} ниже минимума StarLine." } }
                     bounds.max?.let { require(value <= it) { "Значение ${option.name} выше максимума StarLine." } }
                     bounds.step?.let { step ->
@@ -761,18 +763,31 @@ class StarLineHttpApiClient(
             }
         })
         val response = authenticatedPostJson("/json/v1/device/${pathSegment(deviceId)}/put_comfort_options", body)
-        ensureApiSuccess(response)
-        val verified = loadSmartComfortOptions(deviceId)
-        val verifiedById = verified.associateBy { it.id }
-        val mismatches = changed.filter { requested ->
-            val actual = verifiedById[requested.id]
-            val current = beforeById[requested.id]
-            actual == null ||
-                (requested.enabled != current?.enabled && actual.enabled != requested.enabled) ||
-                (requested.id in modifierChangedIds && actual.modifier?.value != requested.modifier?.value)
+        val rawCode = response.optString("code").trim()
+        val normalizedCode = rawCode.trimEnd(',').toIntOrNull()
+            ?: throw StarLineApiException("StarLine не вернул корректный код результата сохранения Smart Comfort.")
+        val normalizedResponse = JSONObject(response.toString()).put("code", normalizedCode)
+        ensureApiSuccess(normalizedResponse)
+        if (normalizedCode != 200) {
+            throw StarLineApiException("StarLine не подтвердил сохранение Smart Comfort: ${response.optString("codestring", "код $normalizedCode")}.")
+        }
+
+        var verified = before
+        var mismatches = changed
+        for (attempt in 0..3) {
+            if (attempt > 0) delay(700L * attempt)
+            verified = loadSmartComfortOptions(deviceId)
+            val verifiedById = verified.associateBy { it.id }
+            mismatches = changed.filter { requested ->
+                val actual = verifiedById[requested.id]
+                actual == null ||
+                    actual.enabled != requested.enabled ||
+                    (requested.id in modifierChangedIds && actual.modifier?.value != requested.modifier?.value)
+            }
+            if (mismatches.isEmpty()) break
         }
         require(mismatches.isEmpty()) {
-            "StarLine не подтвердил изменённые опции умного комфорта: ${mismatches.map { it.name ?: it.id }.joinToString()}. Другие изменения не повторяй автоматически; перечитай настройки устройства."
+            "StarLine принял запрос, но повторное чтение пока не подтвердило опции: ${mismatches.map { it.name ?: it.id }.joinToString()}. Настройки перечитаны; повторная команда не отправлялась."
         }
         verified
     }
@@ -790,7 +805,8 @@ class StarLineHttpApiClient(
                     id = id,
                     group = firstString(item, "group")?.let(::localizedComfortGroup) ?: presentation.second,
                     name = firstString(item, "name", "title")?.takeIf { it != id } ?: presentation.first,
-                    enabled = firstBoolean(item, "enabled") ?: false,
+                    enabled = firstBoolean(item, "enabled")
+                        ?: throw StarLineApiException("StarLine вернул опцию $id без обязательного поля enabled. Состояние не будет ошибочно показано как выключенное."),
                     modifier = modifier?.let { StarLineComfortModifier(
                         value = firstInt(it, "value"),
                         type = firstString(it, "type"),

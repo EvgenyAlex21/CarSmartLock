@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.ui.graphics.Color
 import com.carsmartlock.data.local.normalizeDriveLayout
 
-/** Цвет окраски кузова конкретной модели TENET. */
 data class TenetPaint(val id: String, val label: String, val swatch: Color)
 
 data class TenetModelSpec(
@@ -16,11 +15,6 @@ data class TenetModelSpec(
     val paints: List<TenetPaint>
 )
 
-/**
- * Каталог моделей TENET. Параметры бака здесь заданы по модели и типу привода,
- * а не по общему правилу для всех автомобилей марки.
- * Фотографии загружаются по HTTPS и кэшируются в приложении.
- */
 object TenetCatalog {
     private fun paint(id: String, label: String, color: Long) = TenetPaint(id, label, Color(color))
 
@@ -40,8 +34,6 @@ object TenetCatalog {
         TenetModelSpec("T4", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 51, "AWD" to 57), listOf(black, white, gray, red)),
         TenetModelSpec("T4L", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 51, "AWD" to 57), listOf(black, white, gray, red)),
         TenetModelSpec("T7", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 51, "AWD" to 57), listOf(black, white, gray, red, seaBlue, silver, steelGray)),
-        // T8 combines the seven named colours on the model page with the separately
-        // listed Green Metallic -2 variant from the current dealer configurator.
         TenetModelSpec("T8", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 57, "AWD" to 57), listOf(green, greenMetallic2, black, gray, silver, azureBlue, white, nobleGray)),
         TenetModelSpec("T9", VehicleBodyType.SUV, listOf("AWD"), "AWD", mapOf("AWD" to 65), listOf(black, white, gray, green)),
         TenetModelSpec("A8", VehicleBodyType.SEDAN, listOf("FWD"), "FWD", mapOf("FWD" to 55), listOf(black, white, nobleGray))
@@ -82,7 +74,6 @@ object TenetCatalog {
         else -> "Полный привод"
     }
 
-    /** Прямые изображения в одинаковом каталожном ракурсе спереди-сбоку. */
     private val photoUrls: Map<String, Map<String, String>> = mapOf(
         "T4" to mapOf(
             "black" to "https://maximum-tenet.ru/img/pics/models/T4/side/black.png",
@@ -91,7 +82,6 @@ object TenetCatalog {
             "red" to "https://maximum-tenet.ru/img/pics/models/T4/side/red.png"
         ),
         "T4L" to mapOf(
-            // Dealer photo set in a consistent front-left three-quarter angle.
             "black" to "https://image-server.autospot.ru/images/1/0/2/2/2/6/26059502/origin/26059502.png",
             "white" to "https://image-server.autospot.ru/images/1/0/2/2/2/6/26059500/origin/26059500.png",
             "tech_gray" to "https://image-server.autospot.ru/images/1/0/2/2/2/6/26059501/origin/26059501.png",
@@ -140,13 +130,9 @@ object TenetCatalog {
         val paint = paintId?.trim()?.lowercase().orEmpty()
         return buildList {
             if (paint.isNotBlank()) {
-                // Для выбранного цвета допустимо только его точное локальное фото.
-                // Это не позволяет показать, например, белую машину при выборе синей.
                 add("tenet_${model}_$paint")
-                // Legacy-фото T7 graphite точно соответствует чёрной окраске.
                 if (model == "t7" && paint == "black") add("tenet_t7_graphite")
             } else {
-                // Общие фото модели используются только до выбора конкретной окраски.
                 if (model == "t7") add("tenet_t7_graphite")
                 add("tenet_${model}_default")
                 add("tenet_${model}_user")
@@ -155,7 +141,6 @@ object TenetCatalog {
         }.distinct()
     }
 
-    /** T9/A8 фотографии в подключённых каталогах имеют противоположную ориентацию. */
     fun shouldMirrorPhoto(modelCode: String?): Boolean =
         modelCode.equals("T9", ignoreCase = true) || modelCode.equals("A8", ignoreCase = true)
 

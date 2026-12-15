@@ -85,8 +85,7 @@ fun TenetT7Visualization(
         if (photoArtworkAvailable) photoAnchorsFor(normalizedModelCode, bodyType)
         else anchorsFor(bodyType)
     }
-    // When the actual photo is mirrored, the direction vectors of moving panels must
-    // be mirrored too. A fallback silhouette is not mirrored, so it keeps the normal direction.
+
     val photoIsMirrored = photoArtworkAvailable && TenetCatalog.shouldMirrorPhoto(normalizedModelCode)
     val animationXDirection = if (photoIsMirrored) -1f else 1f
     val openElements = buildList {
@@ -192,13 +191,11 @@ fun TenetT7Visualization(
         } else {
             GenericVehicleSilhouette(bodyType = bodyType, modifier = Modifier.fillMaxSize())
         }
+
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val minDimension = size.minDimension
-            // Do not clamp these anchors: the original T7 dome intentionally uses an
-            // oversized ellipse so its inner contour and outer halo remain visibly separate.
-            // Other body types provide their own safe, body-specific ellipse in anchorsFor().
             val baseTopLeft = Offset(w * anchors.domeLeft, h * anchors.domeTop)
             val canopySize = Size(w * anchors.domeWidth, h * anchors.domeHeight)
             val glowTopLeft = Offset(w * anchors.glowLeft, h * anchors.glowTop)
@@ -441,8 +438,6 @@ fun TenetT7Visualization(
                 val exhaust = Offset(w * anchors.exhaustX, h * anchors.exhaustY)
                 val driftX = w * anchors.smokeDx
                 val driftY = h * anchors.smokeDy
-                // A quadratic plume rises from the rear bumper and curls upward/backward;
-                // it no longer travels horizontally from the rear-wheel area.
                 val control = Offset(
                     exhaust.x + driftX * 0.70f,
                     exhaust.y + driftY * 0.55f - h * 0.025f

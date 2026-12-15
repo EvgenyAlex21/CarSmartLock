@@ -38,7 +38,6 @@ private object TenetPhotoCache {
             val file = File(directory, "$digest.image")
             val cached = BitmapFactory.decodeFile(file.absolutePath)
             if (cached != null) return cached
-            // Удаляем битый/частично записанный файл и загружаем его заново.
             file.delete()
 
             val referer = when {
@@ -73,7 +72,6 @@ private object TenetPhotoCache {
     }
 }
 
-/** Фото конкретного TENET/цвета; после первой загрузки остаётся в локальном кеше. */
 @Composable
 fun TenetVehicleArtwork(
     modelCode: String?,
@@ -87,8 +85,6 @@ fun TenetVehicleArtwork(
     val model = modelCode?.trim()?.uppercase().orEmpty()
     val photoUrl = TenetCatalog.photoUrl(model, paintId)
     val localPhoto = TenetCatalog.photoResId(context, model, paintId)
-    // T9/A8 image feeds currently deliver the opposite facing direction from other TENET views.
-    // Mirror only the car artwork; overlay geometry is mirrored independently in photoAnchorsFor.
     val artworkModifier = modifier.graphicsLayer {
         if (TenetCatalog.shouldMirrorPhoto(model)) scaleX = -1f
     }

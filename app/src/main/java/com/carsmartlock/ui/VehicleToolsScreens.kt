@@ -55,10 +55,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +73,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.carsmartlock.data.local.LocalNotificationCategory
 import com.carsmartlock.data.local.ReminderMetric
 import com.carsmartlock.data.local.VehicleGeofence
@@ -449,7 +455,6 @@ fun VehicleProfileEditorScreen(
                         VehicleBodyType.entries.forEach { add(it.key to it.label) }
                         add(BODY_TYPE_TENET to "TENET")
                     }.sortedBy { (_, label) ->
-                        // Treat the Latin TENET brand label as its Russian reading for ordering.
                         (if (label == "TENET") "тенет" else label).lowercase(java.util.Locale.ROOT)
                     }
                     val bodySelectedKey = if (isTenetBodyKey(bodyType)) BODY_TYPE_TENET else bodyType
@@ -499,7 +504,6 @@ fun VehicleProfileEditorScreen(
                     val tenetSelected = isTenetBodyKey(bodyType)
                     val tenetModel = tenetModelFromBodyKey(bodyType) ?: tenetModelCodeFromGarageDescription(vehicleName) ?: "T7"
                     val driveOptions = if (tenetSelected) TenetCatalog.allowedDriveLayouts(tenetModel) else listOf("FWD", "RWD", "AWD")
-                    // Старые профили могли содержать 2WD/4WD или привод, недоступный для модели.
                     val displayedDriveLayout = driveLayout.takeIf { it in driveOptions }
                         ?: if (tenetSelected) TenetCatalog.defaultDriveLayout(tenetModel) else "FWD"
                     if (!tenetSelected) {
@@ -1335,6 +1339,7 @@ fun SmartComfortOverviewScreen(
     comfortOptions: List<StarLineSmartComfortOption>,
     onBack: () -> Unit,
     onSave: (List<StarLineSmartComfortOption>) -> Unit,
+    onRefresh: () -> Unit = {},
     loading: Boolean,
     saving: Boolean,
     readOnly: Boolean = false,
@@ -1352,6 +1357,17 @@ fun SmartComfortOverviewScreen(
     tenetClimateBlockedReason: String? = null,
     onTenetClimatePlan: (List<TenetIovAction>) -> Unit = {}
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnRefresh by rememberUpdatedState(onRefresh)
+    LaunchedEffect(Unit) { currentOnRefresh() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) currentOnRefresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var draft by remember(comfortOptions) { mutableStateOf(comfortOptions) }
     var confirmSave by remember { mutableStateOf(false) }
     val changed = comfortOptions.isNotEmpty() && draft != comfortOptions
@@ -1371,13 +1387,6 @@ fun SmartComfortOverviewScreen(
     }
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { ToolsHeader("Умный комфорт", "Подогревы, вентиляция и климат автомобиля", onBack) }
-        if (changed) {
-            item {
-                Button(onClick = { confirmSave = true }, enabled = !loading && !saving && !tenetClimateBusy && !readOnly, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
-                    Text(if (saving) "Сохраняем настройки…" else "Применить изменения")
-                }
-            }
-        }
         if (readOnly) item { AdvancedReadOnlyInfo("Устройство предоставлено через общий доступ. Опции комфорта доступны только для просмотра.") }
         if (tenetClimateOwnsClimate) item {
             Text(
@@ -1510,7 +1519,7 @@ fun SmartComfortOverviewScreen(
                                 }
                                 if (tenetConnector != null && option.id == "eng_climate_cfg") {
                                     Text(
-                                        "Уставка StarLine. Ползунок TENET ниже синхронизирован с этим значением: изменение любого из двух обновляет второй. Для записи в StarLine нажми «Применить изменения».",
+                                        "Уставка StarLine. Ползунок TENET ниже синхронизирован с этим значением: изменение любого из двух обновляет второй. Для записи в StarLine нажми «Сохранить настройки комфорта».",
                                         fontSize = 10.sp,
                                         lineHeight = 14.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant

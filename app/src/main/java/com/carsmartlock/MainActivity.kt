@@ -2132,7 +2132,7 @@ private fun CarSmartLockMainApp(
             com.carsmartlock.ui.isTenetBodyKey(profile?.bodyType) || modelCode != null
         fuelTankCapacityLitres = when {
             modelCode != null -> TenetCatalog.tankCapacityLitres(modelCode, profile?.driveLayout)
-            isTenet -> null // Не подставляем бак T7, пока конкретная модель не определена.
+            isTenet -> null 
             else -> profile?.fuelTankLitres?.takeIf { it in 10..300 }
         }
     }
@@ -3159,6 +3159,7 @@ private fun CarSmartLockMainApp(
                         comfortOptions = starLineComfortDetails.takeIf { starLineComfortDeviceId == starLineDevice?.id }.orEmpty(),
                         onBack = { profileToolRoute = null; profileToolParentRoute = null },
                         onSave = { options -> starLineDevice?.id?.let { saveStarLineComfortOptions(it, options) } },
+                        onRefresh = { starLineDevice?.id?.let { refreshStarLineControlLibrary(it) } },
                         loading = starLineSettingsLoading || starLineComfortLoading,
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
@@ -3359,7 +3360,6 @@ private fun CarSmartLockMainApp(
                                         if (saved.name.orEmpty().trim() != wantedName || saved.registrationPlate.orEmpty().trim().uppercase() != wantedPlate || saved.category?.lowercase() != expectedCategory) {
                                             throw IllegalStateException("StarLine принял запрос, но имя, госномер или категория не совпали при повторном чтении. Остальные данные уже сохранены в CarSmartLock.")
                                         }
-                                        // VIN StarLine часто оставляет прежним: его подтверждает само устройство по CAN. Это не ошибка.
                                         val vinAcceptedByStarLine = saved.vin.orEmpty().trim().uppercase() == wantedVin
                                         starLineDeviceSettings = starLineApi.loadDeviceSettings(deviceId)
                                         starLineSettingsDeviceId = deviceId
@@ -3448,6 +3448,7 @@ private fun CarSmartLockMainApp(
                         comfortOptions = starLineComfortDetails.takeIf { starLineComfortDeviceId == starLineDevice?.id }.orEmpty(),
                         onBack = { profileToolRoute = null; profileToolParentRoute = null },
                         onSave = { options -> starLineDevice?.id?.let { saveStarLineComfortOptions(it, options) } },
+                        onRefresh = { starLineDevice?.id?.let { refreshStarLineControlLibrary(it) } },
                         loading = starLineSettingsLoading || starLineComfortLoading,
                         saving = starLineSettingsSaving,
                         readOnly = starLineDevice?.isShared == true,
@@ -4171,7 +4172,6 @@ private fun alarmCauseLabel(state: StarLineState?): String? {
     }
 }
 
-/** Fits a single, complete vehicle-title line into the available left column width. */
 @Composable
 private fun AutoFitVehicleTitleLine(
     text: String,

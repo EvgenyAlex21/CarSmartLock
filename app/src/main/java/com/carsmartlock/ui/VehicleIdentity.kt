@@ -5,7 +5,6 @@ import com.carsmartlock.data.model.VehicleIntegrationMode
 import java.time.Year
 import java.util.Locale
 
-/** Тип кузова для универсальной иконки автомобиля на главном экране. */
 enum class VehicleBodyType(val key: String, val label: String) {
     CROSSOVER("crossover", "Кроссовер"),
     SEDAN("sedan", "Седан"),
@@ -24,11 +23,6 @@ enum class VehicleBodyType(val key: String, val label: String) {
     }
 }
 
-/**
- * Значения поля LocalVehicleProfile.bodyType:
- * пусто — определить по подсказкам в названии/модели (не по категории StarLine),
- * BODY_TYPE_TENET — фото TENET, иначе ключ VehicleBodyType.
- */
 const val BODY_TYPE_AUTO = ""
 const val BODY_TYPE_TENET = "tenet"
 
@@ -37,10 +31,6 @@ fun isValidProfileBodyType(value: String?): Boolean =
 
 data class VinInfo(val manufacturer: String?, val modelYear: Int?)
 
-/**
- * Офлайн-расшифровка VIN: производитель по WMI (первые 3 символа) и модельный год по 10-му символу.
- * Кузов и модель из VIN офлайн определить нельзя, поэтому тип кузова выбирается в профиле.
- */
 object VinDecoder {
     private val YEAR_CODES = "ABCDEFGHJKLMNPRSTVWXY123456789"
     private val VIN_PATTERN = Regex("[A-HJ-NPR-Z0-9]{17}")
@@ -78,21 +68,15 @@ object VinDecoder {
     }
 }
 
-/** Что показывать в карточке «Мой автомобиль». */
 data class VehicleVisualIdentity(
     val title: String,
     val subtitle: String,
     val bodyType: VehicleBodyType,
-    /** Не null — показываем фото TENET этой модели (если ресурс есть) вместо универсальной иконки. */
     val tenetModelCode: String?
 )
 
 private const val GENERIC_VEHICLE_TITLE = "Мой автомобиль"
 
-/**
- * Keeps the StarLine integration name readable in the compact hero card.
- * Other names stay on one line and are fitted by the UI instead of being split mid-word.
- */
 fun vehicleHeroTitleLines(title: String): List<String> {
     val normalized = title.trim().replace(Regex("\\s+"), " ")
     if (normalized.isBlank()) return listOf(GENERIC_VEHICLE_TITLE)
@@ -110,11 +94,6 @@ fun vehicleHeroTitleLines(title: String): List<String> {
     return listOf(normalized)
 }
 
-/**
- * Category values received from StarLine are coarse and may be stale or incorrectly assigned.
- * This function is therefore used only for explicit commercial categories, never as the
- * automatic passenger-car resolver.
- */
 fun bodyTypeFromCategory(category: String?): VehicleBodyType = when (
     category?.trim()?.lowercase(Locale.ROOT)?.replace('_', ' ')?.replace('-', ' ')
 ) {
@@ -123,13 +102,6 @@ fun bodyTypeFromCategory(category: String?): VehicleBodyType = when (
     else -> VehicleBodyType.SEDAN
 }
 
-/**
- * Safe automatic body selection. VIN identifies a manufacturer/model year in this app,
- * but does not contain a universally decodable body-style value. Prefer an explicit
- * body-style hint in the vehicle name and known TENET models; otherwise use a passenger
- * car silhouette. In particular, do not trust a stale StarLine "bus" category when the
- * user selected the generic "Авто" option.
- */
 fun inferAutomaticBodyType(vehicleName: String?): VehicleBodyType {
     val name = vehicleName.orEmpty().trim()
     val tenetCode = tenetModelCodeFromGarageDescription(name)
@@ -161,8 +133,6 @@ fun inferAutomaticBodyType(vehicleName: String?): VehicleBodyType {
         containsHint("купе", "coupe") -> VehicleBodyType.COUPE
         containsHint("седан", "sedan", "saloon") -> VehicleBodyType.SEDAN
         else -> {
-            // Deliberately do not fall back to profile category: StarLine may report a stale
-            // commercial category even for a passenger car. VIN is used for brand/year only.
             VehicleBodyType.SEDAN
         }
     }
@@ -173,7 +143,6 @@ fun resolveVehicleVisualIdentity(
     tenetGarageDescription: String?,
     profile: LocalVehicleProfile?
 ): VehicleVisualIdentity {
-    // Режим TENET + StarLine: автомобиль берётся из гаража TENET — поведение не меняется.
     if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
         return VehicleVisualIdentity(
             title = tenetDisplayNameFromGarageDescription(tenetGarageDescription),
@@ -210,6 +179,5 @@ fun resolveVehicleVisualIdentity(
 
 fun isTenetBodyKey(key: String?): Boolean = key == BODY_TYPE_TENET || key?.startsWith("${BODY_TYPE_TENET}_") == true
 
-/** "tenet_t8" -> "T8"; "tenet" -> null (модель берётся из названия или по умолчанию T7). */
 fun tenetModelFromBodyKey(key: String?): String? =
     key?.takeIf { it.startsWith("${BODY_TYPE_TENET}_") }?.removePrefix("${BODY_TYPE_TENET}_")?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() }

@@ -10,8 +10,6 @@ class VehicleAnimationAnchorsTest {
     }
 
     private fun assertGeometryInFrame(name: String, anchors: VehicleAnchors) {
-        // Only the visible 200°..340° upper arc is painted. The source ellipse is
-        // intentionally taller than the viewport, matching the original TENET dome.
         fun assertArcVisible(label: String, left: Float, top: Float, width: Float, height: Float, strokeDp: Float) {
             val strokeX = strokeDp / 2f / 176f
             val strokeY = strokeDp / 2f / 132f
@@ -21,7 +19,6 @@ class VehicleAnimationAnchorsTest {
             val visibleBottom = top + height * 0.329f + strokeY
             assertTrue("$name $label left=$visibleLeft", visibleLeft >= 0f)
             assertTrue("$name $label right=$visibleRight", visibleRight <= 1f)
-            // The very top of the outer glow is slightly clipped by design, as in the repository.
             assertTrue("$name $label top=$visibleTop", visibleTop >= -0.07f)
             assertInFrame("$name $label bottom", visibleBottom)
         }
@@ -30,10 +27,8 @@ class VehicleAnimationAnchorsTest {
         assertTrue("$name outer arc extends left", anchors.glowLeft < anchors.domeLeft)
         assertTrue("$name outer arc extends right", anchors.glowLeft + anchors.glowWidth > anchors.domeLeft + anchors.domeWidth)
         assertTrue("$name outer arc sits above inner arc", anchors.glowTop < anchors.domeTop)
-        // Their top strokes remain separate (3 dp inner + 5 dp outer, half widths sum to 4 dp).
         assertTrue("$name dome arcs overlap", (anchors.domeTop - anchors.glowTop) * 132f > 4f)
 
-        // The doors are drawn with either source direction: normal silhouette/T7 or mirrored T9/A8.
         for (direction in listOf(-1f, 1f)) {
             listOf(
                 anchors.frontDoorX,
@@ -61,7 +56,6 @@ class VehicleAnimationAnchorsTest {
         assertInFrame("$name trunkY", anchors.trunkY)
         assertInFrame("$name trunkOpenY", anchors.trunkY - 0.14f)
 
-        // The smoke now starts by the rear bumper and rises above the rear wheel.
         val maxParticleRadius = 0.032f
         val maxHorizontalSmokeExtent = maxParticleRadius * 1.27f
         assertInFrame("$name smokeLeft", anchors.exhaustX + minOf(0f, anchors.smokeDx) - maxHorizontalSmokeExtent)
@@ -114,7 +108,6 @@ class VehicleAnimationAnchorsTest {
     @Test
     fun truckDoorAnchorsStayOnTheCabRatherThanTheCargoBody() {
         val anchors = anchorsFor(VehicleBodyType.TRUCK)
-        // The generic truck's cab occupies x=0.08..0.37; doors must not be drawn on the trailer.
         assertTrue("truck front door should be on cab", anchors.frontDoorX in 0.08f..0.37f)
         assertTrue("truck rear door should be on cab", anchors.rearDoorX in 0.08f..0.37f)
         assertTrue("truck rear door should remain behind the front door", anchors.rearDoorX > anchors.frontDoorX)
