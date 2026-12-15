@@ -61,7 +61,6 @@ import com.carsmartlock.data.source.tenet.OnePressCoolingSettings
 import com.carsmartlock.data.source.tenet.IovClimateLevel
 import java.time.Instant
 
-/** Includes two front seats and the two rear outboard seats, with heat and ventilation. */
 private val TENET_CLIMATE_OPTION_KEYS = setOf(
     "driver_seat", "passenger_seat", "rear_left_seat", "rear_right_seat",
     "steering_wheel", "windshield", "rear_glass",
@@ -89,13 +88,9 @@ private fun resolveTenetUiVehicleFlags(
     starLineState: StarLineState?
 ): TenetUiVehicleFlags {
     val now = Instant.now().epochSecond
-    // Engine, alarm and arming flags come from the StarLine state payload.
-    // Do not let a newer common/telemetry timestamp make an older state look fresh.
     val starLineObservedEpoch = starLineState?.stateUpdatedAtEpochSeconds
         ?.takeIf { it in (now - 300)..(now + 30) }
     val starLineObservedAt = starLineObservedEpoch?.let(Instant::ofEpochSecond)
-    // Never use a stale StarLine cache as a live TENET mirror. A missing or old
-    // observation must leave the field unknown instead of guessing its state.
     val freshStarLine = starLineState.takeIf { starLineObservedAt != null }
     val starLineEngine = when {
         freshStarLine?.remoteStartActive == true || freshStarLine?.engineRunning == true -> true
@@ -105,8 +100,6 @@ private fun resolveTenetUiVehicleFlags(
     return TenetUiVehicleFlags(
         engineRunning = preferNewestTelemetryValue(freshTenetObservation(snapshot?.engineRunning, now), starLineEngine, starLineObservedAt),
         securityArmed = preferNewestTelemetryValue(freshTenetObservation(snapshot?.securityArmed, now), freshStarLine?.isArmed, starLineObservedAt),
-        // StarLine's armed flag is not equivalent to physical door-lock state;
-        // don't infer locked doors from an armed alarm.
         doorsLocked = preferNewestTelemetryValue(freshTenetObservation(snapshot?.doorsLocked, now), null, starLineObservedAt),
         anyDoorOpen = preferNewestTelemetryValue(freshTenetObservation(snapshot?.anyDoorOpen, now), freshStarLine?.anyDoorOpen, starLineObservedAt),
         hoodOpen = preferNewestTelemetryValue(freshTenetObservation(snapshot?.hoodOpen, now), freshStarLine?.hoodOpen, starLineObservedAt),
@@ -142,7 +135,6 @@ fun TenetIovControlSection(
 ) {
     val colors = MaterialTheme.colorScheme
     val iovReady = connector?.isReady == true
-    // Keep this section TENET-only: do not substitute StarLine telemetry or hide duplicate TENET actions.
     val flags = resolveTenetUiVehicleFlags(snapshot, null)
     val tenetEngineStateForCommands = freshTenetObservation(snapshot?.engineRunning, Instant.now().epochSecond)?.value
     var showManualReviewDialog by remember { mutableStateOf(false) }
@@ -198,8 +190,6 @@ fun TenetIovControlSection(
             if (visibleTenetEngineCommands.isNotEmpty()) {
                 Text("Двигатель", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Keep the original two-column slots when a duplicate TENET command
-                    // is hidden because StarLine owns that action in combined mode.
                     visibleTenetEngineCommands.forEach { command ->
                         val engineStateAllowsCommand = when (command) {
                             VehicleCommand.START_ENGINE -> tenetEngineStateForCommands == false
@@ -436,7 +426,6 @@ fun TenetIovControlScreen(
         VehicleCommand.ARM_SECURITY,
         VehicleCommand.DISARM_SECURITY
     )
-    // Trunk operations are rendered once in the body-control card below.
     val quickCommands = listOf(VehicleCommand.HORN_AND_LIGHTS)
 
     LazyColumn(
@@ -625,7 +614,6 @@ fun TenetIovControlScreen(
 @Composable
 private fun TenetSmartComfortEntryCard(onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    // Keep this entry card visually aligned with the StarLine climate card.
     Card(
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = colors.surface)
@@ -988,7 +976,6 @@ private fun TenetClimateActionCard(
 
     LaunchedEffect(iovReady, draftPreferences) {
         if (!iovReady) {
-            // Never keep preselected actuator commands queued while IOV access is absent.
             steeringWheel = false
             windshield = false
             rearGlass = false
@@ -1036,9 +1023,6 @@ private fun TenetClimateActionCard(
     }
 
     val climateSettings = com.carsmartlock.data.source.tenet.ClimateSettings(
-        // This card always sends a climate setpoint + runtime; feature switches only
-        // choose the accompanying seat/glass actuators. Do not turn the whole climate
-        // system off merely because all optional heaters are unchecked.
         enabled = true,
         temperatureRaw = displayedTemperature.toDouble(),
         durationRaw = duration.toDouble(),
@@ -1188,7 +1172,7 @@ private fun TenetClimateActionCard(
             Text("Сохранить настройки комфорта")
         }
         if (connector?.isReady != true) {
-            Text("IOV-сессия не активна. Ползунки и переключатели заблокированы; параметры можно менять и отправлять только после подтверждения IOV для этого автомобиля.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
+            Text("IOV-сессия не активна. Параметры можно менять и отправлять только после подтверждения IOV для этого автомобиля.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
         } else if (!selectedActionsSupported) {
             Text("Адаптер не подтвердил все выбранные климатические операции для этого VIN. Ничего не отправлено.", color = colors.onSurfaceVariant, fontSize = 11.sp, lineHeight = 15.sp)
         } else {

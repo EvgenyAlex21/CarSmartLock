@@ -188,7 +188,6 @@ private val STARLINE_COUNTED_COMFORT_OPTION_IDS = setOf(
     "eng_climate_cfg_auto"
 )
 
-/** Counts only the six named StarLine comfort options used by the app UI. */
 fun List<StarLineSmartComfortOption>.countedStarLineComfortOptionCount(): Int =
     distinctBy { it.id.lowercase(Locale.ROOT) }
         .count { it.id.lowercase(Locale.ROOT) in STARLINE_COUNTED_COMFORT_OPTION_IDS }

@@ -1099,9 +1099,6 @@ private fun CarSmartLockMainApp(
             rearDefrost = false
         )
     )
-    // The UI's combined climate submission uses ControlClimate (and a separate
-    // steering-wheel action). Do not claim TENET owns all climate actuators just
-    // because some legacy OnePress action happens to be advertised.
     val tenetClimateOwnsClimate = integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE &&
         tenetConnector.isReady && tenetConnector.supports(tenetClimateControlProbe)
     val starLineClimateCatalogReady = starLineDevice?.id?.let { deviceId ->
@@ -1468,8 +1465,6 @@ private fun CarSmartLockMainApp(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // TENET command confirmation remains valid even when StarLine's
-            // parallel status refresh is temporarily unavailable.
         }
     }
 
@@ -1581,8 +1576,6 @@ private fun CarSmartLockMainApp(
             val confirmedActions = mutableListOf<TenetIovAction>()
             val commandIds = mutableListOf<String>()
             try {
-                // In the combined mode the TENET comfort save also persists and verifies
-                // the shared temperature setpoint in StarLine before any IOV command is sent.
                 if (integrationMode == VehicleIntegrationMode.TENET_AND_STARLINE) {
                     val climateAction = actions.filterIsInstance<TenetIovAction.ControlClimate>().singleOrNull()
                         ?: throw IllegalStateException("В объединённом режиме не найден общий параметр ControlClimate. Команда не отправлена.")
@@ -2743,8 +2736,6 @@ private fun CarSmartLockMainApp(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // StarLine's confirmed result is retained; TENET will refresh on its
-            // normal telemetry cycle if the parallel read is temporarily unavailable.
         }
     }
 
@@ -3822,7 +3813,7 @@ private fun TenetHistoryPendingScreen(
                     SettingsIconBadge(Icons.Outlined.History, size = 48.dp)
                     Text("История появится после активации IOV", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Text(
-                        "Пока IOV-сессия не активна, события TENET недоступны. История StarLine здесь не показывается. После подключения в этой ленте будут отображаться только события, полученные или подтверждённые через TENET.",
+                        "Пока IOV-сессия не активна, события TENET недоступны. После подключения в этой ленте будут отображаться только события, полученные или подтверждённые через TENET.",
                         color = cs.onSurfaceVariant, fontSize = 13.sp, lineHeight = 19.sp
                     )
                     OutlinedButton(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) {
@@ -4445,8 +4436,6 @@ private fun StarLineControlScreen(
         state?.isArmed?.takeIf { starLineObservedAt != null },
         starLineObservedAt
     ) ?: state?.isArmed
-    // Never let a newer OFF value from one provider hide a confirmed RUN value
-    // from the provider that owns the command. Either fresh source may confirm ON.
     val starLineEngineState = resolveEngineRunningState(state, engineRunningConfirmed)
     val engineRunningForUi = starLineEngineState == true || freshTenetEngine?.value == true
     val advertisedKeys = if (device?.isShared == true) emptySet() else buildSet {
@@ -4676,7 +4665,7 @@ private fun StarLineControlScreen(
                                     onClick = { onCommand(StarLineCommand.RESET_MOTOR_HOURS) },
                                     enabled = !anyVehicleCommandBusy && !engineRunningForUi && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
-                                ) { Text("Сбросить счётчик моточасов (${state?.motorHours?.let { String.format(java.util.Locale.US, "%.1f ч", it) } ?: "— ч"})", fontSize = 11.sp) }
+                                ) { Text("Сбросить счётчик моточасов (${state?.motorHours?.let { "${it.toInt()} ч" } ?: "— ч"})", fontSize = 11.sp) }
                                 if (!anyVehicleCommandBusy && (state?.engineRunning != false || state?.remoteStartActive == true || state?.motorHours == null)) {
                                     Text("Сброс доступен при выключенном двигателе и полученном значении моточасов.", fontSize = 9.sp, lineHeight = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -5493,7 +5482,7 @@ private fun ProfileScreen(
                     }
                     SettingsNote(
                         if (starLineSettings == null) "Профиль автомобиля, SIM и прошивку можно загрузить из StarLine. Значения, которые сервер не вернул, остаются пустыми."
-                        else "Данные профиля и SIM получаются из StarLine. VIN заполняется автоматически, если блок передаёт его в открытом ответе API."
+                        else "Данные профиля и SIM получаются из StarLine. VIN заполняется автоматически, если блок передаёт его в API."
                     )
                 } else {
                     Text(

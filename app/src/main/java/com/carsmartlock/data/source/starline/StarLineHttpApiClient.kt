@@ -1430,8 +1430,7 @@ class StarLineHttpApiClient(
                 observedState = before
             )
         }
-        // Keep ownership evidence alive while fresh StarLine reads continue to
-        // confirm that the engine is running. An explicit OFF state clears it.
+
         observeRemoteStartOwnershipFromState(deviceId, before)
         val appOwnedRemoteStart = wasRemoteStartStartedByCarSmartLock(deviceId)
         val engineActiveFromTelemetry = before.engineRunning == true || before.remoteStartActive == true
@@ -1445,17 +1444,11 @@ class StarLineHttpApiClient(
                 observedState = before
             )
         }
-
-                                                                                    
-                                                                                      
-                                                                                     
-                                                                                         
+                                                                                 
         before = before.copy(
             isMoving = StarLinePositionFreshness.currentMovement(before, Instant.now().epochSecond)
         )
-
-                                                                                  
-                                                                       
+                                                              
         val pendingActionKey = pendingEngineActionKey(deviceId)
         val pendingAtKey = pendingEngineAtKey(deviceId)
         val pendingAction = vault.get(pendingActionKey)
@@ -2014,10 +2007,6 @@ class StarLineHttpApiClient(
     private fun remoteStartOwnershipKey(deviceId: String): String = "$KEY_REMOTE_START_OWNERSHIP_PREFIX${digest("SHA-256", deviceId).take(16)}"
     private fun remoteStartRequestKey(deviceId: String): String = "$KEY_REMOTE_START_REQUEST_PREFIX${digest("SHA-256", deviceId).take(16)}"
 
-       
-                                                                                
-                                                                                   
-       
     fun observeRemoteStartOwnershipFromState(deviceId: String, state: StarLineState) {
         if (deviceId.isBlank()) return
         val active = state.engineRunning == true || state.remoteStartActive == true
@@ -2025,15 +2014,12 @@ class StarLineHttpApiClient(
             val requestedAt = vault.get(remoteStartRequestKey(deviceId))?.toLongOrNull()
             val ownedAt = vault.get(remoteStartOwnershipKey(deviceId))?.toLongOrNull()
             if (requestedAt != null && requestedAt > 0L || ownedAt != null && ownedAt > 0L) {
-                // Refresh the ownership lease on every fresh positive engine read;
-                // otherwise a long-running engine eventually loses its stop authorization.
                 vault.put(remoteStartOwnershipKey(deviceId), System.currentTimeMillis().toString())
                 vault.remove(remoteStartRequestKey(deviceId))
             }
         } else if (state.engineRunning == false && state.remoteStartActive != true) {
             vault.remove(remoteStartOwnershipKey(deviceId))
-                                                                                    
-                                                                           
+                                                                                                                                                     
             val requestedAt = vault.get(remoteStartRequestKey(deviceId))?.toLongOrNull() ?: 0L
             val age = System.currentTimeMillis() - requestedAt
             if (requestedAt <= 0L || age < 0L || age > MAX_PENDING_REMOTE_START_REQUEST_AGE_MS) {

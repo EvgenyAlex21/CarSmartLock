@@ -8,11 +8,7 @@ data class StarLineWireCommand(
 )
 
 data class StarLineTimedEngineCommand(val type: String, val minutes: Int)
-
-   
-                                                                              
-                                                                             
-   
+ 
 object StarLineCommandProtocol {
     fun resolveArmCommand(targetArmed: Boolean, advertisedKeys: Set<String>): StarLineWireCommand? {
         return if (targetArmed) {
@@ -33,36 +29,22 @@ object StarLineCommandProtocol {
             }
         }
     }
-
-       
-                                                                         
-                                                                                   
-                                                                                
-                                                                                       
-                                                                                    
-       
+     
     fun resolveEngineCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? =
         when (command) {
             StarLineCommand.START_ENGINE -> when {
                 "ign_start" in advertisedKeys -> StarLineWireCommand("ign_start", "ign_start", 1)
-                // Some units expose only the generic ignition parameter.
                 "ign" in advertisedKeys -> StarLineWireCommand("ign", "ign", 1)
                 else -> null
             }
             StarLineCommand.STOP_ENGINE -> when {
                 "ign_stop" in advertisedKeys -> StarLineWireCommand("ign_stop", "ign_stop", 1)
-                // For the generic `ign` parameter, zero means stop (one means start).
                 "ign" in advertisedKeys -> StarLineWireCommand("ign", "ign", 0)
                 else -> null
             }
             else -> null
         }
-
-       
-                                                                                
-                                                                                    
-                                                                                 
-       
+  
     fun resolveTimedEngineStart(minutes: Int, advertisedKeys: Set<String>): StarLineTimedEngineCommand? {
         if (minutes !in 5..60 || "ign_start_nn" !in advertisedKeys) return null
         return StarLineTimedEngineCommand(type = "ign_start_nn", minutes = minutes)
@@ -75,11 +57,6 @@ object StarLineCommandProtocol {
 
     fun supportsEngineStop(advertisedKeys: Set<String>): Boolean = "ign_stop" in advertisedKeys || "ign" in advertisedKeys
 
-       
-                                                                             
-                                                                      
-                                                                       
-       
     fun resolveActionCommand(command: StarLineCommand, advertisedKeys: Set<String>): StarLineWireCommand? {
         val definition = when (command) {
             StarLineCommand.ARM_QUIET -> when {

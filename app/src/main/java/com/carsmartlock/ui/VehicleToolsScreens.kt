@@ -151,7 +151,7 @@ fun RemindersScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("Моточасы", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(currentMotorHours?.let { String.format("%.1f ч", it) } ?: "Нет данных", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(currentMotorHours?.let { "${it.toInt()} ч" } ?: "Нет данных", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -830,7 +830,7 @@ fun AppPermissionsScreen(
             Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Другие разрешения не требуются", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                    Text("CarSmartLock получает телеметрию, координаты GPS и состояние автомобиля через StarLine API. Приложение не запрашивает доступ к геолокации телефона, контактам, звонкам, микрофону или файлам.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("CarSmartLock получает телеметрию, координаты GPS и состояние автомобиля через API. Приложение не запрашивает доступ к геолокации телефона, контактам, звонкам, микрофону или файлам.", fontSize = 12.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1174,7 +1174,7 @@ fun DeviceSettingsOverviewScreen(
                     "Настройка экстренного выключения режима охраны" ->
                         SettingsNote("Редактирование недоступно: StarLine не передал подтверждённую схему записи.")
                     "Настройка датчиков" -> {
-                        SettingsNote("Через редактор можно менять только три параметра чувствительности. Остальные параметры датчиков не изменяются без подтверждённой схемы.")
+                        SettingsNote("Через редактор можно менять только доступные параметры чувствительности. Остальные параметры датчиков не изменяются без подтверждённой схемы.")
                         deviceSettings?.sensorSettings?.let { sensors ->
                             SettingsDataBlock("Текущая чувствительность", listOf(
                                 "Предупредительный удар" to sensors.shockLight?.toString(),
@@ -1189,7 +1189,7 @@ fun DeviceSettingsOverviewScreen(
                 if (returnedValues.isNotEmpty()) {
                     SettingsFieldsBlock(groupKey = "group:$title", fields = returnedValues.toFieldUi())
                 } else {
-                    SettingsNote("StarLine API не вернул параметры этой группы. Значения по умолчанию не подставляются.")
+                    SettingsNote("StarLine API не вернул параметры этой группы.")
                 }
             }
         }
@@ -1289,7 +1289,7 @@ fun SmartComfortOverviewScreen(
         }
         item {
             Text(
-                "Переключатели передают в StarLine настройки доступных функций комфорта. Фактическое включение подогревов зависит от сценария автозапуска.",
+                "Переключатели передают в StarLine настройки доступных функций комфорта. Фактическое включение подогревов зависит от автозапуска.",
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1553,7 +1553,7 @@ private fun StarLineDeviceSettingsEditor(
                         ) { Text("Добавить таймер") }
                         if (timers.isEmpty()) Text("Все таймеры удалены. При сохранении будет отправлен пустой список — расписание будет очищено.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
-                        Text("Расписание не изменяется: сервер не передал массив timers, поэтому CarSmartLock не может безопасно добавлять или очищать таймеры.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Расписание не изменяется: сервер не передал массив времени, поэтому CarSmartLock не может безопасно добавлять или очищать таймеры.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     remoteStart.exists?.let { Text("Поддержка автозапуска по данным блока: ${if (it) "есть" else "нет"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     remoteStart.clockStart?.let { Text("clock_start (код StarLine, только чтение): $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }

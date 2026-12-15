@@ -8,7 +8,7 @@ class EncryptedTenetPendingCommandStore(
     override fun hasPendingCommand(): Boolean = when (vault.get(KEY)) {
         null -> false
         PENDING -> true
-        else -> true // Unknown/corrupt state must fail closed.
+        else -> true 
     }
 
     override fun markPendingCommand() {

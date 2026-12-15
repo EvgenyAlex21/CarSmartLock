@@ -490,8 +490,8 @@ fun SimManagementOverviewScreen(
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = settingsCardBorder()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     SettingsCardTitle("СПРАВОЧНИК ТАРИФОВ")
-                    Text(
-                        "Каталог тарифов недоступен через метод StarLine API. Чтобы не показывать фиктивные предложения и не отправлять повторные ошибочные запросы, актуальные условия открываются в официальном справочнике StarLine.",
+                    Text( 
+                        "Каталог тарифов недоступен через метод StarLine API. Актуальные условия открываются в официальном справочнике StarLine.",
                         fontSize = 13.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(

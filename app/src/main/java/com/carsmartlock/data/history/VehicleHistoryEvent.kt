@@ -88,9 +88,6 @@ object StarLineHistoryDiff {
         if (newFlags != null) {
             val flagsEventTime = newFlags.updatedAtEpochSeconds ?: eventTime
             fun sensor(title: String, before: Boolean?, after: Boolean?) {
-                // On the first read, an inactive flag is not an event and must not
-                // be presented as a sensor reset. Record only active first reads
-                // or an actual transition from a previously observed value.
                 if (after == null || before == after || (before == null && !after)) return
                 val detail = when {
                     after && before == null -> "Флаг уже активен при первом полученном состоянии alarm_state; точное время срабатывания неизвестно."
@@ -123,12 +120,6 @@ object StarLineHistoryDiff {
     }
 }
 
-
-/**
- * Records only observed TENET IOV state transitions. The first active alarm is
- * marked as already active at first read; the SDK snapshot does not contain its
- * true activation time.
- */
 object TenetIovHistoryDiff {
     fun between(
         previous: TenetIovVehicleState?,
