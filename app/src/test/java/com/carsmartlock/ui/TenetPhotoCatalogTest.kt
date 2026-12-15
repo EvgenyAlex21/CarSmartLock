@@ -2,6 +2,7 @@ package com.carsmartlock.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +14,54 @@ class TenetPhotoCatalogTest {
                 assertNotNull("Missing HTTPS photo for $model / ${paint.id}", TenetCatalog.photoUrl(model, paint.id))
             }
         }
+    }
+
+
+    @Test
+    fun currentModelPaintPalettesAreCompleteAndEveryPaintHasItsOwnPhoto() {
+        val expected = mapOf(
+            "T4" to setOf("black", "white", "tech_gray", "red"),
+            "T4L" to setOf("black", "white", "tech_gray", "red"),
+            "T7" to setOf("black", "white", "tech_gray", "red", "blue", "silver", "steel_gray"),
+            "T8" to setOf("black", "white", "tech_gray", "silver", "blue", "green", "green_metallic_2", "noble_gray"),
+            "T9" to setOf("black", "white", "tech_gray", "green"),
+            "A8" to setOf("black", "white", "noble_gray")
+        )
+
+        expected.forEach { (model, expectedPaints) ->
+            val actualPaints = TenetCatalog.paintsFor(model).map { it.id }.toSet()
+            assertEquals("Unexpected paint palette for $model", expectedPaints, actualPaints)
+
+            val urls = TenetCatalog.paintsFor(model).map { paint ->
+                TenetCatalog.photoUrl(model, paint.id)
+                    ?: throw AssertionError("Missing photo URL for $model / ${paint.id}")
+            }
+            assertEquals("Two colours share a photo URL for $model", urls.size, urls.toSet().size)
+            urls.forEach { assertTrue("Non-HTTPS photo URL for $model: $it", it.startsWith("https://")) }
+        }
+    }
+
+    @Test
+    fun t7SilverTechGrayAndSteelGrayUseThreeDifferentPhotos() {
+        val techGray = TenetCatalog.photoUrl("T7", "tech_gray")
+        val silver = TenetCatalog.photoUrl("T7", "silver")
+        val steelGray = TenetCatalog.photoUrl("T7", "steel_gray")
+
+        assertNotNull(techGray)
+        assertNotNull(silver)
+        assertNotNull(steelGray)
+        assertNotEquals("Технологичный серый must not reuse Серебристый", techGray, silver)
+        assertNotEquals("Технологичный серый must not reuse Стальной серый", techGray, steelGray)
+        assertNotEquals("Серебристый must not reuse Стальной серый", silver, steelGray)
+    }
+
+    @Test
+    fun t8OfficialAndDealerGreenVariantsHaveSeparatePhotoEntries() {
+        val emerald = TenetCatalog.photoUrl("T8", "green")
+        val greenMetallic2 = TenetCatalog.photoUrl("T8", "green_metallic_2")
+        assertNotNull(emerald)
+        assertNotNull(greenMetallic2)
+        assertNotEquals(emerald, greenMetallic2)
     }
 
     @Test

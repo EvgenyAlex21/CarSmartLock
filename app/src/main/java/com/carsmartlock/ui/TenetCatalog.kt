@@ -28,16 +28,21 @@ object TenetCatalog {
     private val white = paint("white", "Искрящийся белый", 0xFFF2F4F5)
     private val gray = paint("tech_gray", "Технологичный серый", 0xFF858B91)
     private val red = paint("red", "Огненно-красный", 0xFFC62632)
-    private val blue = paint("blue", "Морской синий", 0xFF326D9A)
+    private val seaBlue = paint("blue", "Морской синий", 0xFF326D9A)
+    private val azureBlue = paint("blue", "Лазурный синий", 0xFF4A91C7)
     private val silver = paint("silver", "Серебристый", 0xFFB7BEC5)
+    private val steelGray = paint("steel_gray", "Стальной серый", 0xFF41494F)
     private val green = paint("green", "Изумрудный зелёный", 0xFF176B58)
+    private val greenMetallic2 = paint("green_metallic_2", "Зелёный металлик –2", 0xFF47766B)
     private val nobleGray = paint("noble_gray", "Благородный серый", 0xFF657579)
 
     private val specs = listOf(
         TenetModelSpec("T4", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 51, "AWD" to 57), listOf(black, white, gray, red)),
         TenetModelSpec("T4L", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 51, "AWD" to 57), listOf(black, white, gray, red)),
-        TenetModelSpec("T7", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 51, "AWD" to 57), listOf(black, white, gray, red, blue, silver)),
-        TenetModelSpec("T8", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 57, "AWD" to 57), listOf(green, black, gray, white)),
+        TenetModelSpec("T7", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 51, "AWD" to 57), listOf(black, white, gray, red, seaBlue, silver, steelGray)),
+        // T8 combines the seven named colours on the model page with the separately
+        // listed Green Metallic -2 variant from the current dealer configurator.
+        TenetModelSpec("T8", VehicleBodyType.CROSSOVER, listOf("FWD", "AWD"), "FWD", mapOf("FWD" to 57, "AWD" to 57), listOf(green, greenMetallic2, black, gray, silver, azureBlue, white, nobleGray)),
         TenetModelSpec("T9", VehicleBodyType.SUV, listOf("AWD"), "AWD", mapOf("AWD" to 65), listOf(black, white, gray, green)),
         TenetModelSpec("A8", VehicleBodyType.SEDAN, listOf("FWD"), "FWD", mapOf("FWD" to 55), listOf(black, white, nobleGray))
     )
@@ -86,24 +91,30 @@ object TenetCatalog {
             "red" to "https://maximum-tenet.ru/img/pics/models/T4/side/red.png"
         ),
         "T4L" to mapOf(
-            "black" to "https://maximum-tenet.ru/img/pics/models/T4L/side/black.webp",
-            "white" to "https://maximum-tenet.ru/img/pics/models/T4L/side/white.webp",
-            "tech_gray" to "https://maximum-tenet.ru/img/pics/models/T4L/side/gray.webp",
-            "red" to "https://maximum-tenet.ru/img/pics/models/T4L/side/red.webp"
+            // Dealer photo set in a consistent front-left three-quarter angle.
+            "black" to "https://image-server.autospot.ru/images/1/0/2/2/2/6/26059502/origin/26059502.png",
+            "white" to "https://image-server.autospot.ru/images/1/0/2/2/2/6/26059500/origin/26059500.png",
+            "tech_gray" to "https://image-server.autospot.ru/images/1/0/2/2/2/6/26059501/origin/26059501.png",
+            "red" to "https://img.perxis.ru/unsafe/chry/originals/d83crnito5r7ch3uuc0g/original"
         ),
         "T7" to mapOf(
-            "black" to "https://maximum-tenet.ru/img/pics/models/T7/side/black.png",
-            "white" to "https://maximum-tenet.ru/img/pics/models/T7/side/white.png",
-            "tech_gray" to "https://maximum-tenet.ru/img/pics/models/T7/side/gray.png",
-            "red" to "https://maximum-tenet.ru/img/pics/models/T7/side/red.png",
-            "blue" to "https://maximum-tenet.ru/img/pics/models/T7/side/blue.png",
-            "silver" to "https://maximum-tenet.ru/img/pics/models/T7/side/silver.png"
+            "black" to "https://www.avtogermes.ru/images/marks/tenet/t7/i/colors/gch/tenet-t7-i-chernyj-metallik.c0421092cb52c076f86160f6db04d70e.png",
+            "white" to "https://www.avtogermes.ru/images/marks/tenet/t7/i/colors/ib/tenet-t7-i-belyj-metallik.ef81e7385ec2ed92d9e5172f4d9eed46.png",
+            "tech_gray" to "https://www.avtogermes.ru/images/marks/tenet/t7/i/colors/st/tenet-t7-i-seryj-metallik.499c54dab858502d55e413990a8e8235.png",
+            "red" to "https://www.avtogermes.ru/images/marks/tenet/t7/i/colors/_4/tenet-t7-i-krasnyj-metallik.c55e822f02f72154f04cfade12c434b9.png",
+            "blue" to "https://www.avtogermes.ru/images/marks/tenet/t7/i/colors/mrs/tenet-t7-i-sinij-metallik.baeaabc1f9f289a896812300a8a0ad1b.png",
+            "silver" to "https://www.avtogermes.ru/images/marks/tenet/t7/i/colors/sb/tenet-t7-i-serebristyj-metallik.709aea01b6aa401667e381c6a8ff186b.png",
+            "steel_gray" to "https://www.avtogermes.ru/images/marks/tenet/t7/i/colors/_6/tenet-t7-i-seryj-metallik.e18fe7116fcb88c36330cd4c3f1b4594.png"
         ),
         "T8" to mapOf(
-            "black" to "https://maximum-tenet.ru/img/pics/models/T8/side/black.png",
-            "white" to "https://maximum-tenet.ru/img/pics/models/T8/side/white.png",
-            "tech_gray" to "https://maximum-tenet.ru/img/pics/models/T8/side/gray.png",
-            "green" to "https://maximum-tenet.ru/img/pics/models/T8/side/green.png"
+            "black" to "https://www.avtogermes.ru/images/marks/chery/tenet-t8/i/colors/gch/chery-tenet-t8-i-chernyj-metallik.3eded2a9de1985b29b0fa8ca7287f806.png",
+            "white" to "https://www.avtogermes.ru/images/marks/chery/tenet-t8/i/colors/ib/chery-tenet-t8-i-belyj.bf4725f1c9ce64d4ffc46f6f8fcad3dd.png",
+            "tech_gray" to "https://www.avtogermes.ru/images/marks/chery/tenet-t8/i/colors/st/chery-tenet-t8-i-seryj-metallik.a8996faf2019a7921e84ae3012ac1ddd.png",
+            "silver" to "https://www.avtogermes.ru/images/marks/chery/tenet-t8/i/colors/sb/chery-tenet-t8-i-serebristyj-metallik.81abdbceb6e9fb54d09532d76a4bc716.png",
+            "blue" to "https://www.avtogermes.ru/images/marks/chery/tenet-t8/i/colors/ls/chery-tenet-t8-i-goluboj-metallik.0517f1208e240e6f7f342ff6421ede3a.png",
+            "green" to "https://www.avtogermes.ru/images/marks/chery/tenet-t8/i/colors/iz/chery-tenet-t8-i-izumrudnyj-zelenyj.a18d88adf7145889ee126c355796670f.png",
+            "green_metallic_2" to "https://www.avtogermes.ru/images/marks/chery/tenet-t8/i/colors/_2/chery-tenet-t8-i-zelenyj-metallik.db062f921d80e7c6ad99b2a0ced2ca66.png",
+            "noble_gray" to "https://image-server.autospot.ru/images/1/0/2/2/2/22989822/resize/1200x900/22989822.png"
         ),
         "T9" to mapOf(
             "black" to "https://adom.ru/uploads/models/24871108/body/medium/6aec294de71c38.20044046.webp",

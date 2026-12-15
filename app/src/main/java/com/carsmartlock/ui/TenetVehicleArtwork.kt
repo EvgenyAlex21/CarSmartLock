@@ -43,8 +43,12 @@ private object TenetPhotoCache {
 
             val referer = when {
                 url.contains("maximum-tenet.ru", ignoreCase = true) -> "https://maximum-tenet.ru/"
+                url.contains("avtogermes.ru", ignoreCase = true) -> "https://www.avtogermes.ru/"
+                url.contains("autospot.ru", ignoreCase = true) -> "https://autospot.ru/"
+                url.contains("perxis.ru", ignoreCase = true) -> "https://tenet.ru/"
                 url.contains("adom.ru", ignoreCase = true) -> "https://adom.ru/"
-                else -> "https://saloncentr.ru/"
+                url.contains("saloncentr.ru", ignoreCase = true) -> "https://saloncentr.ru/"
+                else -> "https://tenet.ru/"
             }
             val request = Request.Builder()
                 .url(url)
@@ -84,8 +88,7 @@ fun TenetVehicleArtwork(
     val photoUrl = TenetCatalog.photoUrl(model, paintId)
     val localPhoto = TenetCatalog.photoResId(context, model, paintId)
     // T9/A8 image feeds currently deliver the opposite facing direction from other TENET views.
-    // Mirror only the car artwork. All overlay anchors are calculated in the final
-    // front-left screen orientation by photoAnchorsFor/anchorsFor and must not be mirrored again.
+    // Mirror only the car artwork; overlay geometry is mirrored independently in photoAnchorsFor.
     val artworkModifier = modifier.graphicsLayer {
         if (TenetCatalog.shouldMirrorPhoto(model)) scaleX = -1f
     }
