@@ -32,4 +32,42 @@ class VehicleIdentityTest {
         assertEquals(VehicleBodyType.TRUCK, inferAutomaticBodyType("КАМАЗ 5490"))
         assertEquals(VehicleBodyType.SEDAN, inferAutomaticBodyType("Мой автомобиль"))
     }
+
+    @Test
+    fun oneWordProfileNameIsShownAsDescriptionNotAsAnIncompleteModelTitle() {
+        val identity = resolveVehicleVisualIdentity(
+            integrationMode = VehicleIntegrationMode.STARLINE,
+            tenetGarageDescription = null,
+            profile = LocalVehicleProfile(vehicleName = "Сигнализ", bodyType = "crossover")
+        )
+
+        assertEquals("Автомобиль", identity.title)
+        assertEquals("Сигнализ · Кроссовер", identity.subtitle)
+        assertEquals(VehicleBodyType.CROSSOVER, identity.bodyType)
+    }
+
+    @Test
+    fun genericProfileNameDoesNotLeaveOnlyTheWordMoyInTheHeroCard() {
+        val identity = resolveVehicleVisualIdentity(
+            integrationMode = VehicleIntegrationMode.STARLINE,
+            tenetGarageDescription = null,
+            profile = LocalVehicleProfile(vehicleName = "Мой", bodyType = "sedan")
+        )
+
+        assertEquals("Автомобиль", identity.title)
+        assertEquals("Седан", identity.subtitle)
+    }
+
+    @Test
+    fun completeMultiwordVehicleNameRemainsTheHeroTitle() {
+        val identity = resolveVehicleVisualIdentity(
+            integrationMode = VehicleIntegrationMode.STARLINE,
+            tenetGarageDescription = null,
+            profile = LocalVehicleProfile(vehicleName = "Toyota Camry", bodyType = "sedan")
+        )
+
+        assertEquals("Toyota Camry", identity.title)
+        assertEquals("Седан", identity.subtitle)
+    }
+
 }

@@ -212,26 +212,67 @@ data class VehicleAnchors(
     val smokeDx: Float, val smokeDy: Float
 )
 
-/** Точные опорные точки штатной визуализации TENET T7 из исходного репозитория. */
+/** Геометрия двух дуг и опорных точек TENET T7 из исходной реализации репозитория. */
 val PhotoVehicleAnchors = VehicleAnchors(
+    // Не уменьшать: исходная композиция использует большой купол и отдельную внешнюю дугу.
     domeLeft = 0.08f, domeTop = 0.02f, domeWidth = 0.84f, domeHeight = 1.08f,
     glowLeft = 0.02f, glowTop = -0.04f, glowWidth = 0.96f, glowHeight = 1.20f,
     frontDoorX = 0.52f, rearDoorX = 0.66f, beltY = 0.50f,
     hoodX = 0.30f, hoodY = 0.48f,
     trunkX = 0.86f, trunkY = 0.50f,
-    exhaustX = 0.88f, exhaustY = 0.68f,
-    smokeDx = 0.085f, smokeDy = -0.12f
+    // Точка дыма — у заднего бампера, выше заднего колеса.
+    exhaustX = 0.935f, exhaustY = 0.59f,
+    smokeDx = 0.020f, smokeDy = -0.13f
 )
 
 
 /**
- * T7 сохраняет проверенную геометрию исходного репозитория.
- * Для остальных моделей используются координаты соответствующего типа кузова.
- * Они заданы в финальной ориентации интерфейса (передняя часть слева). Фото T9/A8
- * зеркалится отдельно в TenetVehicleArtwork, поэтому отражать координаты повторно нельзя.
+ * Координаты анимаций для фотографий TENET. Все изображения в интерфейсе теперь
+ * приводятся к единому направлению: передняя часть автомобиля смотрит влево.
+ * Для T9/A8 само фото зеркалится в TenetVehicleArtwork, поэтому вместе с ним
+ * зеркально преобразуются все опорные точки купола, дверей, капота, багажника и выхлопа.
+ * Для T7 сохранена исходная геометрия двух отдельных дуг из репозитория; для A8/T9
+ * пара дуг отдельно подогнана под пропорции соответствующей фотографии. Другие кузова
+ * получают геометрию по контуру универсального силуэта. Цветовые фото модели используют
+ * одинаковые якоря, чтобы анимация не меняла положение при переключении окраски.
  */
-fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAnchors =
-    if (modelCode.equals("T7", ignoreCase = true)) PhotoVehicleAnchors else anchorsFor(bodyType)
+fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAnchors {
+    val isReverseSource = modelCode.equals("A8", ignoreCase = true) || modelCode.equals("T9", ignoreCase = true)
+    val base = when (bodyType) {
+        VehicleBodyType.SEDAN -> PhotoVehicleAnchors.copy(
+            domeLeft = 0.20f, domeTop = 0.105f, domeWidth = 0.60f, domeHeight = 0.49f,
+            glowLeft = 0.15f, glowTop = 0.045f, glowWidth = 0.70f, glowHeight = 0.61f,
+            frontDoorX = 0.57f, rearDoorX = 0.43f, beltY = 0.56f,
+            hoodX = 0.78f, hoodY = 0.57f, trunkX = 0.14f, trunkY = 0.56f,
+            // Source image faces right; these coordinates become the rear-right exhaust after mirroring.
+            exhaustX = 0.065f, exhaustY = 0.59f, smokeDx = -0.020f
+        )
+        VehicleBodyType.SUV -> PhotoVehicleAnchors.copy(
+            domeLeft = 0.17f, domeTop = 0.085f, domeWidth = 0.66f, domeHeight = 0.55f,
+            glowLeft = 0.12f, glowTop = 0.025f, glowWidth = 0.76f, glowHeight = 0.67f,
+            frontDoorX = 0.61f, rearDoorX = 0.43f, beltY = 0.55f,
+            hoodX = 0.79f, hoodY = 0.56f, trunkX = 0.13f, trunkY = 0.55f,
+            exhaustX = 0.065f, exhaustY = 0.59f, smokeDx = -0.020f
+        )
+        VehicleBodyType.TRUCK, VehicleBodyType.BUS -> anchorsFor(bodyType)
+        else -> PhotoVehicleAnchors
+    }
+    if (!isReverseSource) return base
+
+    // T9/A8 source photographs face right. After scaleX=-1 their geometry faces left.
+    return base.copy(
+        domeLeft = 1f - base.domeLeft - base.domeWidth,
+        glowLeft = 1f - base.glowLeft - base.glowWidth,
+        frontDoorX = 1f - base.frontDoorX,
+        rearDoorX = 1f - base.rearDoorX,
+        hoodX = 1f - base.hoodX,
+        trunkX = 1f - base.trunkX,
+        exhaustX = 1f - base.exhaustX,
+        // The mirrored photo now faces left like every other on-screen car.
+        // Keep the smoke behind the rear bumper, rising away from the rear wheel.
+        smokeDx = -base.smokeDx
+    )
+}
 
 private data class BodyLayout(
     val frontDoorX: Float, val rearDoorX: Float, val beltY: Float,
@@ -266,18 +307,21 @@ fun anchorsFor(type: VehicleBodyType): VehicleAnchors {
     val top = 0.02f
     val domeLeft = (cx - rx).coerceAtLeast(0f)
     val domeRight = (cx + rx).coerceAtMost(1f)
-    // Keep a small margin for the 5 dp glow stroke so it is not cut by Canvas edges.
-    val glowLeft = (domeLeft - 0.04f).coerceIn(0.02f, 0.94f)
-    val glowRight = (domeRight + 0.04f).coerceIn(glowLeft + 0.06f, 0.98f)
-    val glowTop = (top - 0.05f).coerceIn(0.03f, 0.94f)
-    val glowBottom = (glowTop + ry * 2f + 0.10f).coerceIn(glowTop + 0.06f, 0.96f)
+    // Separate outer arc: extend the same ellipse beyond the inner contour, as in the repository.
+    // drawArc uses only the upper 140 degrees, so the ellipse's unused lower half may exceed 1.0.
+    val glowLeft = (domeLeft - 0.04f).coerceAtLeast(0.02f)
+    val glowRight = (domeRight + 0.04f).coerceAtMost(0.98f)
+    val glowTop = top - 0.05f
+    val glowBottom = top + ry * 2f + 0.10f
     return VehicleAnchors(
         domeLeft = domeLeft, domeTop = top, domeWidth = domeRight - domeLeft, domeHeight = ry * 2f,
         glowLeft = glowLeft, glowTop = glowTop, glowWidth = glowRight - glowLeft, glowHeight = glowBottom - glowTop,
         frontDoorX = layout.frontDoorX, rearDoorX = layout.rearDoorX, beltY = layout.beltY,
         hoodX = layout.hoodX, hoodY = layout.hoodY,
         trunkX = right - 0.07f, trunkY = layout.trunkY,
-        exhaustX = right - 0.05f, exhaustY = bottom + 0.03f,
-        smokeDx = 0.05f, smokeDy = -0.12f
+        // Rear bumper/exhaust, not the rear-wheel centre. Puffs rise diagonally behind the body.
+        exhaustX = (right - 0.005f).coerceAtMost(0.93f),
+        exhaustY = (bottom - 0.07f).coerceAtLeast(0.54f),
+        smokeDx = 0.020f, smokeDy = -0.13f
     )
 }

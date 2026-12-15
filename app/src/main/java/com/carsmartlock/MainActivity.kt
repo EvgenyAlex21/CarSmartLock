@@ -4225,9 +4225,11 @@ private fun VehicleHeroCard(
                         tenetVehicleDisplayName,
                         color = Color.White,
                         fontSize = 27.sp,
+                        lineHeight = 29.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp,
-                        maxLines = 1
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         vehicleIdentity.subtitle,

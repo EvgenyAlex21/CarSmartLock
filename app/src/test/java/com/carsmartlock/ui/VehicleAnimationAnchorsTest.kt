@@ -1,6 +1,7 @@
 package com.carsmartlock.ui
 
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class VehicleAnimationAnchorsTest {
@@ -9,21 +10,28 @@ class VehicleAnimationAnchorsTest {
     }
 
     private fun assertGeometryInFrame(name: String, anchors: VehicleAnchors) {
-        assertInFrame("$name domeLeft", anchors.domeLeft)
-        assertInFrame("$name domeRight", anchors.domeLeft + anchors.domeWidth)
-        assertInFrame("$name domeTop", anchors.domeTop)
-        assertInFrame("$name domeBottom", anchors.domeTop + anchors.domeHeight)
-        assertInFrame("$name glowLeft", anchors.glowLeft)
-        assertInFrame("$name glowRight", anchors.glowLeft + anchors.glowWidth)
-        assertInFrame("$name glowTop", anchors.glowTop)
-        assertInFrame("$name glowBottom", anchors.glowTop + anchors.glowHeight)
-        // Include the half-width of the 5 dp outer halo stroke at the fixed 176x132 dp canvas.
-        val halfHaloStrokeX = 2.5f / 176f
-        val halfHaloStrokeY = 2.5f / 132f
-        assertTrue("$name halo stroke clips left", anchors.glowLeft >= halfHaloStrokeX)
-        assertTrue("$name halo stroke clips right", anchors.glowLeft + anchors.glowWidth <= 1f - halfHaloStrokeX)
-        assertTrue("$name halo stroke clips top", anchors.glowTop >= halfHaloStrokeY)
-        assertTrue("$name halo stroke clips bottom", anchors.glowTop + anchors.glowHeight <= 1f - halfHaloStrokeY)
+        // Only the visible 200°..340° upper arc is painted. The source ellipse is
+        // intentionally taller than the viewport, matching the original TENET dome.
+        fun assertArcVisible(label: String, left: Float, top: Float, width: Float, height: Float, strokeDp: Float) {
+            val strokeX = strokeDp / 2f / 176f
+            val strokeY = strokeDp / 2f / 132f
+            val visibleLeft = left + width * 0.03f - strokeX
+            val visibleRight = left + width * 0.97f + strokeX
+            val visibleTop = top - strokeY
+            val visibleBottom = top + height * 0.329f + strokeY
+            assertTrue("$name $label left=$visibleLeft", visibleLeft >= 0f)
+            assertTrue("$name $label right=$visibleRight", visibleRight <= 1f)
+            // The very top of the outer glow is slightly clipped by design, as in the repository.
+            assertTrue("$name $label top=$visibleTop", visibleTop >= -0.07f)
+            assertInFrame("$name $label bottom", visibleBottom)
+        }
+        assertArcVisible("inner dome", anchors.domeLeft, anchors.domeTop, anchors.domeWidth, anchors.domeHeight, 3f)
+        assertArcVisible("outer glow", anchors.glowLeft, anchors.glowTop, anchors.glowWidth, anchors.glowHeight, 5f)
+        assertTrue("$name outer arc extends left", anchors.glowLeft < anchors.domeLeft)
+        assertTrue("$name outer arc extends right", anchors.glowLeft + anchors.glowWidth > anchors.domeLeft + anchors.domeWidth)
+        assertTrue("$name outer arc sits above inner arc", anchors.glowTop < anchors.domeTop)
+        // Their top strokes remain separate (3 dp inner + 5 dp outer, half widths sum to 4 dp).
+        assertTrue("$name dome arcs overlap", (anchors.domeTop - anchors.glowTop) * 132f > 4f)
 
         // The doors are drawn with either source direction: normal silhouette/T7 or mirrored T9/A8.
         for (direction in listOf(-1f, 1f)) {
@@ -53,9 +61,8 @@ class VehicleAnimationAnchorsTest {
         assertInFrame("$name trunkY", anchors.trunkY)
         assertInFrame("$name trunkOpenY", anchors.trunkY - 0.14f)
 
-        // Exhaust particles grow to ~4.3% of the canvas; keep their entire flight visible.
-        val maxParticleRadius = 0.043f
-        // The small secondary smoke orb is shifted by 0.55r and has radius 0.72r.
+        // The smoke now starts by the rear bumper and rises above the rear wheel.
+        val maxParticleRadius = 0.032f
         val maxHorizontalSmokeExtent = maxParticleRadius * 1.27f
         assertInFrame("$name smokeLeft", anchors.exhaustX + minOf(0f, anchors.smokeDx) - maxHorizontalSmokeExtent)
         assertInFrame("$name smokeRight", anchors.exhaustX + maxOf(0f, anchors.smokeDx) + maxHorizontalSmokeExtent)
@@ -77,6 +84,30 @@ class VehicleAnimationAnchorsTest {
             TenetCatalog.paintsFor(model).forEach { paint ->
                 assertGeometryInFrame("TENET/$model/${paint.id}", photoAnchorsFor(model, bodyType))
             }
+        }
+    }
+
+    @Test
+    fun t7KeepsTheOriginalSeparateInnerAndOuterDomeArcs() {
+        val anchors = PhotoVehicleAnchors
+        assertEquals(0.08f, anchors.domeLeft, 0.0001f)
+        assertEquals(0.02f, anchors.domeTop, 0.0001f)
+        assertEquals(0.84f, anchors.domeWidth, 0.0001f)
+        assertEquals(1.08f, anchors.domeHeight, 0.0001f)
+        assertEquals(0.02f, anchors.glowLeft, 0.0001f)
+        assertEquals(-0.04f, anchors.glowTop, 0.0001f)
+        assertEquals(0.96f, anchors.glowWidth, 0.0001f)
+        assertEquals(1.20f, anchors.glowHeight, 0.0001f)
+        assertTrue("outer arc must remain visibly larger", anchors.glowWidth > anchors.domeWidth && anchors.glowHeight > anchors.domeHeight)
+    }
+
+    @Test
+    fun smokeStartsAtRearBumperRatherThanRearWheelForTenetPhotos() {
+        TenetCatalog.models.forEach { model ->
+            val anchors = photoAnchorsFor(model, TenetCatalog.bodyTypeFor(model))
+            assertTrue("$model exhaust starts behind the trunk anchor", anchors.exhaustX > anchors.trunkX)
+            assertTrue("$model exhaust starts above wheel height", anchors.exhaustY < 0.66f)
+            assertTrue("$model smoke rises", anchors.smokeDy < 0f)
         }
     }
 
