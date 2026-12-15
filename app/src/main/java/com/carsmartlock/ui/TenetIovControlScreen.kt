@@ -241,12 +241,19 @@ fun TenetIovControlSection(
                         if (command in hiddenBasicCommands) {
                             Spacer(Modifier.weight(1f))
                         } else {
+                            val stateAllowsCommand = when (command) {
+                                VehicleCommand.LOCK_DOORS -> flags.doorsLocked == false
+                                VehicleCommand.UNLOCK_DOORS -> flags.doorsLocked == true
+                                VehicleCommand.ARM_SECURITY -> flags.securityArmed == false
+                                VehicleCommand.DISARM_SECURITY -> flags.securityArmed == true
+                                else -> true
+                            }
                             CommandButton(
                                 command = command,
                                 busy = busy,
                                 modifier = Modifier.weight(1f),
                                 onCommand = onCommand,
-                                available = iovReady && connector?.supports(command) == true,
+                                available = iovReady && connector?.supports(command) == true && stateAllowsCommand,
                                 alreadySatisfied = commandAlreadySatisfied(command, flags)
                             )
                         }
@@ -1271,35 +1278,42 @@ private fun CommandButton(
             if (requiresConfirmation) confirm = true else onCommand(command)
         }
     }
-    if (command == VehicleCommand.START_ENGINE || command == VehicleCommand.STOP_ENGINE) {
-        Button(onClick = action, enabled = canExecute, modifier = modifier) {
-            Icon(Icons.Outlined.PowerSettingsNew, null)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                label,
-                modifier = Modifier.weight(1f),
-                fontSize = 11.sp,
-                lineHeight = 12.sp,
-                maxLines = 2,
-                textAlign = TextAlign.Center
-            )
-        }
-    } else {
-        OutlinedButton(onClick = action, enabled = canExecute, modifier = modifier) {
-            when (command) {
-                VehicleCommand.LOCK_DOORS, VehicleCommand.ARM_SECURITY -> Icon(Icons.Outlined.Lock, null)
-                VehicleCommand.UNLOCK_DOORS, VehicleCommand.DISARM_SECURITY -> Icon(Icons.Outlined.LockOpen, null)
-                else -> Unit
+    val stateChangingAction = command in setOf(
+        VehicleCommand.START_ENGINE,
+        VehicleCommand.STOP_ENGINE,
+        VehicleCommand.LOCK_DOORS,
+        VehicleCommand.UNLOCK_DOORS,
+        VehicleCommand.ARM_SECURITY,
+        VehicleCommand.DISARM_SECURITY
+    )
+    val highlighted = stateChangingAction && available && !alreadySatisfied
+
+    val actionIcon = when (command) {
+        VehicleCommand.START_ENGINE, VehicleCommand.STOP_ENGINE -> Icons.Outlined.PowerSettingsNew
+        VehicleCommand.LOCK_DOORS, VehicleCommand.ARM_SECURITY -> Icons.Outlined.Lock
+        VehicleCommand.UNLOCK_DOORS, VehicleCommand.DISARM_SECURITY -> Icons.Outlined.LockOpen
+        else -> null
+    }
+    val buttonContent: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            if (actionIcon != null) {
+                Icon(actionIcon, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
             }
             Text(
                 label,
-                modifier = Modifier.weight(1f),
                 fontSize = 11.sp,
                 lineHeight = 12.sp,
                 maxLines = 2,
                 textAlign = TextAlign.Center
             )
         }
+    }
+
+    if (highlighted) {
+        Button(onClick = action, enabled = canExecute, modifier = modifier) { buttonContent() }
+    } else {
+        OutlinedButton(onClick = action, enabled = canExecute, modifier = modifier) { buttonContent() }
     }
 }
 

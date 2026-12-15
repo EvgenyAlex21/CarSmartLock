@@ -446,10 +446,11 @@ fun VehicleProfileEditorScreen(
                     Text("Тип кузова", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     val bodyOptions = buildList {
                         add(BODY_TYPE_AUTO to "Авто")
-                        VehicleBodyType.entries
-                            .sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
-                            .forEach { add(it.key to it.label) }
-                        add(BODY_TYPE_TENET to "TENET (фото)")
+                        VehicleBodyType.entries.forEach { add(it.key to it.label) }
+                        add(BODY_TYPE_TENET to "TENET")
+                    }.sortedBy { (_, label) ->
+                        // Treat the Latin TENET brand label as its Russian reading for ordering.
+                        (if (label == "TENET") "тенет" else label).lowercase(java.util.Locale.ROOT)
                     }
                     val bodySelectedKey = if (isTenetBodyKey(bodyType)) BODY_TYPE_TENET else bodyType
                     bodyOptions.chunked(2).forEach { rowItems ->

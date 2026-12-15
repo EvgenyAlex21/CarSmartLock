@@ -216,7 +216,7 @@ data class VehicleAnchors(
 val PhotoVehicleAnchors = VehicleAnchors(
     // Компактная арка безопасности: не выходит за границы 176x132 и не закрывает машину.
     domeLeft = 0.13f, domeTop = 0.035f, domeWidth = 0.74f, domeHeight = 0.72f,
-    glowLeft = 0.085f, glowTop = 0.005f, glowWidth = 0.83f, glowHeight = 0.80f,
+    glowLeft = 0.085f, glowTop = 0.025f, glowWidth = 0.83f, glowHeight = 0.78f,
     frontDoorX = 0.52f, rearDoorX = 0.68f, beltY = 0.54f,
     hoodX = 0.30f, hoodY = 0.56f,
     trunkX = 0.86f, trunkY = 0.55f,
@@ -230,7 +230,8 @@ val PhotoVehicleAnchors = VehicleAnchors(
  * приводятся к единому направлению: передняя часть автомобиля смотрит влево.
  * Для T9/A8 само фото зеркалится в TenetVehicleArtwork, поэтому вместе с ним
  * зеркально преобразуются все опорные точки купола, дверей, капота, багажника и выхлопа.
- * Геометрия T7 сохранена как контрольная; другие кузова имеют свои параметры.
+ * Основные координаты T7 сохранены как контрольные; внешний ореол немного отодвинут от края,
+ * чтобы его обводка 5 dp не обрезалась. Другие кузова имеют свои параметры.
  * Цветовые фото одной модели используют одну композицию, поэтому их якоря совпадают.
  */
 fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAnchors {
@@ -264,7 +265,9 @@ fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAncho
         hoodX = 1f - base.hoodX,
         trunkX = 1f - base.trunkX,
         exhaustX = 1f - base.exhaustX,
-        smokeDx = -base.smokeDx
+        // Smoke particles have up to ~4.3% of the canvas width as radius.
+        // A shorter drift keeps the last particle fully visible near the rear edge.
+        smokeDx = (-base.smokeDx).coerceAtMost(0.035f)
     )
 }
 
@@ -282,7 +285,7 @@ private fun layoutFor(type: VehicleBodyType): BodyLayout = when (type) {
     VehicleBodyType.MINIVAN -> BodyLayout(0.42f, 0.60f, 0.44f, 0.23f, 0.47f, 0.45f)
     VehicleBodyType.PICKUP -> BodyLayout(0.43f, 0.52f, 0.44f, 0.24f, 0.46f, 0.47f)
     VehicleBodyType.COUPE -> BodyLayout(0.47f, 0.62f, 0.475f, 0.26f, 0.49f, 0.49f)
-    VehicleBodyType.TRUCK -> BodyLayout(0.20f, 0.50f, 0.43f, 0.19f, 0.50f, 0.42f)
+    VehicleBodyType.TRUCK -> BodyLayout(0.20f, 0.30f, 0.43f, 0.19f, 0.50f, 0.42f)
     VehicleBodyType.BUS -> BodyLayout(0.17f, 0.50f, 0.46f, 0.17f, 0.50f, 0.42f)
 }
 
@@ -299,9 +302,16 @@ fun anchorsFor(type: VehicleBodyType): VehicleAnchors {
     val rx = (right - left) / 2f / 0.94f
     val cx = (left + right) / 2f
     val top = 0.02f
+    val domeLeft = (cx - rx).coerceAtLeast(0f)
+    val domeRight = (cx + rx).coerceAtMost(1f)
+    // Keep a small margin for the 5 dp glow stroke so it is not cut by Canvas edges.
+    val glowLeft = (domeLeft - 0.04f).coerceIn(0.02f, 0.94f)
+    val glowRight = (domeRight + 0.04f).coerceIn(glowLeft + 0.06f, 0.98f)
+    val glowTop = (top - 0.05f).coerceIn(0.03f, 0.94f)
+    val glowBottom = (glowTop + ry * 2f + 0.10f).coerceIn(glowTop + 0.06f, 0.96f)
     return VehicleAnchors(
-        domeLeft = cx - rx, domeTop = top, domeWidth = rx * 2f, domeHeight = ry * 2f,
-        glowLeft = cx - rx - 0.04f, glowTop = top - 0.05f, glowWidth = rx * 2f + 0.08f, glowHeight = ry * 2f + 0.10f,
+        domeLeft = domeLeft, domeTop = top, domeWidth = domeRight - domeLeft, domeHeight = ry * 2f,
+        glowLeft = glowLeft, glowTop = glowTop, glowWidth = glowRight - glowLeft, glowHeight = glowBottom - glowTop,
         frontDoorX = layout.frontDoorX, rearDoorX = layout.rearDoorX, beltY = layout.beltY,
         hoodX = layout.hoodX, hoodY = layout.hoodY,
         trunkX = right - 0.07f, trunkY = layout.trunkY,

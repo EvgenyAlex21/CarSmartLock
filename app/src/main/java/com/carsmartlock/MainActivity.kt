@@ -85,6 +85,7 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -210,6 +211,10 @@ import com.carsmartlock.ui.VehicleMapView
 import com.carsmartlock.ui.TenetT7Visualization
 import com.carsmartlock.ui.resolveVehicleVisualIdentity
 import com.carsmartlock.ui.TenetCatalog
+import com.carsmartlock.ui.shouldHighlightStartEngine
+import com.carsmartlock.ui.shouldHighlightStopEngine
+import com.carsmartlock.ui.shouldHighlightArmSecurity
+import com.carsmartlock.ui.shouldHighlightDisarmSecurity
 import com.carsmartlock.data.local.normalizeDriveLayout
 import com.carsmartlock.ui.tenetDisplayNameFromGarageDescription
 import com.carsmartlock.ui.tenetModelCodeFromGarageDescription
@@ -4489,7 +4494,11 @@ private fun StarLineControlScreen(
         starLineObservedAt
     ) ?: state?.isArmed
     val starLineEngineState = resolveEngineRunningState(state, engineRunningConfirmed)
-    val engineRunningForUi = starLineEngineState == true || freshTenetEngine?.value == true
+    val engineRunningForUi = preferNewestTelemetryValue(
+        freshTenetEngine,
+        starLineEngineState,
+        starLineObservedAt
+    )
     val advertisedKeys = if (device?.isShared == true) emptySet() else buildSet {
         addAll(device?.supportedControlTypes.orEmpty())
         controls.forEach { add(it.key) }
@@ -4516,9 +4525,9 @@ private fun StarLineControlScreen(
         (state?.engineRunning == true || state?.remoteStartActive == true || appOwnedStopCanUseTelemetryFallback) &&
             state?.isOnline != false
     val canSendStarLineStart = !anyVehicleCommandBusy && !controlsLoading &&
-        state != null && state.isOnline != false && !engineRunningForUi && startBlockReason == null
+        state != null && state.isOnline != false && engineRunningForUi == false && startBlockReason == null
     val canSendStarLineStop = !anyVehicleCommandBusy && !controlsLoading &&
-        state != null && state.isOnline != false && engineRunningForUi &&
+        state != null && state.isOnline != false && engineRunningForUi == true &&
         (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt)
     val starLineEquivalentTenetCommands = buildSet {
         if (startAvailable && canSendStarLineStart) add(VehicleCommand.START_ENGINE)
@@ -4598,77 +4607,65 @@ private fun StarLineControlScreen(
                         if (startAvailable || stopAvailable) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (startAvailable) {
-                                    Button(
-                                        onClick = {
-                                            if (has("ign_start_nn")) showTimedStartDialog = true
-                                            else onCommand(StarLineCommand.START_ENGINE)
-                                        },
-                                        enabled = !anyVehicleCommandBusy && !controlsLoading && state != null && state.isOnline != false &&
-                                            !engineRunningForUi && startBlockReason == null,
-                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
-                                        contentPadding = PaddingValues(vertical = 12.dp)
+                                    VehicleStateCommandButton(
+                                        label = "Запустить",
+                                        icon = Icons.Outlined.PowerSettingsNew,
+                                        highlighted = shouldHighlightStartEngine(engineRunningForUi),
+                                        enabled = canSendStarLineStart,
+                                        modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Запустить", fontSize = 11.sp)
+                                        if (has("ign_start_nn")) showTimedStartDialog = true
+                                        else onCommand(StarLineCommand.START_ENGINE)
                                     }
                                 }
                                 if (stopAvailable) {
-                                    OutlinedButton(
-                                        onClick = { onCommand(StarLineCommand.STOP_ENGINE) },
-                                        enabled = !anyVehicleCommandBusy && !controlsLoading && state != null && state.isOnline != false &&
-                                            engineRunningForUi && (stopBlockReason == null || stopCanRefreshGpsBeforeAttempt),
-                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(13.dp),
-                                        contentPadding = PaddingValues(vertical = 12.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.PowerSettingsNew, null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Остановить", fontSize = 11.sp)
-                                    }
+                                    VehicleStateCommandButton(
+                                        label = "Остановить",
+                                        icon = Icons.Outlined.PowerSettingsNew,
+                                        highlighted = shouldHighlightStopEngine(engineRunningForUi),
+                                        enabled = canSendStarLineStop,
+                                        modifier = Modifier.weight(1f)
+                                    ) { onCommand(StarLineCommand.STOP_ENGINE) }
                                 }
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { onCommand(StarLineCommand.ARM) },
+                            VehicleStateCommandButton(
+                                label = "Поставить",
+                                icon = Icons.Outlined.Lock,
+                                highlighted = shouldHighlightArmSecurity(armedStateForUi),
                                 enabled = !anyVehicleCommandBusy && state != null && state.isOnline != false && armedStateForUi == false && armAvailable,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(13.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp)
-                            ) {
-                                Icon(Icons.Outlined.Lock, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Поставить", fontSize = 11.sp)
-                            }
-                            OutlinedButton(
-                                onClick = { onCommand(StarLineCommand.DISARM) },
+                                modifier = Modifier.weight(1f)
+                            ) { onCommand(StarLineCommand.ARM) }
+                            VehicleStateCommandButton(
+                                label = "Снять",
+                                icon = Icons.Outlined.LockOpen,
+                                highlighted = shouldHighlightDisarmSecurity(armedStateForUi),
                                 enabled = !anyVehicleCommandBusy && state != null && state.isOnline != false && armedStateForUi == true && disarmAvailable,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(13.dp),
-                                contentPadding = PaddingValues(vertical = 12.dp)
-                            ) {
-                                Icon(Icons.Outlined.LockOpen, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Снять", fontSize = 11.sp)
-                            }
+                                modifier = Modifier.weight(1f)
+                            ) { onCommand(StarLineCommand.DISARM) }
                         }
                         if (quietArmAvailable || quietDisarmAvailable) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (quietArmAvailable) {
-                                    OutlinedButton(
-                                        onClick = { onCommand(StarLineCommand.ARM_QUIET) },
-                                        enabled = !anyVehicleCommandBusy && state != null && StarLineCommandSafety.armQuietBlockReason(state) == null,
-                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(vertical = 10.dp)
-                                    ) { Text("Поставить тихо", fontSize = 10.sp) }
+                                    VehicleStateCommandButton(
+                                        label = "Поставить тихо",
+                                        highlighted = shouldHighlightArmSecurity(armedStateForUi),
+                                        enabled = !anyVehicleCommandBusy && state != null && state.isOnline != false &&
+                                            armedStateForUi == false && StarLineCommandSafety.armQuietBlockReason(state) == null,
+                                        modifier = Modifier.weight(1f),
+                                        compact = true
+                                    ) { onCommand(StarLineCommand.ARM_QUIET) }
                                 }
                                 if (quietDisarmAvailable) {
-                                    OutlinedButton(
-                                        onClick = { onCommand(StarLineCommand.DISARM_QUIET) },
-                                        enabled = !anyVehicleCommandBusy && state != null && StarLineCommandSafety.disarmQuietBlockReason(state) == null,
-                                        modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(vertical = 10.dp)
-                                    ) { Text("Снять тихо", fontSize = 10.sp) }
+                                    VehicleStateCommandButton(
+                                        label = "Снять тихо",
+                                        highlighted = shouldHighlightDisarmSecurity(armedStateForUi),
+                                        enabled = !anyVehicleCommandBusy && state != null && state.isOnline != false &&
+                                            armedStateForUi == true && StarLineCommandSafety.disarmQuietBlockReason(state) == null,
+                                        modifier = Modifier.weight(1f),
+                                        compact = true
+                                    ) { onCommand(StarLineCommand.DISARM_QUIET) }
                                 }
                             }
                         }
@@ -4715,7 +4712,7 @@ private fun StarLineControlScreen(
                             if (has("motohours_reset")) {
                                 OutlinedButton(
                                     onClick = { onCommand(StarLineCommand.RESET_MOTOR_HOURS) },
-                                    enabled = !anyVehicleCommandBusy && !engineRunningForUi && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
+                                    enabled = !anyVehicleCommandBusy && engineRunningForUi == false && state != null && state.isOnline != false && state.engineRunning == false && state.remoteStartActive != true && state.motorHours != null,
                                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)
                                 ) { Text("Сбросить счётчик моточасов (${state?.motorHours?.let { "${it.toInt()} ч" } ?: "— ч"})", fontSize = 11.sp) }
                                 if (!anyVehicleCommandBusy && (state?.engineRunning != false || state?.remoteStartActive == true || state?.motorHours == null)) {
@@ -4910,6 +4907,70 @@ private fun StarLineControlScreen(
                 TextButton(onClick = { showTimedStartDialog = false }, enabled = !anyVehicleCommandBusy) { Text("Отмена") }
             }
         )
+    }
+}
+
+@Composable
+private fun VehicleStateCommandButton(
+    label: String,
+    highlighted: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    compact: Boolean = false,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(if (compact) 12.dp else 13.dp)
+    val contentPadding = PaddingValues(
+        horizontal = if (compact) 7.dp else 9.dp,
+        vertical = if (compact) 10.dp else 12.dp
+    )
+    val fontSize = if (compact) 10.sp else 11.sp
+    val content: @Composable () -> Unit = {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                label,
+                fontSize = fontSize,
+                maxLines = 2,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+
+    if (highlighted) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier,
+            shape = shape,
+            contentPadding = contentPadding,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
+                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+            )
+        ) { content() }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier,
+            shape = shape,
+            contentPadding = contentPadding,
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.34f)
+            )
+        ) { content() }
     }
 }
 
