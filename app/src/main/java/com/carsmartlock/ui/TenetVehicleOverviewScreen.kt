@@ -117,6 +117,7 @@ fun TenetVehicleOverviewScreen(
                             armed = visualSnapshot?.securityArmed?.value,
                             alarmTriggered = visualSnapshot?.alarmTriggered?.value,
                             engineRunning = visualSnapshot?.engineRunning?.value,
+                            bodyType = TenetCatalog.bodyTypeFor(modelCode),
                             tenetPaintId = tenetPaintId,
                             modifier = Modifier.size(190.dp, 150.dp)
                         )

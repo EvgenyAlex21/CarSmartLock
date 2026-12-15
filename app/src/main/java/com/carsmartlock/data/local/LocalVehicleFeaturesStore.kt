@@ -15,6 +15,14 @@ import kotlin.math.sqrt
                                                                                       
 enum class ReminderMetric { DATE, MILEAGE, MOTOR_HOURS }
 
+/** Привод хранится в универсальном формате; значения 2WD/4WD из старых профилей мигрируют. */
+fun normalizeDriveLayout(value: String?): String = when (value?.trim()?.uppercase()) {
+    "2WD", "FWD", "FRONT", "FRONT_WHEEL", "ПЕРЕДНИЙ" -> "FWD"
+    "RWD", "REAR", "REAR_WHEEL", "ЗАДНИЙ" -> "RWD"
+    "4WD", "AWD", "ALL_WHEEL", "FULL", "ПОЛНЫЙ" -> "AWD"
+    else -> "FWD"
+}
+
 data class VehicleReminder(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -35,7 +43,7 @@ data class LocalVehicleProfile(
     val vin: String = "",
     val category: String = "Легковой",
                                                                                             
-    val driveLayout: String = "2WD",
+    val driveLayout: String = "FWD",
     /** "" — авто, "tenet" — фото TENET, иначе ключ типа кузова (sedan, crossover, ...). */
     val bodyType: String = "",
     /** Объём бака, л. 0 — не задан (для TENET берётся по приводу, для остальных литры не показываются). */
@@ -165,7 +173,7 @@ class LocalVehicleFeaturesStore(context: Context) {
                 registrationPlate = json.optString("registration_plate", ""),
                 vin = json.optString("vin", ""),
                 category = json.optString("category", "Легковой"),
-                driveLayout = json.optString("drive_layout", "2WD").let { if (it == "4WD") "4WD" else "2WD" },
+                driveLayout = normalizeDriveLayout(json.optString("drive_layout", "FWD")),
                 bodyType = json.optString("body_type", "").trim().lowercase(),
                 fuelTankLitres = json.optInt("fuel_tank_litres", 0).coerceIn(0, 300)
             )
@@ -179,7 +187,7 @@ class LocalVehicleFeaturesStore(context: Context) {
             vehicleName = profile.vehicleName.trim(),
             registrationPlate = profile.registrationPlate.trim().uppercase(),
             vin = profile.vin.trim().uppercase(),
-            driveLayout = if (profile.driveLayout == "4WD") "4WD" else "2WD",
+            driveLayout = normalizeDriveLayout(profile.driveLayout),
             bodyType = profile.bodyType.trim().lowercase(),
             fuelTankLitres = profile.fuelTankLitres.coerceIn(0, 300)
         )
@@ -200,11 +208,11 @@ class LocalVehicleFeaturesStore(context: Context) {
 
     /** Цвет кузова TENET (общий для приложения, не привязан к устройству StarLine). "" — фото по умолчанию. */
     @Synchronized
-    fun tenetPaintColor(): String = prefs.getString("tenet_paint_color", "").orEmpty()
+    fun tenetPaintColor(): String = prefs.getString("tenet_paint_color", "black").orEmpty().ifBlank { "black" }
 
     @Synchronized
     fun saveTenetPaintColor(colorId: String) {
-        prefs.edit().putString("tenet_paint_color", colorId.trim().lowercase()).apply()
+        prefs.edit().putString("tenet_paint_color", colorId.trim().lowercase().ifBlank { "black" }).apply()
     }
 
     private fun profileKey(deviceId: String): String {

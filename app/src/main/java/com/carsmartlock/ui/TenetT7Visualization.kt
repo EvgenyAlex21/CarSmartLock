@@ -71,15 +71,19 @@ fun TenetT7Visualization(
 ) {
     val context = LocalContext.current
     val normalizedModelCode = vehicleModelCode?.trim()?.uppercase()
-        ?.takeIf { it.matches(Regex("T\\d{1,2}L?")) }
+        ?.takeIf { it.matches(Regex("(?:T\\d{1,2}L?|A8)")) }
     val vehicleName = vehicleDisplayName?.takeIf { it.isNotBlank() }
         ?: normalizedModelCode?.let { "TENET $it" }
         ?: "TENET"
     val vehicleImageResource = remember(normalizedModelCode, tenetPaintId, context) {
         TenetCatalog.photoResId(context, normalizedModelCode, tenetPaintId)
     }
-    val anchors = remember(vehicleImageResource, bodyType) {
-        if (vehicleImageResource != null) PhotoVehicleAnchors else anchorsFor(bodyType)
+    val hasModelPhoto = remember(normalizedModelCode, context) {
+        TenetCatalog.hasAnyPhoto(context, normalizedModelCode)
+    }
+    val anchors = remember(hasModelPhoto, bodyType, normalizedModelCode) {
+        if (hasModelPhoto || vehicleImageResource != null) photoAnchorsFor(normalizedModelCode, bodyType)
+        else anchorsFor(bodyType)
     }
     val openElements = buildList {
         if (driverDoorOpen == true) add("водительская дверь")
@@ -172,25 +176,28 @@ fun TenetT7Visualization(
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center
     ) {
-        if (vehicleImageResource != null) {
-            Image(
-                painter = painterResource(vehicleImageResource),
+        if (normalizedModelCode != null && (hasModelPhoto || vehicleImageResource != null)) {
+            TenetVehicleArtwork(
+                modelCode = normalizedModelCode,
+                paintId = tenetPaintId,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize().padding(top = 18.dp, bottom = 13.dp),
-                contentScale = ContentScale.Fit
+                fallbackBodyType = bodyType
             )
         } else {
-            GenericVehicleSilhouette(
-                bodyType = bodyType,
-                modifier = Modifier.fillMaxSize()
-            )
+            GenericVehicleSilhouette(bodyType = bodyType, modifier = Modifier.fillMaxSize())
         }
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val minDimension = size.minDimension
-            val baseTopLeft = Offset(w * anchors.domeLeft, h * anchors.domeTop)
-            val canopySize = Size(w * anchors.domeWidth, h * anchors.domeHeight)
+            val domeLeft = anchors.domeLeft.coerceIn(0f, 0.94f)
+            val domeTop = anchors.domeTop.coerceIn(0f, 0.94f)
+            val domeWidth = anchors.domeWidth.coerceIn(0.06f, 1f - domeLeft)
+            val domeHeight = anchors.domeHeight.coerceIn(0.06f, 1f - domeTop)
+            val baseTopLeft = Offset(w * domeLeft, h * domeTop)
+            val canopySize = Size(w * domeWidth, h * domeHeight)
+            val domeCenter = Offset(baseTopLeft.x + canopySize.width * 0.5f, baseTopLeft.y + canopySize.height * 0.48f)
 
             if (canopyVisible && !alarm) {
                 drawArc(
@@ -207,8 +214,14 @@ fun TenetT7Visualization(
                     startAngle = 200f,
                     sweepAngle = 140f,
                     useCenter = false,
-                    topLeft = Offset(w * anchors.glowLeft, h * anchors.glowTop),
-                    size = Size(w * anchors.glowWidth, h * anchors.glowHeight),
+                    topLeft = Offset(
+                        w * anchors.glowLeft.coerceIn(0f, 0.94f),
+                        h * anchors.glowTop.coerceIn(0f, 0.94f)
+                    ),
+                    size = Size(
+                        w * anchors.glowWidth.coerceIn(0.06f, 1f - anchors.glowLeft.coerceIn(0f, 0.94f)),
+                        h * anchors.glowHeight.coerceIn(0.06f, 1f - anchors.glowTop.coerceIn(0f, 0.94f))
+                    ),
                     style = Stroke(width = 5.dp.toPx())
                 )
             }
@@ -232,17 +245,21 @@ fun TenetT7Visualization(
                     )
                 }
                 val crack = Path().apply {
-                    moveTo(w * 0.50f, h * 0.025f)
-                    lineTo(w * 0.465f, h * 0.105f)
-                    lineTo(w * 0.505f, h * 0.145f)
-                    lineTo(w * 0.455f, h * 0.235f)
-                    lineTo(w * 0.485f, h * 0.285f)
-                    moveTo(w * 0.465f, h * 0.105f)
-                    lineTo(w * 0.405f, h * 0.135f)
-                    moveTo(w * 0.505f, h * 0.145f)
-                    lineTo(w * 0.565f, h * 0.105f)
-                    moveTo(w * 0.455f, h * 0.235f)
-                    lineTo(w * 0.395f, h * 0.265f)
+                    val cx = baseTopLeft.x + canopySize.width * 0.50f
+                    val top = baseTopLeft.y + canopySize.height * 0.05f
+                    val dx = canopySize.width
+                    val dy = canopySize.height
+                    moveTo(cx, top)
+                    lineTo(cx - dx * 0.045f, top + dy * 0.22f)
+                    lineTo(cx + dx * 0.008f, top + dy * 0.34f)
+                    lineTo(cx - dx * 0.055f, top + dy * 0.57f)
+                    lineTo(cx - dx * 0.018f, top + dy * 0.72f)
+                    moveTo(cx - dx * 0.045f, top + dy * 0.22f)
+                    lineTo(cx - dx * 0.13f, top + dy * 0.29f)
+                    moveTo(cx + dx * 0.008f, top + dy * 0.34f)
+                    lineTo(cx + dx * 0.105f, top + dy * 0.23f)
+                    moveTo(cx - dx * 0.055f, top + dy * 0.57f)
+                    lineTo(cx - dx * 0.15f, top + dy * 0.64f)
                 }
                 drawPath(
                     path = crack,
@@ -251,12 +268,12 @@ fun TenetT7Visualization(
                 )
                 drawCircle(
                     color = Color(0xFFFF6572).copy(alpha = 0.18f + pulse * 0.10f),
-                    radius = minDimension * (0.18f + pulse * 0.025f),
-                    center = Offset(w * 0.50f, h * 0.19f),
+                    radius = minDimension * (0.12f + pulse * 0.018f),
+                    center = domeCenter,
                     style = Stroke(width = 1.4.dp.toPx())
                 )
                 if (alarmCause?.contains("УДАР") == true) {
-                    val center = Offset(w * 0.50f, h * 0.20f)
+                    val center = domeCenter
                     for (index in 0 until 8) {
                         val angle = Math.toRadians(index * 45.0)
                         val inner = minDimension * 0.10f
@@ -406,7 +423,7 @@ fun TenetT7Visualization(
                     alarmCause.contains("КАПОТ") -> Offset(w * (anchors.hoodX - 0.02f), h * (anchors.hoodY - 0.02f))
                     alarmCause.contains("БАГАЖНИК") -> Offset(w * (anchors.trunkX + 0.02f), h * (anchors.trunkY - 0.02f))
                     alarmCause.contains("ДВЕРЬ") -> Offset(w * (frontX + 0.02f), h * (beltY + 0.04f))
-                    else -> Offset(w * 0.50f, h * 0.20f)
+                    else -> domeCenter
                 }
                 drawCircle(
                     color = Color(0xFFFF6572).copy(alpha = 0.24f + pulse * 0.16f),

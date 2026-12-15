@@ -214,14 +214,59 @@ data class VehicleAnchors(
 
 /** Координаты, подобранные под фото TENET T7 (поведение не менялось). */
 val PhotoVehicleAnchors = VehicleAnchors(
-    domeLeft = 0.08f, domeTop = 0.02f, domeWidth = 0.84f, domeHeight = 1.08f,
-    glowLeft = 0.02f, glowTop = -0.04f, glowWidth = 0.96f, glowHeight = 1.20f,
-    frontDoorX = 0.52f, rearDoorX = 0.66f, beltY = 0.50f,
-    hoodX = 0.30f, hoodY = 0.48f,
-    trunkX = 0.86f, trunkY = 0.50f,
+    // Компактная арка безопасности: не выходит за границы 176x132 и не закрывает машину.
+    domeLeft = 0.13f, domeTop = 0.035f, domeWidth = 0.74f, domeHeight = 0.72f,
+    glowLeft = 0.085f, glowTop = 0.005f, glowWidth = 0.83f, glowHeight = 0.80f,
+    frontDoorX = 0.52f, rearDoorX = 0.68f, beltY = 0.54f,
+    hoodX = 0.30f, hoodY = 0.56f,
+    trunkX = 0.86f, trunkY = 0.55f,
     exhaustX = 0.88f, exhaustY = 0.68f,
-    smokeDx = 0.085f, smokeDy = -0.12f
+    smokeDx = 0.06f, smokeDy = -0.10f
 )
+
+
+/**
+ * Координаты анимаций для фотографий TENET. У фото разный силуэт и направление
+ * ракурса, поэтому точки дверей/капота/багажника подстраиваются под модель кузова.
+ * T9 и A8 на источнике ориентированы носом вправо; для них зеркально переставлены
+ * именно точки анимации, а не само изображение (логотипы и номера не зеркалятся).
+ */
+fun photoAnchorsFor(modelCode: String?, bodyType: VehicleBodyType): VehicleAnchors {
+    val base = when (bodyType) {
+        VehicleBodyType.SEDAN -> PhotoVehicleAnchors.copy(
+            domeLeft = 0.15f, domeTop = 0.075f, domeWidth = 0.70f, domeHeight = 0.62f,
+            glowLeft = 0.10f, glowTop = 0.035f, glowWidth = 0.80f, glowHeight = 0.72f,
+            frontDoorX = 0.57f, rearDoorX = 0.43f, beltY = 0.56f,
+            hoodX = 0.78f, hoodY = 0.57f, trunkX = 0.14f, trunkY = 0.56f,
+            exhaustX = 0.11f, exhaustY = 0.68f, smokeDx = -0.06f
+        )
+        VehicleBodyType.SUV -> PhotoVehicleAnchors.copy(
+            domeLeft = 0.12f, domeTop = 0.045f, domeWidth = 0.76f, domeHeight = 0.70f,
+            glowLeft = 0.075f, glowTop = 0.01f, glowWidth = 0.85f, glowHeight = 0.78f,
+            frontDoorX = 0.61f, rearDoorX = 0.43f, beltY = 0.55f,
+            hoodX = 0.79f, hoodY = 0.56f, trunkX = 0.13f, trunkY = 0.55f,
+            exhaustX = 0.10f, exhaustY = 0.68f, smokeDx = -0.06f
+        )
+        VehicleBodyType.TRUCK, VehicleBodyType.BUS -> anchorsFor(bodyType)
+        else -> PhotoVehicleAnchors
+    }
+    return if (modelCode.equals("A8", ignoreCase = true) || modelCode.equals("T9", ignoreCase = true)) {
+        base
+    } else {
+        // Фото T4/T4L/T7/T8 обращены влево: капот находится слева, багажник справа.
+        when (bodyType) {
+            VehicleBodyType.SEDAN, VehicleBodyType.SUV -> base.copy(
+                frontDoorX = 1f - base.frontDoorX,
+                rearDoorX = 1f - base.rearDoorX,
+                hoodX = 1f - base.hoodX,
+                trunkX = 1f - base.trunkX,
+                exhaustX = 1f - base.exhaustX,
+                smokeDx = -base.smokeDx
+            )
+            else -> base
+        }
+    }
+}
 
 private data class BodyLayout(
     val frontDoorX: Float, val rearDoorX: Float, val beltY: Float,

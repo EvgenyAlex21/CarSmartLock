@@ -104,7 +104,7 @@ fun resolveVehicleVisualIdentity(
         return VehicleVisualIdentity(
             title = tenetDisplayNameFromGarageDescription(tenetGarageDescription),
             subtitle = tenetGarageDescription?.takeIf { it.isNotBlank() } ?: "Автомобиль из гаража TENET",
-            bodyType = VehicleBodyType.CROSSOVER,
+            bodyType = TenetCatalog.bodyTypeFor(tenetModelCodeFromGarageDescription(tenetGarageDescription)),
             tenetModelCode = tenetModelCodeFromGarageDescription(tenetGarageDescription)
         )
     }
@@ -117,8 +117,8 @@ fun resolveVehicleVisualIdentity(
         val code = tenetModelFromBodyKey(bodyKey) ?: tenetModelCodeFromGarageDescription(name) ?: "T7"
         return VehicleVisualIdentity(
             title = "TENET $code",
-            subtitle = VehicleBodyType.CROSSOVER.label,
-            bodyType = VehicleBodyType.CROSSOVER,
+            subtitle = TenetCatalog.bodyTypeFor(code).label,
+            bodyType = TenetCatalog.bodyTypeFor(code),
             tenetModelCode = code
         )
     }

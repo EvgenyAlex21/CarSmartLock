@@ -209,6 +209,8 @@ import com.carsmartlock.ui.TenetTireGrid
 import com.carsmartlock.ui.VehicleMapView
 import com.carsmartlock.ui.TenetT7Visualization
 import com.carsmartlock.ui.resolveVehicleVisualIdentity
+import com.carsmartlock.ui.TenetCatalog
+import com.carsmartlock.data.local.normalizeDriveLayout
 import com.carsmartlock.ui.tenetDisplayNameFromGarageDescription
 import com.carsmartlock.ui.tenetModelCodeFromGarageDescription
 import com.carsmartlock.ui.formatSimBalance
@@ -934,7 +936,7 @@ private fun CarSmartLockMainApp(
     AutoClearTransientMessage(securityCommandMessage) { securityCommandMessage = null }
     var engineRuntimeEndsAtEpochSeconds by rememberSaveable { mutableStateOf<Long?>(null) }
     var fuelDisplayInLitres by rememberSaveable { mutableStateOf(false) }
-    var fuelTankCapacityLitres by rememberSaveable { mutableStateOf<Int?>(51) }
+    var fuelTankCapacityLitres by rememberSaveable { mutableStateOf<Int?>(null) }
     LaunchedEffect(selectedTab, profileToolRoute) {
         starLineError = null
         starLineRefreshMessage = null
@@ -2110,13 +2112,19 @@ private fun CarSmartLockMainApp(
 
     LaunchedEffect(
         integrationMode, starLineDevice?.id, localVehicleProfile?.driveLayout, localVehicleProfile?.fuelTankLitres,
-        localVehicleProfile?.bodyType, localVehicleProfile?.vehicleName
+        localVehicleProfile?.bodyType, localVehicleProfile?.vehicleName, tenetGarageVehicle?.description
     ) {
         val profile = localVehicleProfile
-        val tenetCar = integrationMode != VehicleIntegrationMode.STARLINE ||
-            resolveVehicleVisualIdentity(integrationMode, null, profile).tenetModelCode != null
-        fuelTankCapacityLitres = profile?.fuelTankLitres?.takeIf { it > 0 }
-            ?: if (tenetCar) (if (profile?.driveLayout == "4WD") 57 else 51) else null
+        val garageDescription = tenetGarageVehicle?.description
+        val identity = resolveVehicleVisualIdentity(integrationMode, garageDescription, profile)
+        val modelCode = tenetModelCodeFromGarageDescription(garageDescription) ?: identity.tenetModelCode
+        val isTenet = integrationMode != VehicleIntegrationMode.STARLINE ||
+            com.carsmartlock.ui.isTenetBodyKey(profile?.bodyType) || modelCode != null
+        fuelTankCapacityLitres = when {
+            modelCode != null -> TenetCatalog.tankCapacityLitres(modelCode, profile?.driveLayout)
+            isTenet -> null // Не подставляем бак T7, пока конкретная модель не определена.
+            else -> profile?.fuelTankLitres?.takeIf { it in 10..300 }
+        }
     }
 
     LaunchedEffect(starLineDevice?.id, starLineSettingsDeviceId, starLineDeviceSettings?.vehicleInfo, localFeaturesStore) {
@@ -2141,7 +2149,7 @@ private fun CarSmartLockMainApp(
                     "unknown", "неизвестно" -> "Неизвестно"
                     else -> "Легковой"
                 },
-                driveLayout = local?.driveLayout ?: "2WD",
+                driveLayout = local?.driveLayout ?: "FWD",
                 bodyType = local?.bodyType.orEmpty()
             )
             localVehicleProfile = merged
@@ -2412,7 +2420,7 @@ private fun CarSmartLockMainApp(
                         "unknown", "неизвестно" -> "Неизвестно"
                         else -> "Легковой"
                     },
-                    driveLayout = local?.driveLayout ?: "2WD",
+                    driveLayout = local?.driveLayout ?: "FWD",
                 bodyType = local?.bodyType.orEmpty()
                 )
                 val saved = localFeaturesStore.saveVehicleProfile(deviceId, merged)
@@ -2448,7 +2456,7 @@ private fun CarSmartLockMainApp(
                             "unknown", "неизвестно" -> "Неизвестно"
                             else -> "Легковой"
                         },
-                        driveLayout = local?.driveLayout ?: "2WD",
+                        driveLayout = local?.driveLayout ?: "FWD",
                 bodyType = local?.bodyType.orEmpty()
                     )
                     localVehicleProfile = merged
@@ -5499,8 +5507,14 @@ private fun ProfileScreen(
                             SettingsInfoRow("Прошивка", starLineSettings?.firmwareVersion ?: starLineDevice?.firmwareVersion ?: starLineState?.firmwareVersion)
                             SettingsInfoRow("Тип устройства", starLineDevice?.model ?: starLineState?.deviceTypeName)
                             SettingsInfoRow("Категория", vehicleProfile?.category ?: starLineState?.category)
-                            SettingsInfoRow("Привод", vehicleProfile?.driveLayout)
-                            SettingsInfoRow("Объём бака", vehicleProfile?.driveLayout?.let { if (it == "4WD") "57 л" else "51 л" })
+                            SettingsInfoRow("Привод", vehicleProfile?.driveLayout?.let { TenetCatalog.driveLabel(normalizeDriveLayout(it)) })
+                            SettingsInfoRow("Объём бака", vehicleProfile?.let { profile ->
+                                val modelCode = tenetModelCodeFromGarageDescription(tenetGarageVehicle?.description)
+                                    ?: resolveVehicleVisualIdentity(integrationMode, tenetGarageVehicle?.description, profile).tenetModelCode
+                                val capacity = modelCode?.let { TenetCatalog.tankCapacityLitres(it, profile.driveLayout) }
+                                    ?: profile.fuelTankLitres.takeIf { it in 10..300 }
+                                capacity?.let { "$it л" }
+                            })
                             SettingsInfoRow("ID устройства", starLineDevice?.id)
                         }
                     }

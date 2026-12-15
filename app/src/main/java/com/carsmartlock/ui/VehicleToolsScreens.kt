@@ -364,12 +364,11 @@ fun VehicleProfileEditorScreen(
     onSave: (LocalVehicleProfile) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var tankText by rememberSaveable(profile?.fuelTankLitres) { mutableStateOf(profile?.fuelTankLitres?.takeIf { it > 0 }?.toString().orEmpty()) }
     var vehicleName by rememberSaveable(profile?.vehicleName) { mutableStateOf(profile?.vehicleName.orEmpty()) }
     var plate by rememberSaveable(profile?.registrationPlate) { mutableStateOf(profile?.registrationPlate.orEmpty()) }
     var vin by rememberSaveable(profile?.vin) { mutableStateOf(profile?.vin.orEmpty()) }
-    var driveLayout by rememberSaveable(profile?.driveLayout) { mutableStateOf(profile?.driveLayout ?: "2WD") }
+    var driveLayout by rememberSaveable(profile?.driveLayout) { mutableStateOf(com.carsmartlock.data.local.normalizeDriveLayout(profile?.driveLayout)) }
     var bodyType by rememberSaveable(profile?.bodyType) { mutableStateOf(profile?.bodyType.orEmpty()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     AutoClearTransientMessage(error) { error = null }
@@ -430,13 +429,12 @@ fun VehicleProfileEditorScreen(
                     val isTenet = isTenetBodyKey(bodyType)
                     val tenetModel = tenetModelFromBodyKey(bodyType) ?: tenetModelCodeFromGarageDescription(vehicleName) ?: "T7"
                     Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
-                        val photo = if (isTenet) TenetCatalog.photoResId(context, tenetModel, tenetPaintId) else null
-                        if (photo != null) {
-                            androidx.compose.foundation.Image(
-                                painter = androidx.compose.ui.res.painterResource(photo),
-                                contentDescription = "TENET $tenetModel",
+                        if (isTenet) {
+                            TenetVehicleArtwork(
+                                modelCode = tenetModel,
+                                paintId = tenetPaintId,
                                 modifier = Modifier.size(170.dp, 112.dp),
-                                contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                                fallbackBodyType = TenetCatalog.bodyTypeFor(tenetModel)
                             )
                         } else {
                             GenericVehicleSilhouette(
@@ -466,14 +464,23 @@ fun VehicleProfileEditorScreen(
                     }
                     if (isTenet) {
                         Text("Модель TENET", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TenetCatalog.models.forEach { model ->
-                                val key = if (model == "T7") BODY_TYPE_TENET else "${BODY_TYPE_TENET}_${model.lowercase()}"
-                                if (tenetModel == model) {
-                                    Button(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(model, fontSize = 13.sp) }
-                                } else {
-                                    OutlinedButton(onClick = { bodyType = key }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(model, fontSize = 13.sp) }
+                        TenetCatalog.models.chunked(3).forEach { modelRow ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                modelRow.forEach { model ->
+                                    val key = if (model == "T7") BODY_TYPE_TENET else "${BODY_TYPE_TENET}_${model.lowercase()}"
+                                    val selectedModel = tenetModel == model
+                                    val onChoose = {
+                                        bodyType = key
+                                        val allowed = TenetCatalog.allowedDriveLayouts(model)
+                                        if (driveLayout !in allowed) driveLayout = TenetCatalog.defaultDriveLayout(model)
+                                    }
+                                    if (selectedModel) {
+                                        Button(onClick = onChoose, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(model, fontSize = 13.sp) }
+                                    } else {
+                                        OutlinedButton(onClick = onChoose, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(model, fontSize = 13.sp) }
+                                    }
                                 }
+                                repeat(3 - modelRow.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                         TenetPaintPicker(modelCode = tenetModel, selectedId = tenetPaintId, enabled = !readOnly && !saving, onSelect = onTenetPaintChange)
@@ -487,32 +494,44 @@ fun VehicleProfileEditorScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SettingsCardTitle("ТОПЛИВНЫЙ БАК")
                     val tenetSelected = isTenetBodyKey(bodyType)
-                    OutlinedTextField(
-                        tankText, { tankText = it.filter(Char::isDigit).take(3); error = null },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("Объём бака, л") },
-                        placeholder = { Text("Например, 55") },
-                        supportingText = {
-                            Text(
-                                if (tenetSelected) "Если пусто — по приводу: 51 л (2WD) или 57 л (4WD)."
-                                else "Если пусто — запас топлива показывается только в процентах."
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true, enabled = !readOnly && !saving
-                    )
-                    if (tenetSelected) {
-                        Text("Привод (для объёма бака по умолчанию)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("2WD" to "2WD · 51 л", "4WD" to "4WD · 57 л").forEach { (layout, label) ->
-                                if (driveLayout == layout) {
-                                    Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
-                                } else {
-                                    OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 12.dp)) { Text(label, fontSize = 13.sp) }
-                                }
+                    val tenetModel = tenetModelFromBodyKey(bodyType) ?: tenetModelCodeFromGarageDescription(vehicleName) ?: "T7"
+                    val driveOptions = if (tenetSelected) TenetCatalog.allowedDriveLayouts(tenetModel) else listOf("FWD", "RWD", "AWD")
+                    // Старые профили могли содержать 2WD/4WD или привод, недоступный для модели.
+                    val displayedDriveLayout = driveLayout.takeIf { it in driveOptions }
+                        ?: if (tenetSelected) TenetCatalog.defaultDriveLayout(tenetModel) else "FWD"
+                    if (!tenetSelected) {
+                        OutlinedTextField(
+                            tankText, { tankText = it.filter(Char::isDigit).take(3); error = null },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("Объём бака, л") },
+                            placeholder = { Text("Например, 55") },
+                            supportingText = { Text("Укажи фактический объём по руководству или данным производителя. Без значения литры не рассчитываются.") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true, enabled = !readOnly && !saving
+                        )
+                    }
+                    Text("Привод", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        driveOptions.forEach { layout ->
+                            val label = when (layout) {
+                                "FWD" -> "Передний"
+                                "RWD" -> "Задний"
+                                else -> "Полный"
+                            }
+                            if (displayedDriveLayout == layout) {
+                                Button(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(label, fontSize = 12.sp) }
+                            } else {
+                                OutlinedButton(onClick = { driveLayout = layout }, enabled = !readOnly && !saving, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) { Text(label, fontSize = 12.sp) }
                             }
                         }
                     }
-                    Text("Объём бака и привод хранятся только в CarSmartLock и влияют на пересчёт процентов в литры. Они не меняют настройки автомобиля или StarLine.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (tenetSelected) {
+                        val capacity = TenetCatalog.tankCapacityLitres(tenetModel, displayedDriveLayout)
+                        Text(
+                            "Для TENET $tenetModel: ${capacity?.let { "$it л" } ?: "объём не определён"}. Значение берётся из характеристик модели и привода.",
+                            fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text("Параметры используются только в CarSmartLock для расчёта остатка топлива и не меняют настройки автомобиля или StarLine.", fontSize = 12.sp, lineHeight = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -525,7 +544,7 @@ fun VehicleProfileEditorScreen(
                     when {
                         !hasSelectedDevice -> error = "Сначала подключи устройство StarLine."
                         normalizedVin.isNotEmpty() && (normalizedVin.length != 17 || normalizedVin.any { (it !in 'A'..'Z' && it !in '0'..'9') || it in "IOQ" }) -> error = "VIN должен содержать 17 символов и не включать I, O или Q."
-                        tankText.isNotEmpty() && (tankText.toIntOrNull() ?: 0) !in 10..300 -> error = "Объём бака должен быть от 10 до 300 л."
+                        !isTenetBodyKey(bodyType) && tankText.isNotEmpty() && (tankText.toIntOrNull() ?: 0) !in 10..300 -> error = "Объём бака должен быть от 10 до 300 л."
                         else -> {
                             val category = when (VehicleBodyType.fromKey(bodyType)) {
                                 VehicleBodyType.TRUCK -> "Грузовой"
@@ -533,7 +552,10 @@ fun VehicleProfileEditorScreen(
                                 null -> profile?.category ?: "Легковой"
                                 else -> "Легковой"
                             }
-                            onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, driveLayout, bodyType, tankText.toIntOrNull() ?: 0))
+                            val allowedDrives = if (isTenetBodyKey(bodyType)) TenetCatalog.allowedDriveLayouts(tenetModelFromBodyKey(bodyType) ?: tenetModelCodeFromGarageDescription(vehicleName) ?: "T7") else listOf("FWD", "RWD", "AWD")
+                            val normalizedDrive = driveLayout.takeIf { it in allowedDrives } ?: allowedDrives.first()
+                            val tankCapacity = if (isTenetBodyKey(bodyType)) 0 else tankText.toIntOrNull() ?: 0
+                            onSave(LocalVehicleProfile(vehicleName.trim(), plate.trim().uppercase(), normalizedVin, category, normalizedDrive, bodyType, tankCapacity))
                         }
                     }
                 },
